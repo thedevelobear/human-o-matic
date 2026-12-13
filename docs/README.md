@@ -48,7 +48,7 @@ What was decided, specifically enough to check the code against.
 | [0002](decisions/0002-docs-as-decision-record.md) | docs/ is the decision record | Accepted. Its rule for a changed decision is amended by [ADR 0042](decisions/0042-a-partly-changed-adr-is-marked-amended.md), and its layout by [ADR 0072](decisions/0072-docs-research-holds-published-measurements-compared-with-the-project-s-values.md) |
 | [0003](decisions/0003-branches-off-main-merged-without-squashing.md) | Work branches off `main` and merges without squashing | Accepted |
 | [0004](decisions/0004-exact-dependency-versions.md) | Dependencies use exact versions | Accepted |
-| [0005](decisions/0005-orchestrated-agents.md) | Claude Code works through an orchestrator, a developer and QA | Accepted |
+| [0005](decisions/0005-orchestrated-agents.md) | Claude Code works through an orchestrator, a developer and QA | Accepted. Its line that the other agents are subagents is amended by [ADR 0142](decisions/0142-under-herdr-core-the-orchestrator-starts-developer-and-qa-as-their-own-sessions-in-panes.md) |
 | [0006](decisions/0006-settings-block-pushes-and-publishing.md) | Claude Code's settings block pushes and publishing | Accepted |
 | [0007](decisions/0007-local-only-files-live-in-private.md) | Local-only files live in `private/`, which is never committed | Accepted |
 | [0008](decisions/0008-library-neutral-drum-maps.md) | Drum maps are library-neutral: library, kit and articulation | Accepted |
@@ -185,3 +185,4 @@ What was decided, specifically enough to check the code against.
 | [0139](decisions/0139-krimh-drums-follows-the-instrument-s-own-mapping-page-an-octave-lower-than-the-guide-was-read.md) | `krimh-drums` follows the instrument's own mapping page, Kick Main on C0, note 24, every note 12 lower than the guide's keyboard was read, high where the page's name is direct | Accepted |
 | [0140](decisions/0140-the-maker-based-maps-take-drumverter-s-names-for-the-notes-they-left-out-as-unclear.md) | The maker-based maps take drumverter's names, at medium, for the notes they left out as unclear: Counterkit's 64 and 65, NI Drum Lab's 62 and 63 and Logic's 75 | Accepted |
 | [0141](decisions/0141-the-favicon-is-the-mascot-without-its-arm-on-the-page-s-mesh-in-favicon-svg.md) | The favicon is the page's mascot without its arm, its strokes thicker and its vent line left out, on a rounded square of the page's mesh, in `favicon.svg`, with no PNG or ICO | Accepted |
+| [0142](decisions/0142-under-herdr-core-the-orchestrator-starts-developer-and-qa-as-their-own-sessions-in-panes.md) | Under herdr-core, the orchestrator starts developer and qa as Claude Code sessions of their own with `hc`, each in a pane, and they report to its terminal with `hc send` | Proposed |

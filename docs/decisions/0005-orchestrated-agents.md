@@ -1,6 +1,6 @@
 # 0005. Claude Code works through an orchestrator, a developer and QA
 
-- **Status:** Accepted
+- **Status:** Accepted. Its line that the other agents are subagents is amended by [ADR 0142](0142-under-herdr-core-the-orchestrator-starts-developer-and-qa-as-their-own-sessions-in-panes.md)
 - **Date:** 2026-11-08
 
 - Three agents live in `.claude/agents/`:
