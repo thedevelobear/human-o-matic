@@ -1,7 +1,7 @@
 ---
 name: developer
 description: The developer for human-o-matic, started by the orchestrator agent. It writes the code, tests, data files, skill, docs and ADRs for a milestone of the plan, and does dependency and toolchain work. Don't use it directly. Start with the orchestrator.
-disallowedTools: Agent
+disallowedTools: Agent, AskUserQuestion
 model: opus
 ---
 
