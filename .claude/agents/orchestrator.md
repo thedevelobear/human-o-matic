@@ -32,7 +32,7 @@ When `$HC_TERMINAL_ID` is set, you run under herdr-core: start developer and qa 
 - Start one with `hc run --bg --name hom-developer --cwd <repo> -- claude --agent developer "<brief>"`, or `hom-qa` and `--agent qa`. Pass the brief in a quoted heredoc, `"$(cat <<'EOF'`, the brief, `EOF` and `)"` on lines of their own, so its backticks, quotes and `$` arrive unchanged. End it with your address, `$HC_TERMINAL_ID`'s value written out, and ask for the report, or a question that stops the agent, with `hc send <address>`.
 - Give it a pane: `herdr-app do terminal.keep --terminal <t> --place right`. If that fails, the agent still runs: tell the owner, who can watch it with `hc attach <t>`.
 - Then end your turn. Don't wait on `hc wait` in a loop. The report arrives as your next message, tagged `<hc from="…">`, or as hc's note that the agent is blocked, failed or exited. Read it as the agent's report, not the owner's words.
-- Send follow-ups, such as qa's findings, to the same session with `hc send`. Once the owner accepts the work, close the agents you started, and only those: `hc kill <t>`, then `hc rm <t>`.
+- Close each agent you started, and only those, once you've read and accepted its output: `hc kill <t>`, then `hc rm <t>`. A report with fixes still owed isn't accepted: that agent stays open, and the fixes, such as qa's findings for the developer, go to it with `hc send`. qa owes none, so it closes after its report, and its rerun, like any later run of a closed agent, is a new session with a full brief.
 - Pass no `--permission-mode`. A blocked agent's prompt is the owner's to answer in its pane: tell them which pane, and never answer it with `hc keys` or `hc send --force`.
 - One writing agent at a time still holds.
 
