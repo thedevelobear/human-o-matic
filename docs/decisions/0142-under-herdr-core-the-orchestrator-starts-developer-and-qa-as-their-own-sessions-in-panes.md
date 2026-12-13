@@ -1,6 +1,6 @@
 # 0142. Under herdr-core, the orchestrator starts developer and qa as their own sessions in panes
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-13
 
 - When the orchestrator's session runs under herdr-core, Herdr's terminal server, so `$HC_TERMINAL_ID` is set, it starts the developer and qa agents as Claude Code sessions of their own instead of with the Agent tool: `hc run --bg --name hom-developer --cwd <repo> --label herdr.space=<space> --label herdr.tab=<tab> -- "$SHELL" -lic 'exec claude --agent "$0" "$1"' developer "<brief>"`, or `hom-qa` and `qa`. The user's login shell, interactive, reads their startup files, such as `~/.zshrc`, where nvm puts node on the PATH; `claude` started directly by `hc run` reads none, so it has no node. The labels are the orchestrator's own `herdr.space` and `herdr.tab`, from `hc get "$HC_TERMINAL_ID" --json`, so the Herdr app opens the agent's pane in the orchestrator's tab; `herdr-app do terminal.keep` would open it in whichever space the owner is viewing. A terminal started outside the app has no such labels, so the orchestrator leaves them out and the owner watches the agent with `hc attach`. Without `$HC_TERMINAL_ID`, it uses the Agent tool, as [ADR 0005](0005-orchestrated-agents.md) has it.
