@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from calibrate import (
+    LABELS,
+    LAG_EDGES,
     MIN_NOTES,
     WINDOW_BARS,
     Groove,
@@ -311,6 +313,72 @@ def test_every_pitch_kit_measures_timing_without_any_name(tmp_path: Path) -> Non
     assert groove.timing == "performed"
     expected = float(np.std(np.array(cycle(SPREAD, 48)))) * MS_PER_TICK
     assert groove.spread_ms == pytest.approx(expected)
+
+
+def test_a_folder_s_labels_mark_its_grooves_and_only_a_drift_folder_gives_takes(
+    tmp_path: Path, kit: DrumKit
+) -> None:
+    root = tmp_path / "midi"
+    long = beat_notes(17)
+    write(root / "a" / "p" / "long.mid", long, cycle(SPREAD, len(long)))
+    write(root / "a" / "p" / "short.mid", beat_notes(4), cycle(SPREAD, 48))
+    (root / "a" / LABELS).write_text("midi_filename,beat_type\np/long.mid,beat\np/short.mid,fill\n")
+
+    found = {
+        Path(result.path).name: result
+        for result in measure(root, ["a"], lambda _: Source(kit, drift=True))
+    }
+
+    assert [g.label for g in found["long.mid"].grooves] == ["beat", "beat"]
+    assert [g.label for g in found["short.mid"].grooves] == ["fill"]
+    take = found["long.mid"].take
+    assert take is not None
+    assert (take.pack, take.far) == ("a/p", 0.0)
+    # The short file spans 3.9 bars, under the drift's 64 quarter notes.
+    assert found["short.mid"].take is None
+    # A folder not marked as played to a click gives no take.
+    assert all(result.take is None for result in measure(root, ["a"], lambda _: Source(kit)))
+
+
+def test_a_take_s_variogram_counts_every_pair_of_onsets_by_lag(
+    tmp_path: Path, kit: DrumKit
+) -> None:
+    notes = beat_notes(17)
+    path = write(tmp_path / "take.mid", notes, cycle(SPREAD, len(notes)))
+
+    take = measure_file(path, PurePosixPath("f", "take.mid"), Source(kit, drift=True)).take
+
+    assert take is not None
+    onsets = 17 * 8
+    assert sum(take.counts) == onsets * (onsets - 1) // 2
+    for low, high, count, lags in zip(
+        LAG_EDGES, LAG_EDGES[1:], take.counts, take.lags, strict=False
+    ):
+        assert count == 0 or low <= lags / count < high
+
+
+def test_a_pattern_each_bar_repeats_is_no_drift(tmp_path: Path, kit: DrumKit) -> None:
+    notes = beat_notes(17)
+    noise = cycle(SPREAD, len(notes))
+    # Each off-beat 8th 12 ticks late and each backbeat 5 early, every bar, as a swing would be.
+    pattern = [
+        offset + (12 if tick % PPQ else 0) + (-5 if pitch == SNARE else 0)
+        for offset, (tick, pitch) in zip(noise, notes, strict=True)
+    ]
+
+    plain, swung = (
+        measure_file(write(tmp_path / name, notes, offsets), PurePosixPath("f", name), source).take
+        for name, offsets, source in (
+            ("plain.mid", noise, Source(kit, drift=True)),
+            ("swung.mid", pattern, Source(kit, drift=True)),
+        )
+    )
+
+    assert plain is not None
+    assert swung is not None
+    assert sum(plain.sums) > 0
+    assert swung.counts == plain.counts
+    assert swung.sums == pytest.approx(plain.sums)
 
 
 def groove(spread: float, folder: str = "a", pack: str = "a", far: float = 0.0) -> Groove:
