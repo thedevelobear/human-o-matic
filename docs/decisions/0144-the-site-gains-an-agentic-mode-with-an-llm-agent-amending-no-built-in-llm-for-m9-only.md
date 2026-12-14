@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-13
 
-- The site gains an agentic mode, M9's ([ADR 0143](0143-the-agentic-chat-is-milestone-m9-built-before-m5.md)): an LLM agent that the user talks to, which calls human-o-matic's tools, streams its replies and changes nothing without the user's approval. A server route of the site's own calls the model through Vercel AI Gateway.
+- The site gains an agentic mode, M9's ([ADR 0143](0143-the-agentic-chat-is-milestone-m9-built-after-m5.md)): an LLM agent that the user talks to, which calls human-o-matic's tools, streams its replies and changes nothing without the user's approval. A server route of the site's own calls the model through Vercel AI Gateway.
 - This amends [ADR 0097](0097-a-website-is-milestone-m7-a-thin-page-over-the-same-engine-that-asks-the-questions-itself.md)'s line that the site adds no LLM, for M9's agentic mode only. The manual mode keeps it: no LLM, no request to a model. The rest of ADR 0097 stands: one engine, no note list through a tool, built-in maps only, no library special-cased, the file heard in the DAW, and the agents in `.claude/agents/` never running on the site.
 - It also amends [ADR 0100](0100-the-site-runs-the-engine-in-the-browser-under-pyodide-from-static-files.md)'s line that the site is the static files the build makes: the agentic mode needs that server route, wherever the tools run. Its route imports neither numpy nor the engine.
 - The website plan's section 4 ruled out an agent on the site for four risks. The M9 plan answers each:

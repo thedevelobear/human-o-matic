@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-13
 
-- M9's pages, the screen that chooses the manual or the agentic workflow and the chat ([ADR 0143](0143-the-agentic-chat-is-milestone-m9-built-before-m5.md)), are a Next.js app. The Vercel AI SDK streams the agent's replies, runs its model loop in the app's server route and carries its tool calls and their approvals between the route and the page ([ADR 0144](0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)).
+- M9's pages, the screen that chooses the manual or the agentic workflow and the chat ([ADR 0143](0143-the-agentic-chat-is-milestone-m9-built-after-m5.md)), are a Next.js app. The Vercel AI SDK streams the agent's replies, runs its model loop in the app's server route and carries its tool calls and their approvals between the route and the page ([ADR 0144](0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)).
 - The app lives in this repository beside the Python package. Its npm packages are pinned at exact versions with a committed lockfile, as [ADR 0004](0004-exact-dependency-versions.md) holds Python's.
 - It amends [ADR 0112](0112-node-with-no-npm-package-runs-the-pyodide-test-and-the-page-s-pure-module-tests.md)'s line that no npm package is used: the app has its `package.json`, its lockfile and `node_modules`. The page's pure-module tests and the Pyodide test still run with `node --test`.
 - It amends [ADR 0118](0118-the-page-is-hand-rolled-es-modules-with-native-controls-and-no-library.md)'s line that the page uses no JavaScript library and has no build step: the chooser and the chat are React components that Next.js builds.
