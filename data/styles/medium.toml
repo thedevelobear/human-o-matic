@@ -1,30 +1,31 @@
 # The `medium` style, written by `tools/calibrate.py fit` from performed MIDI: aggregate
 # statistics only (ADRs 0007, 0044). The velocities are fitted once and shared by the three styles
-# (ADR 0065), and the timing is this style's band's, by tempo band. Values a performance can't
-# give keep the placeholder's, and so do the rider gap, accent and fill crescendo, whose fits run
-# against Appendix A or ADR 0052's tests (ADR 0068), and the riders' noise, whose fit would blur
-# their alternation (ADR 0076). Don't edit it: change the fit and run it again.
+# (ADR 0065), and the timing is this style's band's, by tempo band. The timing drift's spread is
+# fitted on long takes and shared too, and the fills on the files labelled fills. Values a
+# performance can't give keep the placeholder's, and so do the rider gap and accent, whose fits
+# run against Appendix A or ADR 0052's tests (ADR 0068), and the riders' noise, whose fit would
+# blur their alternation (ADR 0076). Don't edit it: change the fit and run it again.
 name = "medium"
 placeholder = false
-noise_sd = 5.03
+noise_sd = 7.97
 rider_noise_sd = 2.5
 feet = 3.0
 rider_gap = [4.0, 14.0]
 rider_groove = [0.6, 0.8]
 rider_flip = 0.775
 accent = [2.0, 6.0]
-soft = [28.0, 38.29]
+soft = [18.67, 45.0]
 soft_mix = [0.6, 0.2, 0.2]
-soft_sd = 7.99
-fill_metric = [2.29, 0.0, -0.83, -1.68]
+soft_sd = 9.07
+fill_metric = [3.61, 0.41, -2.61, -0.21]
 fill_hand = 2.0
 fill_shift = 6.0
-fill_crescendo = 11.0
+fill_crescendo = 17.0
 snare_loudness = 4.0
 arc_span = 0.15
 energy_drift_sd = 2.0
 energy_drift_quarters = 64.0
-drift_sd = 2.5
+drift_sd = 0.84
 drift_quarters = [16.0, 64.0, 256.0]
 tempo_cuts = [150.0]
 feel_ms = [2.21, 2.41]
@@ -45,60 +46,60 @@ ramp = 0
 [velocity]
 
 [velocity.kick]
-full = 126.93
-half = 111.88
-low = 100.29
+full = 126.77
+half = 100.0
+low = 61.67
 band = 6.0
 
 [velocity.double_kick]
-full = 126.76
-half = 107.5
-low = 99.62
+full = 126.01
+half = 102.5
+low = 45.5
 
 [velocity.backbeat]
 full = 127.0
-half = 123.13
-low = 114.38
+half = 124.0
+low = 113.0
 band = 6.0
 
 [velocity.snare]
 full = 127.0
-half = 119.5
-low = 105.0
+half = 118.04
+low = 88.87
 
 [velocity.rider]
-full = 126.81
-half = 113.24
-low = 92.52
+full = 126.24
+half = 102.73
+low = 71.21
 
 [velocity.accent_cymbal]
 full = 127.0
-half = 121.0
-low = 118.43
+half = 118.68
+low = 91.25
 band = 8.0
 
 [velocity.fill]
-full = 123.6
-half = 110.8
-low = 102.43
+full = 123.04
+half = 109.67
+low = 86.3
 
 [velocity.other]
-full = 127.0
-half = 112.08
-low = 101.33
+full = 126.79
+half = 97.0
+low = 70.0
 
 [metric_velocity]
-kick = [0.83, 0.0, -0.94, -0.33]
-double_kick = [0.9, 0.08, -0.29, -1.06]
+kick = [1.42, 0.0, -2.27, -1.24]
+double_kick = [0.9, 0.1, -0.3, -0.91]
 backbeat = [0.0, 0.0, 0.0, 0.0]
-snare = [0.0, 0.0, 0.0, 0.0]
+snare = [0.44, 0.0, -0.82, 0.0]
 rider = [0.0, 0.0, 0.0, 0.0]
 accent_cymbal = [0.0, 0.0, -0.88, 0.0]
 fill = [0.0, 0.0, 0.0, 0.0]
-other = [0.0, 0.0, 0.0, 0.0]
+other = [0.22, 0.0, 0.0, -0.89]
 
 [[timing]]
-shared_sd = 2.01
+shared_sd = 2.68
 jitter_sd = [5.77, 3.46]
 jitter_clip = 7.69
 
@@ -108,7 +109,7 @@ snare = 0.18
 rider = 0.79
 
 [[timing]]
-shared_sd = 3.11
+shared_sd = 3.58
 jitter_sd = [4.75, 2.85]
 jitter_clip = 6.33
 

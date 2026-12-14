@@ -391,7 +391,8 @@ def test_a_repeat_where_the_soft_floor_and_the_boundary_class_leave_no_velocity_
     # ADR 0109's corner. Section 1's snare has a soft note, so its other snare notes go no lower
     # than 1 below their lowest, 124: 123 to 127. Its last backbeat is next to section 2's
     # snare, so its class asks for a multiple of 4, and of 123 to 127 only 124 is one, the
-    # backbeat's before it. The guards keep the repeat and count it unmet.
+    # backbeat's before it. The guards keep the repeat and count it unmet. Seed 8's draws reach
+    # the corner on the fitted styles.
     hits: list[Hit] = [(3 * BAR, SNARE, SOFT), (7440, CRASH), (11040, CRASH)]
     for bar in range(7):
         at = bar * BAR
@@ -401,14 +402,15 @@ def test_a_repeat_where_the_soft_floor_and_the_boundary_class_leave_no_velocity_
     result = normalized(midi)
     loud = ControlVector(energy=0.875, dynamic_range=0.0)
 
-    out = rendered(midi, plan_for(midi, result, cuts=[2, 4], sections={1: loud}), result=result)
+    plan = plan_for(midi, result, cuts=[2, 4], sections={1: loud}, seed=8)
+    out = rendered(midi, plan, result=result)
 
     snares = {
         note.tick: note.note.velocity
         for note in out.notes
         if note.section == 1 and note.note.pitch == SNARE and note.hit_type == "normal"
     }
-    assert snares == {2 * BAR + PPQ: 124, 2 * BAR + 3 * PPQ: 127, 12480: 124, 14400: 124}
+    assert snares == {2 * BAR + PPQ: 124, 2 * BAR + 3 * PPQ: 125, 12480: 124, 14400: 124}
     assert out.guards.unmet == 1
     only_unmet_repeats(out)
     with pytest.raises(AssertionError):
