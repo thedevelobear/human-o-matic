@@ -658,8 +658,8 @@ def test_ghost_notes_play_from_70_to_just_under_the_drum_s_normal_notes(
     assert max(note.note.velocity for note in soft) < min(note.note.velocity for note in normal)
 
 
-TURNS = 0.81
-"""The least share of turns on a quarter-note ride, over `TURN_SEEDS` takes of
+TURNS = 0.87
+"""The least share of turns on a quarter-note ride over a backbeat, over `TURN_SEEDS` takes of
 256 bars at the defaults. Simulated over 24 seeds, one such take turns 0.953 of the time, spread
 0.008, with the riders drawing their own noise, 2.5, and their hits with the snare never swapped
 (ADRs 0076, 0153), and 0.788, spread 0.016, with the other roles' noise, 7.97. Over six sets of
@@ -725,11 +725,14 @@ TOP_GAP = 7.8
 TOP_TURNS = 0.815
 """The least rider gap and share of turns of `ride_takes` from energy 0.8 up. With the strong hits
 held a spread of their noise under 127 (ADR 0077), simulated over 30 seeds, one 256-bar take at
-energy 0.8 to 1.0 has a gap of 8.3, spread 0.29, and turns 0.84 of the time, spread 0.014, where
+energy 0.8 to 1.0 had a gap of 8.3, spread 0.29, and turned 0.84 of the time, spread 0.014, where
 letting them pass 127, to be reflected below it, gave gaps of 7.6, 4.8 and 0.5 at 0.8, 0.9 and
-1.0, and turns 0.83, 0.79 and 0.73. At 0.5 both give 9.1 and 0.84. The mean of four takes
-spreads about half as far as one, so each floor is about 3.6 of its spreads under the held gap
-and turns."""
+1.0, and turns 0.83, 0.79 and 0.73. With each limb's dynamics, the hits with the snare never
+swapped and their lift under the hold (ADRs 0153, 0154), one take over 24 seeds has a gap of 10.08
+at 0.8 and 8.36 at 0.9 and 1.0, spread 0.25, and turns 0.938 and 0.905, spread 0.01, and over six
+sets of four takes the least means are a gap of 8.24 and turns of 0.899. The floors stay where
+the held gap and turns put them, about 3.5 spreads of a four-take mean under the gap and well
+under the turns."""
 
 
 @pytest.mark.parametrize("energy", [0.8, 0.9, 1.0])
