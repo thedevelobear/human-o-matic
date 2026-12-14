@@ -518,6 +518,32 @@ def test_a_section_with_few_cymbals_gets_crashes_each_4_bars_and_its_rider_on_ea
     assert all(note.part.role == "rider" for note in riders)
 
 
+def test_added_cymbals_play_by_their_limb_and_take_the_snare_s_and_beat_one_s_lifts() -> None:
+    # Hats on beats 2 and 3 and the snare on 2 and 4, so a hat is added on beat 4, with the snare,
+    # and on each bar's first beat, and a crash on bar 4's, where a snare hit is too.
+    hits: list[Hit] = [(0, CRASH), (4 * BAR, SNARE)]
+    for bar in range(8):
+        at = bar * BAR
+        hits += [(at, KICK), (at + PPQ, SNARE), (at + 2 * PPQ, KICK), (at + 3 * PPQ, SNARE)]
+        hits += [(at + PPQ, HAT), (at + 2 * PPQ, HAT)]
+    midi = song(hits)
+    result = normalized(midi)
+
+    out = rendered(midi, plan_for(midi, result, controls=ON))
+
+    added = [note for note in out.notes if note.added == "cymbal"]
+    riders = {(note.tick % BAR, note.tick == 4 * BAR) for note in added if note.family == "hat"}
+    (crash,) = (note for note in added if note.family == "crash")
+    assert riders == {(0, False), (0, True), (3 * PPQ, False)}
+    for note in added:
+        if note.family == "hat":
+            assert note.part.body == "rider"
+            snared = note.tick % BAR == 3 * PPQ or note.tick == 4 * BAR
+            assert (note.part.with_snare, note.part.fixed) == (snared, snared)
+            assert note.part.beat_one == (note.tick % BAR == 0)
+    assert (crash.tick, crash.part.beat_one, crash.part.with_snare) == (4 * BAR, True, True)
+
+
 def test_a_section_with_a_cymbal_on_each_beat_gets_no_more() -> None:
     midi = song([*rock(8), (0, CRASH)])
     result = normalized(midi)
