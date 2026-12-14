@@ -4,7 +4,7 @@
 - **Date:** 2026-12-14
 
 - The Groove MIDI Dataset's grooves join the timing fits under the same rules as any other ([ADR 0060](0060-a-groove-held-to-the-grid-is-left-out-of-timing.md), [ADR 0064](0064-grooves-the-grid-does-not-fit-are-left-out-of-the-timing-fits.md)), and the bands stay cut at 3 and 6 ms ([ADR 0067](0067-the-bands-are-cut-at-3-and-6-ms.md)).
-- The grid doesn't fit 1,550 of the dataset's 1,652 performed grooves. The 102 it fits spread 8.2 to 12.7 ms, so all of them land in `loose`. `loose` now draws on 439 grooves from 3 folders and 17 packs, up from 337 grooves from 2 folders and 9 packs. `tight` and `medium` are as they were.
+- The grid doesn't fit 1,550 of the dataset's 1,652 performed grooves. The 102 it fits spread 7.33 to 14.37 ms, and 8.19 to 12.71 from the 5th to the 95th percentile, so all of them land in `loose`, which starts at 6 ms. `loose` now draws on 439 grooves from 3 folders and 17 packs, up from 337 grooves from 2 folders and 9 packs. `tight` and `medium` are as they were.
 - `tools/fit_styles.py` holds any fitted `jitter_clip`, a hit's own offset clip, at the guards' cap, `MAX_OFFSET_MS`, 12 ms, and prints the fitted value beside it. `loose` under 150 BPM fits 12.07 ms and takes 12.
 
 | `loose` | Before | Now |
