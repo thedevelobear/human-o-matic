@@ -617,6 +617,29 @@ def test_the_first_beat_lifts_the_kick_and_the_riders_and_the_kick_spreads_least
     assert kick_spread < (style.kick_noise_sd + style.noise_sd) / 2
 
 
+def test_every_kick_hit_either_foot_s_spreads_less_than_the_hat_pedal() -> None:
+    # A double kick on beat 3's 16ths, right, left, right, left, and the hat pedal on 2 and 4.
+    hits: list[Hit] = []
+    for bar in range(256):
+        at = bar * BAR
+        hits.extend([(at, KICK), (at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend([(at + PPQ, PEDAL), (at + 3 * PPQ, PEDAL)])
+        hits.extend((at + 2 * PPQ + step * SIXTEENTH, KICK) for step in range(4))
+    found = velocities_by_place(hits)
+    style = built_in_styles()["tight"]
+
+    def spread(pitch: int, place: int) -> float:
+        return float(np.std([note.note.velocity for note in found[(pitch, place)]]))
+
+    left = found[(KICK, 2 * PPQ + SIXTEENTH)]
+    middle = (style.kick_noise_sd + style.noise_sd) / 2
+    assert {(note.part.role, note.part.body) for note in left} == {("double_kick", "left_foot")}
+    assert spread(KICK, 2 * PPQ + SIXTEENTH) < middle
+    assert spread(KICK, 2 * PPQ) < middle
+    # The hat pedal, the left foot too, keeps the other notes' noise.
+    assert spread(PEDAL, PPQ) > middle
+
+
 @pytest.mark.parametrize(("ghost", "low", "high"), [(0.0, 68, 72), (0.5, 84, 95), (1.0, 100, 116)])
 def test_ghost_notes_play_from_70_to_just_under_the_drum_s_normal_notes(
     ghost: float, low: float, high: float

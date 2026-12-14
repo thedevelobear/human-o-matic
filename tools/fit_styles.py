@@ -11,7 +11,7 @@ The grooves are `calibrate.py`'s, and every statistic here is one the engine dra
   far that level's notes sit from the role's mean. The spreads and the fills' accents are medians
   over the grooves.
 - **The limbs' dynamics** come from two sets of folders (ADRs 0152, 0155). The kick's own noise,
-  the right foot's, is fitted on the grooves of the folders not played on an electronic kit, and
+  either foot's, is fitted on the grooves of the folders not played on an electronic kit, and
   the lift on the bar's first beat, each limb's, on those of the folders that were, whose
   velocities spread wide enough to show it: the others, packed near 127, show under 2 steps. A
   lift is never negative, so one is held at 0, and each prints the other folders' figure beside

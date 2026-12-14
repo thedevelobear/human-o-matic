@@ -6,7 +6,7 @@ uniform value that may swap a rider's label. So the draws depend only on how man
 onsets the section has, and the same section and stream always draw the same numbers.
 
 A note's velocity is its role's center at its energy, moved by what its part, its metric level
-and its type add, plus noise: the right foot's (ADR 0152), a rider's with its own smaller spread
+and its type add, plus noise: the kick's own (ADR 0152), a rider's with its own smaller spread
 so its strong and weak hits stay apart (ADR 0076), or the other limbs' shared one. A rider's
 strong hits are half its gap above its center and its weak hits half below, unless that takes
 the strong ones within a spread of its noise of 127: then they are that spread below 127 and the
@@ -108,7 +108,7 @@ def sample(
                 center += params.fill_hand * part.hand + params.fill_crescendo * part.crescendo
             elif part.role == "double_kick":
                 center += params.feet * part.foot
-            spread = params.noise(part.body)
+            spread = params.noise(part.role)
             lift = params.with_snare if part.with_snare else 0.0
             if part.role != "fill":
                 lift += params.beat_one[part.body] if part.beat_one else 0.0

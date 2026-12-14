@@ -30,7 +30,7 @@ most of it. Velocities are fitted once for every style (ADR 0065), on every groo
 aren't flat.
 
 Each groove also gives what each limb's dynamics are fitted on: the kick's own noise, the spread
-of the right foot's hits about each class's mean (ADR 0152); the lift on the bar's first beat, of
+of either foot's kick hits about each class's mean (ADR 0152); the lift on the bar's first beat, of
 its hits there over its other quarter-note hits, by limb (ADR 0155); and how much louder a cymbal
 hit is with a snare hit than without (ADR 0154). A folder whose assignment says it was played on
 an electronic kit (`electronic`) is marked, so the fits can tell its grooves from the others'.
@@ -155,8 +155,8 @@ class Detail:
     """The mean spread of the normal-typed notes' velocities on one drum in one role, riders left
     out, since their strong and weak hits differ by design."""
     kick_noise: float | None = None
-    """The spread of the right foot's normal-typed hits about their class's mean, the classes
-    being their role, foot, metric level and whether they are on the bar's first beat, as
+    """The spread of the normal-typed kick hits, either foot's, about their class's mean, the
+    classes being their role, foot, metric level and whether they are on the bar's first beat, as
     `_class_noise` measures it."""
     beat_one: dict[Body, float] = field(default_factory=dict[Body, float])
     """How much louder each limb's normal-typed hits on the bar's first beat are than its other
@@ -566,7 +566,7 @@ def detail(chosen: Sequence[tuple[ScoreNote, Part]], groove: Groove, bpm: float)
         if len(strong) >= 2 and len(weak) >= 2
         else None,
         kick_noise=_class_noise(
-            [(note, part) for note, part in normal if part.body == "right_foot"],
+            [(note, part) for note, part in normal if part.role in ("kick", "double_kick")],
             lambda part: (part.role, part.foot, part.metric, part.beat_one),
         ),
         beat_one=_beat_one(normal),

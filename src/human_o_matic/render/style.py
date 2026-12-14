@@ -87,11 +87,11 @@ class Style(BaseModel):
     """What a note of each role adds to its center on a quarter note, an 8th, a 16th and
     elsewhere, counted from the bar. A fill note takes `fill_metric` instead."""
     noise_sd: float
-    """The spread of a note's velocity about its center, at `dynamic_range` 0.5, the right foot,
-    riders and soft-typed notes aside."""
+    """The spread of a note's velocity about its center, at `dynamic_range` 0.5, the kick, riders
+    and soft-typed notes aside."""
     kick_noise_sd: float
-    """The same for the right foot's hits not typed soft, the kick's and a double kick's right
-    foot's (ADR 0152)."""
+    """The same for a kick hit not typed soft, either foot's, a double kick's among them (ADR
+    0152)."""
     rider_noise_sd: float
     """The same for a rider hit not typed soft, smaller so its strong and weak hits stay apart
     (ADR 0076)."""

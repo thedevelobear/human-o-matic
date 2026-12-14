@@ -62,7 +62,7 @@ class Params:
     noise_sd: float
     """The spread of a velocity about its center."""
     kick_noise_sd: float
-    """The same for the right foot's hits not typed soft."""
+    """The same for a kick hit not typed soft, either foot's."""
     rider_noise_sd: float
     """The same for a rider hit not typed soft."""
     beat_one: Mapping[Body, float]
@@ -108,11 +108,12 @@ class Params:
         """How much louder an accent-typed note is than its center."""
         return self.accent[0] + self.accent[1] * energy
 
-    def noise(self, body: Body) -> float:
-        """The spread of a velocity about its center, for a hit not typed soft."""
-        if body == "rider":
+    def noise(self, role: Role) -> float:
+        """The spread of a velocity about its center, for a hit not typed soft: a rider's own
+        (ADR 0076), every kick hit's own (ADR 0152), or the other notes' shared one."""
+        if role == "rider":
             return self.rider_noise_sd
-        return self.kick_noise_sd if body == "right_foot" else self.noise_sd
+        return self.kick_noise_sd if role in ("kick", "double_kick") else self.noise_sd
 
     def soft_center(self, role: Role, energy: float) -> float:
         """A soft-typed note's center: from `soft`, or its top where that is lower, up to its

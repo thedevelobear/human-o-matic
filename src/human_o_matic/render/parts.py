@@ -1,9 +1,9 @@
 """What each note plays in the performance: its role, its limb, and what its role draws on.
 
 An instrument gives every note of the score a `Part` (`instruments/drums.py`, or one role for all
-in `generic`). The role picks the velocity row of the style, the limb the timing offset, and the
-body the dynamics of the limb that plays it: its noise (ADR 0152) and its lift on the bar's first
-beat (ADR 0155). The other fields are set only for the roles that use them.
+in `generic`). The role picks the velocity row of the style and the noise (ADR 0152), the limb
+the timing offset, and the body the lift on the bar's first beat of the limb that plays it (ADR
+0155). The other fields are set only for the roles that use them.
 """
 
 from dataclasses import dataclass
@@ -19,9 +19,9 @@ its own: toms outside fills, the hat pedal, percussion and sample layers."""
 type Limb = Literal["snare", "rider", "other"]
 """Which timing offset a note takes: the snare's, the riders', or none."""
 type Body = Literal["right_foot", "left_foot", "hand", "rider"]
-"""Which limb plays a note, for its dynamics (ADR 0152): the right foot plays the kick and a double
-kick's right foot, the left foot the hat pedal and a double kick's left foot, and the hands the
-rest, a hand riding a cymbal apart, with its own noise (ADR 0076) and lift."""
+"""Which limb plays a note, for its lift on the bar's first beat (ADRs 0152, 0155): the right foot
+plays the kick and a double kick's right foot, the left foot the hat pedal and a double kick's
+left foot, and the hands the rest, a hand riding a cymbal apart."""
 type RiderShape = Literal["center", "alternate", "weak"]
 """A rider hit's place in its run: `center` alone, `alternate` on its arm's grid, where hits
 alternate strong and weak, or `weak` off it (ADR 0153)."""
