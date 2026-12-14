@@ -12,9 +12,9 @@
 | Right foot | 4.46 | 4.46, 1,229 | 0, 2,460 |
 | Left foot | 0 | −0.89, held at 0, 710 | 0, 143 |
 | Hands | 0 | −0.29, held at 0, 213 | 0, 689 |
-| Riders | 2.54 | 2.54, 1,295 | 0, 1,842 |
+| Riders | 2.47 | 2.47, 1,299 | 0, 1,850 |
 
-- At the defaults, over four 256-bar takes of a rock beat, a kick plays 105.1 on beat 1 and 101.1 on beat 3, and its hats 108.5 and 106.0.
+- At the defaults, over four 256-bar takes of a rock beat, a kick plays 105.1 on beat 1 and 101.1 on beat 3, and its hats 108.4 and 106.0.
 
 **Why:** A drummer plays the 1 harder. The folders not played on an electronic kit, packed near 127, show under 2 steps on beat 1, a median of 0. The Groove MIDI Dataset plays through a range of dynamics and shows the lift, so it gives this one value, where its velocities otherwise stay pooled ([ADR 0148](0148-the-groove-midi-dataset-s-velocities-join-the-shared-fit.md)). A lift is never negative.
 
