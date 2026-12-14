@@ -5,7 +5,7 @@
 
 - The Groove MIDI Dataset's grooves join the velocity fit the three styles share ([ADR 0065](0065-velocities-are-fitted-once-and-shared-by-the-three-styles.md)), by energy rank like the rest. The fit draws on 5,469 grooves from 7 folders and 32 packs, up from 3,321 grooves from 6 folders and 22 packs.
 - The dataset plays lower and wider than the private folders, which sit compressed near 127. Over grooves, the median of each role's mean normal velocity, private against the dataset, is kick 115 against 58, backbeat 126 against 114, rider 114 against 76 and accent cymbal 125 against 95. The spread on one drum is 6.3 against 14.9, and the noise 5.1 against 13.4.
-- Pooled, the full-energy anchors barely move, and the half and low anchors drop, most at energy 0.2:
+- Pooled, the full-energy anchors barely move. Every low anchor drops, the double kick's most, and every half anchor drops but the backbeat's, which rises from 123.13 to 124.0:
 
 | Role, at energy 1.0, 0.5 and 0.2 | Before | Now | The placeholder at 0.2, Appendix A filled in ([ADR 0051](0051-the-tight-style-s-placeholders-fill-in-what-appendix-a-leaves-out.md)) |
 |---|---|---|---|
