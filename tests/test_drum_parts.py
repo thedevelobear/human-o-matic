@@ -151,6 +151,30 @@ def test_16th_hats_are_two_arms_each_strong_on_its_first_hit_of_a_beat() -> None
     assert hats == [(0, True), (1, True), (0, False), (1, False)] * 4
 
 
+@pytest.mark.parametrize("backbeat", [False, True], ids=["alone", "over a backbeat"])
+def test_16th_triplet_hats_are_two_arms_by_turns_each_alternating(backbeat: bool) -> None:
+    hits: list[Hit] = [(step * PPQ // 6, HAT) for step in range(48)]
+    hits += [(bar * BAR + PPQ * beat, KICK) for bar in range(2) for beat in (0, 2)]
+    if backbeat:
+        hits += [(bar * BAR + PPQ * beat, SNARE) for bar in range(2) for beat in (1, 3)]
+    score, parts = parts_of(hits)
+
+    hats = [
+        (note.tick % BAR // (PPQ // 6), part.arm, part.strong, part.fixed)
+        for note, part in zip(score.notes, parts, strict=True)
+        if note.family == "hat"
+    ]
+
+    # The hands take the hits by turns, and each arm alternates on its own hits. Over a
+    # backbeat, the snare's vote puts the arm on the beats strong with the snare, never swapped.
+    expected: list[tuple[int, int, bool, bool]] = []
+    for step in range(48):
+        arm, own = step % 2, step % 24 // 2
+        snared = backbeat and step % 12 == 6
+        expected.append((step % 24, arm, own % 2 == (1 if backbeat and arm == 0 else 0), snared))
+    assert hats == expected
+
+
 def test_a_china_joining_the_crash_makes_both_strong_and_never_swapped() -> None:
     hits: list[Hit] = [(beat * PPQ, CRASH) for beat in range(8)]
     hits += [(5 * PPQ, CHINA), (6 * PPQ, CHINA)]

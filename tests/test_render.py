@@ -567,6 +567,41 @@ def test_a_ride_over_a_backbeat_turns_on_the_beats_more_often_but_not_always(
     assert 0.70 <= flips / pairs <= 0.90
 
 
+@pytest.mark.parametrize(
+    ("backbeat", "ceiling"), [(False, 0.85), (True, 0.90)], ids=["alone", "over a backbeat"]
+)
+def test_16th_triplet_hats_turn_on_each_arm_s_own_hits(backbeat: bool, ceiling: float) -> None:
+    hits: list[Hit] = []
+    for bar in range(64):
+        at = bar * BAR
+        hits.extend([(at, KICK), (at + 2 * PPQ, KICK)])
+        if backbeat:
+            hits.extend([(at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend((at + step * PPQ // 6, HAT) for step in range(24))
+    midi = song(hits)
+    result = normalized(midi)
+
+    flips = pairs = 0
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=range(8, 64, 8), seed=seed)
+        out = rendered(midi, plan, result=result)
+        assert {note.part.arm for note in out.notes if note.part.rider == "alternate"} == {0, 1}
+        for arm in (0, 1):
+            alternating = [
+                note
+                for note in out.notes
+                if note.part.rider == "alternate" and note.part.arm == arm
+            ]
+            for earlier, later in pairwise(alternating):
+                if earlier.section == later.section:
+                    flips += earlier.strong != later.strong
+                    pairs += 1
+
+    # Each arm turns on its own hits, a little more often over a backbeat, whose hits with the
+    # snare are never swapped (ADR 0153).
+    assert 0.70 <= flips / pairs <= ceiling
+
+
 def test_a_china_joining_the_crash_plays_both_strong() -> None:
     hits: list[Hit] = []
     for bar in range(32):

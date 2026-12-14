@@ -19,11 +19,13 @@ Appendix A calls beats. Graces take their main note's part. In turn:
   quarter, 8th or half note its middle gap reaches, from the bar: one arm plays it, and its hits on
   that grid alternate strong and weak, strong on the beat. On a quarter-note grid the strong hits
   are those whose quarter note has the parity on which more of the run's hits land with a snare
-  hit, even on a tie. A run on a triplet grid, most of its hits in beats whose grid is a triplet,
-  as 8th triplets and shuffles are, is one arm on the quarter-note grid. A straight run whose
-  middle gap is under an 8th is played by two arms on a 16th grid, each alternating on its own:
-  the 8th notes strong on the beat, and the 16ths between them strong on the first. A hit off its
-  grid is weak, and a rider hit alone is at its center.
+  hit, even on a tie. A straight run whose middle gap is under an 8th is played by two arms on a
+  16th grid, each alternating on its own: the 8th notes strong on the beat, and the 16ths between
+  them strong on the first. A run on a triplet grid, most of its hits in beats whose grid is a
+  triplet, is one arm on the quarter-note grid in 8th triplets and shuffles, and two arms in 16th
+  triplets, whose middle gap is under an 8th triplet: hand by hand on the 16th-triplet grid, each
+  arm alternating its own hits, its strong ones on the parity the snare's vote gives it. A hit
+  off its grid is weak, and a rider hit alone is at its center.
 - A rider hit on a grid point with a snare hit not typed soft, or with a hit on another cymbal, is
   strong and never swapped (ADR 0153), and a cymbal hit, rider or accent, with a snare hit not
   typed soft is lifted (ADR 0154).
@@ -67,7 +69,10 @@ divisor, from the slowest. A run whose middle gap is under an 8th is played by t
 TWO_ARMS = (1, 4)
 """The grid of a straight run played by two arms: a 16th."""
 QUARTERS = (1, 1)
-"""The grid of a run on a triplet grid, played by one arm: its hits between beats are weak."""
+"""The grid of a run in 8th triplets or a shuffle, played by one arm: its hits between beats are
+weak."""
+TRIPLET_ARMS = (1, 6)
+"""The grid of a run in 16th triplets, played by two arms: a 16th triplet."""
 TRIPLETS = frozenset({"8th_triplet", "16th_triplet"})
 """The beat grids that are triplets."""
 
@@ -301,13 +306,14 @@ def _riders(score: Score, mains: Sequence[int], accents: set[int]) -> dict[int, 
             gaps = sorted(later - earlier for earlier, later in pairwise(ticks))
             gap = gaps[(len(gaps) - 1) // 2]
             triplet = sum(score.beats[notes[p].beat].grid in TRIPLETS for p in run) * 2 > len(run)
-            two = not triplet and gap * 2 < score.ppq
             if triplet:
-                beats, per = QUARTERS
-            elif two:
-                beats, per = TWO_ARMS
+                two = gap * 3 < score.ppq
+                beats, per = TRIPLET_ARMS if two else QUARTERS
             else:
-                beats, per = next(g for g in GRIDS if gap * g[1] >= g[0] * score.ppq)
+                two = gap * 2 < score.ppq
+                beats, per = (
+                    TWO_ARMS if two else next(g for g in GRIDS if gap * g[1] >= g[0] * score.ppq)
+                )
             unit = beats * score.ppq
             steps: dict[int, int] = {}
             """Each hit on the run's grid, by position: how many steps into its bar it is."""
@@ -315,19 +321,24 @@ def _riders(score: Score, mains: Sequence[int], accents: set[int]) -> dict[int, 
                 scaled = _bar_offset(score, notes[position].tick) * per
                 if scaled % unit == 0:
                     steps[position] = scaled // unit
-            strong = 0
-            if (beats, per) == (1, 1):
-                votes = [0, 0]
-                for position, number in steps.items():
+            # Each hit's arm, and how many of its arm's hits into the bar it is: two arms take the
+            # grid's steps by turns.
+            arms = {
+                position: (number % 2, number // 2) if two else (0, number)
+                for position, number in steps.items()
+            }
+            strong = [0, 0]
+            """Each arm's strong parity, even unless the snare's vote gives it the odd one."""
+            if (beats, per) in (QUARTERS, TRIPLET_ARMS):
+                votes = [[0, 0], [0, 0]]
+                for position, (arm, own) in arms.items():
                     if notes[position].tick in snare:
-                        votes[number % 2] += 1
-                strong = 1 if votes[1] > votes[0] else 0
+                        votes[arm][own % 2] += 1
+                strong = [1 if odd > even else 0 for even, odd in votes]
             for position in run:
-                if position not in steps:
+                if position not in arms:
                     found[position] = Shape("weak")
-                elif two:
-                    number = steps[position]
-                    found[position] = Shape("alternate", number // 2 % 2 == 0, number % 2)
                 else:
-                    found[position] = Shape("alternate", steps[position] % 2 == strong)
+                    arm, own = arms[position]
+                    found[position] = Shape("alternate", own % 2 == strong[arm], arm)
     return found
