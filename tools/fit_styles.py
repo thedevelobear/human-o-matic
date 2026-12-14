@@ -62,6 +62,10 @@ MIN_TEMPO_GROOVES = 20
 MIN_TEMPO_PACKS = 2
 """A tempo band of a style is fitted on its own grooves with at least these; otherwise it takes
 the style's timing over every tempo."""
+MAX_FILL_CRESCENDO = 17.0
+"""The largest crescendo M3's exit passes on, which the fit holds a larger one at: past it, a
+fill's last notes at full `fill_intensity` reach so far past 127 that their reflection under it
+stops the crescendo rising with the control (ADRs 0052, 0150)."""
 MIN_DRIFT_PACKS = 2
 """The drift is fitted on takes from at least this many packs; otherwise it keeps the
 placeholder's."""
@@ -232,7 +236,7 @@ def fit(results: Sequence[FileResult]) -> Fit:
     grooves = [groove for result in results for groove in result.grooves]
     fallbacks: list[str] = []
     held: list[str] = []
-    velocity = _velocity(velocity_grooves(grooves), fallbacks)
+    velocity = _velocity(velocity_grooves(grooves), fallbacks, held)
     styles: dict[StyleName, Style] = {}
     counts: dict[StyleName, tuple[int, int, int]] = {}
     tempo: dict[StyleName, tuple[int, ...]] = {}
@@ -300,7 +304,9 @@ def _within(groove: Groove, low: float | None, high: float | None) -> bool:
     return (low is None or spread >= low) and (high is None or spread < high)
 
 
-def _velocity(grooves: Sequence[Groove], fallbacks: list[str]) -> dict[str, object]:
+def _velocity(
+    grooves: Sequence[Groove], fallbacks: list[str], held: list[str]
+) -> dict[str, object]:
     """The velocity fields every style shares. The fills' accents and crescendo come from the
     grooves of files labelled `fill`, when there are any, and otherwise their accents from every
     groove and their crescendo the placeholder's. Their centers come from every groove, as the
@@ -392,6 +398,12 @@ def _velocity(grooves: Sequence[Groove], fallbacks: list[str]) -> dict[str, obje
         fields["fill_metric"] = list(PLACEHOLDER.fill_metric)
         fallbacks.append("fill_metric: kept")
     fields["fill_crescendo"] = crescendo if crescendo is not None else PLACEHOLDER.fill_crescendo
+    if crescendo is not None and crescendo > MAX_FILL_CRESCENDO:
+        fields["fill_crescendo"] = MAX_FILL_CRESCENDO
+        held.append(
+            f"fill_crescendo {crescendo:.2f} held at {MAX_FILL_CRESCENDO:g}, the largest M3's "
+            "exit passes on"
+        )
     for name, value in (("noise_sd", noise), ("soft_sd", soft_sd), ("fill_crescendo", crescendo)):
         if value is None:
             fallbacks.append(f"{name}: kept")

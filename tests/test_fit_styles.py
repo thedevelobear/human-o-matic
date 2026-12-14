@@ -13,6 +13,7 @@ import pytest
 import calibrate
 from calibrate import LAG_EDGES, Detail, FileResult, Groove, Take, _fit
 from fit_styles import (
+    MAX_FILL_CRESCENDO,
     MIN_GROOVES,
     QUARTERS,
     STYLE_NAMES,
@@ -204,6 +205,20 @@ def test_the_fills_accents_and_crescendo_come_from_the_labelled_fills() -> None:
     # loudness, 30 over their kick, is far from the other grooves' 12.
     assert style.velocity["fill"].full - style.velocity["kick"].full < 20
     assert found.fills == (MIN_GROOVES, 2, MIN_GROOVES)
+    assert found.held == []
+
+
+def test_a_crescendo_past_what_m3_s_exit_passes_on_is_held_at_it() -> None:
+    steep = [
+        replace(g, detail=replace(g.detail, fill_rise=5.0))
+        for g in (fill_groove(80 + step, f"a/f{step % 2}") for step in range(MIN_GROOVES))
+    ]
+
+    found = fit([FileResult(path="a/x.mid", folder="a", grooves=grooves() + steep)])
+
+    # A rise of 5 is a crescendo of 20, held at 17.
+    assert {style.fill_crescendo for style in found.styles.values()} == {MAX_FILL_CRESCENDO}
+    assert found.held == ["fill_crescendo 20.00 held at 17, the largest M3's exit passes on"]
 
 
 def onset_take(pack: str, onset: float, sd: float, bins: int) -> Take:
