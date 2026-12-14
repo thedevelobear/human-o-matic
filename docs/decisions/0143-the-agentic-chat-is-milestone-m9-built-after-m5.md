@@ -7,6 +7,6 @@
 - M9 is built after M5, in the plan's order, so it is no exception to the rule that milestones are done in order.
 - Its gate is the owner's end-to-end check of the agentic mode, with what the M9 plan adds to it.
 
-**Why:** The chat lets a musician say what they want in their own words, as the skill lets a Claude Code user do, without Claude Code. M5 is to be a short milestone and comes first in the plan's order.
+**Why:** The chat lets a musician say what they want in their own words, as the skill lets a Claude Code user do, without Claude Code. M5 comes first in the plan's order.
 
-**Consequences:** `AGENTS.md`'s rule that milestones are done in order keeps its two exceptions, M7's ([ADR 0117](0117-m7-is-built-before-m5.md)) and M8's ([ADR 0129](0129-kit-remap-is-milestone-m8-built-before-m5-in-three-prs-with-its-gate-after-the-agreed-maps.md)). M9's PRs start after M5, when the owner says so. Everything the M9 plan lists as open waits for the owner's answers, each recorded as an ADR, before the code that depends on it.
+**Consequences:** `AGENTS.md`'s rule that milestones are done in order keeps its two exceptions, M7's ([ADR 0117](0117-m7-is-built-before-m5.md)) and M8's ([ADR 0129](0129-kit-remap-is-milestone-m8-built-before-m5-in-three-prs-with-its-gate-after-the-agreed-maps.md)). Everything the M9 plan lists as open waits for the owner's answers, each recorded as an ADR, before the code that depends on it.
