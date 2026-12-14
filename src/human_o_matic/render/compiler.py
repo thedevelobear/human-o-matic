@@ -20,7 +20,7 @@ from dataclasses import dataclass, replace
 from math import sqrt
 
 from human_o_matic.controls import Controls
-from human_o_matic.render.parts import LIMBS, Limb, Role
+from human_o_matic.render.parts import LIMBS, Body, Limb, Role
 from human_o_matic.render.style import Anchors, Style
 
 ARC_SIGN = {"steady": 0.0, "build": 1.0, "drop": -1.0}
@@ -61,16 +61,21 @@ class Params:
     arc_span: float
     noise_sd: float
     """The spread of a velocity about its center."""
+    kick_noise_sd: float
+    """The same for the right foot's hits not typed soft."""
     rider_noise_sd: float
     """The same for a rider hit not typed soft."""
+    beat_one: Mapping[Body, float]
+    """What a note adds on the bar's first beat, by its body."""
+    with_snare: float
     feet: float
     rider_gap: float
     rider_swap: float
     """The chance an alternating rider hit takes the other label than its vote gives."""
     accent: tuple[float, float]
     """Two numbers `a` and `b`: an accent adds `a + b * energy`, with the groove already in."""
-    soft: tuple[float, float]
-    soft_mix: tuple[float, float, float]
+    soft: float
+    soft_groove: float
     soft_sd: float
     fill_shift: float
     fill_metric: tuple[float, ...]
@@ -103,11 +108,20 @@ class Params:
         """How much louder an accent-typed note is than its center."""
         return self.accent[0] + self.accent[1] * energy
 
-    def soft_center(self, energy: float) -> float:
-        ghost, by_energy, by_groove = self.soft_mix
-        mix = ghost * self.controls.ghost_level + by_energy * energy
-        mix += by_groove * self.controls.groove
-        return self.soft[0] + self.soft[1] * min(max(mix, 0.0), 1.0)
+    def noise(self, body: Body) -> float:
+        """The spread of a velocity about its center, for a hit not typed soft."""
+        if body == "rider":
+            return self.rider_noise_sd
+        return self.kick_noise_sd if body == "right_foot" else self.noise_sd
+
+    def soft_center(self, role: Role, energy: float) -> float:
+        """A soft-typed note's center: from `soft`, or its top where that is lower, up to its
+        top, its role's center less `soft_sd`, as `ghost_level` rises, which `groove` moves
+        (ADR 0156)."""
+        top = self.center(role, energy) - self.soft_sd
+        low = min(self.soft, top)
+        mix = self.controls.ghost_level + self.soft_groove * (self.controls.groove - 0.5)
+        return low + (top - low) * min(max(mix, 0.0), 1.0)
 
 
 def ramped(
@@ -155,14 +169,17 @@ def compile_section(controls: Controls, style: Style, bpm: float, *, roles: bool
         metric_velocity=style.metric_velocity,
         arc_span=style.arc_span,
         noise_sd=style.noise_sd * (0.5 + controls.dynamic_range),
+        kick_noise_sd=style.kick_noise_sd * (0.5 + controls.dynamic_range),
         rider_noise_sd=style.rider_noise_sd * (0.5 + controls.dynamic_range),
+        beat_one=style.beat_one,
+        with_snare=style.with_snare,
         feet=style.feet,
         rider_gap=(gap_low + (gap_high - gap_low) * controls.dynamic_range)
         * (groove_base + groove_scale * controls.groove),
         rider_swap=swap_chance(style.rider_flip),
         accent=(accent_base * contrast, accent_energy * contrast),
         soft=style.soft,
-        soft_mix=style.soft_mix,
+        soft_groove=style.soft_groove,
         soft_sd=style.soft_sd,
         fill_shift=style.fill_shift * (controls.fill_intensity - 0.5),
         fill_metric=style.fill_metric,

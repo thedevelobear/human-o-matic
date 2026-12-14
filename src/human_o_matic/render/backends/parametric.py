@@ -6,15 +6,19 @@ uniform value that may swap a rider's label. So the draws depend only on how man
 onsets the section has, and the same section and stream always draw the same numbers.
 
 A note's velocity is its role's center at its energy, moved by what its part, its metric level
-and its type add, plus noise, a rider's with its own smaller spread so its strong and weak hits
-stay apart (ADR 0076). A rider's strong hits are half its gap above its center and its weak
-hits half below, unless that takes the strong ones within a spread of its noise of 127: then
-they are that spread below 127 and the weak ones the whole gap below them, so their noise is
-seldom reflected and the gap holds at full energy (ADR 0077). A soft-typed note is drawn about
-the soft center instead, whatever its role. Its offset is its limb's, the onset's shared
-offset and its own jitter, cut to the clip. A grace's offset is left at 0, since the guards give
-it its main note's. The song's drifts and the guards come after (`render/engine.py`,
-`render/guards.py`), so they hold for every backend.
+and its type add, plus noise: the right foot's (ADR 0152), a rider's with its own smaller spread
+so its strong and weak hits stay apart (ADR 0076), or the other limbs' shared one. A rider's
+strong hits are half its gap above its center and its weak hits half below, unless that takes
+the strong ones within a spread of its noise of 127: then they are that spread below 127 and the
+weak ones the whole gap below them, so their noise is seldom reflected and the gap holds at full
+energy (ADR 0077). A rider hit with a snare or another cymbal is strong, never swapped (ADR
+0153). A note on the bar's first beat, in no fill, is lifted by its limb's lift (ADR 0155), and a
+cymbal hit with a snare by the style's lift for it (ADR 0154), each only as far as a spread of its
+noise under 127, so reflection below 127 never leaves a lifted note quieter than it was. A
+soft-typed note is drawn about its soft center instead, from its role's center (ADR 0156). Its
+offset is its limb's, the onset's shared offset and its own jitter, cut to the clip. A grace's
+offset is left at 0, since the guards give it its main note's. The song's drifts and the guards
+come after (`render/engine.py`, `render/guards.py`), so they hold for every backend.
 
 The notes a creative section adds are drawn the same way from a stream of their own, after the
 section's own draw (ADR 0093). An added note on an onset the section already plays takes that
@@ -94,7 +98,8 @@ def sample(
     for position, (note, part, place) in enumerate(zip(notes, parts, places, strict=True)):
         energy = params.energy_at(place)
         if note.hit_type == "soft":
-            velocities[position] = params.soft_center(energy) + params.soft_sd * noise[position]
+            center = params.soft_center(part.role, energy)
+            velocities[position] = center + params.soft_sd * noise[position]
         else:
             center = params.center(part.role, energy)
             floors[position] = max(params.floor(part.role, energy), 1.0)
@@ -103,20 +108,28 @@ def sample(
                 center += params.fill_hand * part.hand + params.fill_crescendo * part.crescendo
             elif part.role == "double_kick":
                 center += params.feet * part.foot
-            elif part.role == "rider" and part.rider != "center":
-                is_strong = part.rider == "alternate" and (
-                    part.strong != (swaps[position] < params.rider_swap)
+            spread = params.noise(part.body)
+            lift = params.with_snare if part.with_snare else 0.0
+            if part.role != "fill":
+                lift += params.beat_one[part.body] if part.beat_one else 0.0
+            if part.role == "rider" and (part.rider != "center" or part.fixed):
+                is_strong = part.fixed or (
+                    part.rider == "alternate"
+                    and (part.strong != (swaps[position] < params.rider_swap))
                 )
                 strong[position] = is_strong
-                top = min(center + params.rider_gap / 2, MAX_VELOCITY - params.rider_noise_sd)
+                # The lift goes under the hold, so at the top a weak hit keeps the whole gap.
+                top = min(center + params.rider_gap / 2 + lift, MAX_VELOCITY - spread)
                 center = top if is_strong else top - params.rider_gap
+                lift = 0.0
             if part.role != "fill":
                 center += params.metric_velocity[part.role][part.metric]
+            if lift > 0:
+                center = max(center, min(center + lift, MAX_VELOCITY - spread))
             if note.hit_type == "accent":
                 center += params.accent_at(energy)
             if part.limb == "snare":
                 center += params.snare_loudness
-            spread = params.rider_noise_sd if part.role == "rider" else params.noise_sd
             velocities[position] = center + spread * noise[position]
         if note.grace_of is None:
             own = params.jitter_sd * jitter[position]

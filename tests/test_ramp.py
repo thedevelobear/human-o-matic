@@ -47,7 +47,7 @@ from human_o_matic.render.style import STYLE_NAMES, built_in_styles
 
 CUTS = st.lists(st.integers(1, 5), max_size=3)
 STYLES = st.sampled_from(STYLE_NAMES)
-SEEDS = range(8)
+SEEDS = range(16)
 """Velocities are compared as means over these seeds."""
 VERSE, CHORUS = 0.3, 0.9
 RAMPS = st.integers(1, MAX_RAMP) | st.sampled_from((None, 0))

@@ -16,6 +16,7 @@ from grooves import (
     ACCENT,
     BAR,
     BELL,
+    CHINA,
     COWBELL,
     CRASH,
     GM,
@@ -488,6 +489,117 @@ def test_rider_hits_alternate_strong_and_weak_about_three_times_in_four(style: S
 
     assert 0.70 <= flips <= 0.85
     assert np.mean(strong) > np.mean(weak)
+
+
+LIMB_SEEDS = range(4)
+"""The takes the limbs' tests average over."""
+
+
+def velocities_by_place(
+    hits: list[Hit], controls: ControlVector | None = None, *, cuts: Sequence[int] = ()
+) -> dict[tuple[int, int], list[RenderedNote]]:
+    """The rendered notes of `LIMB_SEEDS` takes of the hits, by pitch and place in the bar."""
+    midi = song(hits)
+    result = normalized(midi)
+    found: dict[tuple[int, int], list[RenderedNote]] = {}
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=cuts, controls=controls, seed=seed)
+        for note in rendered(midi, plan, result=result).notes:
+            played = result.score.notes[note.position]
+            found.setdefault((played.source.pitch, played.tick % BAR), []).append(note)
+    return found
+
+
+def mean_velocity(notes: list[RenderedNote]) -> float:
+    return float(np.mean([note.note.velocity for note in notes]))
+
+
+@pytest.mark.parametrize("step", [PPQ, PPQ // 2])
+def test_a_crash_in_quarters_or_8ths_turns_louder_and_softer_on_one_arm(step: int) -> None:
+    midi = song([(tick, CRASH) for tick in range(0, 64 * BAR, step)])
+    plan = plan_for(midi, normalized(midi), cuts=range(8, 64, 8))
+    out = rendered(midi, plan)
+
+    alternating = [note for note in out.notes if note.part.rider == "alternate"]
+    pairs = [
+        (earlier.strong, later.strong)
+        for earlier, later in pairwise(alternating)
+        if earlier.section == later.section
+    ]
+    flips = sum(first != second for first, second in pairs) / len(pairs)
+    strong = [note.note.velocity for note in alternating if note.strong]
+    weak = [note.note.velocity for note in alternating if not note.strong]
+
+    assert 0.70 <= flips <= 0.85
+    assert np.mean(strong) > np.mean(weak) + 5
+
+
+def test_a_china_joining_the_crash_plays_both_strong() -> None:
+    hits: list[Hit] = []
+    for bar in range(32):
+        hits.extend((bar * BAR + beat * PPQ, CRASH) for beat in range(4))
+        hits.extend((bar * BAR + beat * PPQ, CHINA) for beat in (2, 3))
+    found = velocities_by_place(hits)
+
+    together = [*found[(CRASH, 3 * PPQ)], *found[(CHINA, 3 * PPQ)]]
+    weak = [note for note in found[(CRASH, PPQ)] if not note.strong]
+
+    assert all(note.strong for note in together)
+    assert mean_velocity(together) > mean_velocity(weak) + 5
+
+
+def test_a_cymbal_with_the_snare_plays_harder() -> None:
+    hats = velocities_by_place(rock(256))
+    # A crash on each bar's first beat, with the snare on every other bar's.
+    hits: list[Hit] = [(bar * BAR, CRASH) for bar in range(256)]
+    hits += [(bar * BAR + PPQ, KICK) for bar in range(256)]
+    hits += [(bar * BAR, SNARE) for bar in range(1, 256, 2)]
+    midi = song(hits)
+    result = normalized(midi)
+    crashes: dict[bool, list[int]] = {True: [], False: []}
+    for seed in LIMB_SEEDS:
+        # At the defaults an accent cymbal is already held a spread under 127, so the lift shows
+        # where there is room for it (ADR 0154).
+        plan = plan_for(midi, result, controls=ControlVector(energy=0.3), seed=seed)
+        for note in rendered(midi, plan, result=result).notes:
+            played = result.score.notes[note.position]
+            if played.source.pitch == CRASH:
+                crashes[played.tick // BAR % 2 == 1].append(note.note.velocity)
+
+    # The hats with the snare are never swapped weak and take the lift, about 5 over beat 3's.
+    assert all(note.strong for note in hats[(HAT, PPQ)])
+    assert mean_velocity(hats[(HAT, PPQ)]) > mean_velocity(hats[(HAT, 2 * PPQ)]) + 3
+    assert np.mean(crashes[True]) > np.mean(crashes[False]) + 2
+
+
+def test_the_first_beat_lifts_the_kick_and_the_riders_and_the_kick_spreads_least() -> None:
+    found = velocities_by_place(rock(256))
+    style = built_in_styles()["tight"]
+
+    kick_spread = np.std([note.note.velocity for note in found[(KICK, 2 * PPQ)]])
+
+    assert mean_velocity(found[(KICK, 0)]) > mean_velocity(found[(KICK, 2 * PPQ)]) + 3
+    assert mean_velocity(found[(HAT, 0)]) > mean_velocity(found[(HAT, 2 * PPQ)]) + 1.5
+    # The kick draws its own noise, under the other limbs' (ADR 0152).
+    assert kick_spread < (style.kick_noise_sd + style.noise_sd) / 2
+
+
+@pytest.mark.parametrize(("ghost", "low", "high"), [(0.0, 68, 72), (0.5, 84, 95), (1.0, 100, 116)])
+def test_ghost_notes_play_from_70_to_just_under_the_drum_s_normal_notes(
+    ghost: float, low: float, high: float
+) -> None:
+    hits: list[Hit] = []
+    for bar in range(128):
+        at = bar * BAR
+        hits.extend([(at, KICK), (at + 2 * PPQ, KICK), (at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend([(at + 3 * PPQ // 2, SNARE, SOFT), (at + 7 * PPQ // 2, SNARE, SOFT)])
+    found = velocities_by_place(hits, ControlVector(ghost_level=ghost))
+
+    soft = [*found[(SNARE, 3 * PPQ // 2)], *found[(SNARE, 7 * PPQ // 2)]]
+    normal = [*found[(SNARE, PPQ)], *found[(SNARE, 3 * PPQ)]]
+
+    assert low <= mean_velocity(soft) <= high
+    assert max(note.note.velocity for note in soft) < min(note.note.velocity for note in normal)
 
 
 TURNS = 0.81
