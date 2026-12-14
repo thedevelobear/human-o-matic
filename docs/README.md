@@ -32,7 +32,7 @@ What was decided, specifically enough to check the code against.
 ### Plans
 | Plan | Status |
 |---|---|
-| [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M5 in progress, the owner's listening on their own kit having failed its gate, which repeats. |
+| [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M5 in review, its gate, the owner's second listening on their own kit, after the limb dynamics, waiting. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. |
 | [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Planned. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change; its open choices wait for the owner. |
 
