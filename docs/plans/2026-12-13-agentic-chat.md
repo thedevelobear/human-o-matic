@@ -241,7 +241,7 @@ The owner's design is an input, as M7's was ([ADR 0125](../decisions/0125-the-pa
 | | Vercel AI Gateway, on its free credit |
 |---|---|
 | Parties that see a conversation | Vercel and the provider it routes to; the provider can be pinned per request with `only` [5] |
-| Free tier | A monthly credit for a subset of models, starting at the first request, rate-limited per model with a `429`; buying credits ends it [5][6]. Its amount isn't on the pages read, so a figure of $5 a month is unverified, and which models are free was not read |
+| Free tier | A monthly credit for a subset of models, rate-limited per model with a `429`; buying credits ends it [5][6]. Its amount isn't on the pages read, and which models are free was not read |
 | Data | Zero data retention and disallowing training need Pro or purchased credits; free credits don't count [5]. So the provider serving the model may keep what users type and the song facts the tools return, and train on them (section 10) |
 | Caps | Budgets per team, project, key or user, daily to monthly, a `402` with `quota_for_entity_exceeded` once spent; a soft cap, since the request that crosses it completes [7]. Whether budgets apply to the free credit, and what the gateway answers once the credit is spent with no credits bought, weren't on the pages read |
 | Switching models | A string, any model on the free list |
@@ -369,7 +369,7 @@ Each PR is a branch from `main` after the one before it merges ([ADR 0003](../de
 ## 14. Risks
 
 - **Free models at tool calling:** a free model that calls the wrong tool, skips the approval's intent or invents controls, and may do it more often than a paid one would. The suite chooses the model, and none on the free list may pass, with no paid model to fall back on (open question 21). The approval card and the engine's validation hold the rest.
-- **The free list or the credit changing:** the gateway can change which models are free, the credit's amount, or its renewal (some users on Vercel's forum report a credit that didn't renew, unverified). With nothing paid there is no bill: the chat rests, Manual goes on, and the suite is run again over what the list then holds.
+- **The free list or the credit changing:** the gateway can change which models are free, the credit's amount, or its renewal. With nothing paid there is no bill: the chat rests, Manual goes on, and the suite is run again over what the list then holds.
 - **Per-model `429`s shared by every user:** the free tier is rate-limited per model [5][6], and every user of the site reaches it through the site's one account, so a busy moment shows "Wait a minute and try again" to all of them. The comparison weighs each candidate's limit, and the route's per-client limits keep one user from using it up.
 - **Training on prompts:** on the free credit, the provider may keep and train on what users type and the song facts [5]. The MIDI file and its name never reach it, and the chooser's card and the notice say it plainly, with "Don't type anything personal".
 - **Eval runs spending the site's credit:** the owner's runs go through the same gateway and credit as the users, so a run late in the month can leave the chat resting. Candidates are compared at one repeat a case and only the final check takes three, and the owner chooses when to run.
