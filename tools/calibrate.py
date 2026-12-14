@@ -73,6 +73,7 @@ from typing import Literal
 
 import numpy as np
 
+from human_o_matic.controls import StyleName
 from human_o_matic.decisions import DecisionRequired
 from human_o_matic.instruments.drums import drum_parts
 from human_o_matic.maps.kit import DrumKit
@@ -85,7 +86,7 @@ from human_o_matic.normalize.grid import FAR_MS
 from human_o_matic.normalize.pipeline import normalize
 from human_o_matic.normalize.score import Score, ScoreNote
 from human_o_matic.render.parts import METRIC_LEVELS, Limb, Part, Role
-from human_o_matic.render.style import PLACEHOLDER
+from human_o_matic.render.style import PLACEHOLDER, Style, load_style
 from human_o_matic.resources import data_dir
 from midi_folders import ASSIGNMENTS, MIDI, AssignmentError, Assignments, folders, midi_files
 
@@ -948,7 +949,7 @@ def _packs(grooves: Sequence[Groove], misfit: float | None) -> list[str]:
 
 def _fit(results: Sequence[FileResult], *, check: bool) -> int:
     """Fit the styles, print the fit, and write the files or compare with them."""
-    from fit_styles import contradictions, fit, style_toml, table
+    from fit_styles import changes, contradictions, fit, style_toml, table
 
     found = fit(results)
     print(
@@ -970,9 +971,41 @@ def _fit(results: Sequence[FileResult], *, check: bool) -> int:
         f"{found.alternating_noise.value} on the alternating quarter-note hits alone over "
         f"{found.alternating_noise.grooves}"
     )
+    for label, drift in (
+        ("", found.drift),
+        (", the takes the grid doesn't fit kept in", found.drift_beside),
+    ):
+        print(
+            f"drift{label}: {drift.takes} takes from {drift.packs} packs; spread "
+            + (
+                f"{drift.value:.2f} ms over {PLACEHOLDER.drift_quarters} quarters, beside "
+                f"Appendix A's {PLACEHOLDER.drift_sd}, and the onsets' own {drift.onset_sd:.2f} ms"
+                if drift.value is not None
+                else "not fitted"
+            )
+        )
+        for lag, measured, modelled in drift.rows:
+            print(
+                f"  lag {lag:8.2f} quarters: variogram {measured:8.2f} ms², fitted {modelled:8.2f}"
+            )
+    grooves, packs, rising = found.fills
+    print(
+        f"fills: {grooves} labelled fill grooves from {packs} packs, {rising} with a crescendo; "
+        f"fill_crescendo {found.styles['tight'].fill_crescendo}, beside Appendix A's "
+        f"{PLACEHOLDER.fill_crescendo}"
+    )
     for problem in contradictions(found):
         print(f"contradicts: {problem}")
     directory = data_dir() / "styles"
+    today: dict[StyleName, Style] = {
+        name: load_style(path)
+        for name in found.styles
+        if (path := directory / f"{name}.toml").is_file()
+    }
+    if today:
+        text, differ = changes(found, today)
+        print(f"today's styles beside the fit, {differ} values differing:")
+        print(text)
     drift = 0
     for name, style in found.styles.items():
         path = directory / f"{name}.toml"

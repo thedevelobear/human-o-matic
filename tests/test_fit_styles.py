@@ -4,19 +4,23 @@ import json
 import math
 import tomllib
 from dataclasses import replace
+from itertools import pairwise
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 import calibrate
-from calibrate import Detail, FileResult, Groove, _fit
+from calibrate import LAG_EDGES, Detail, FileResult, Groove, Take, _fit
 from fit_styles import (
     MIN_GROOVES,
     QUARTERS,
     STYLE_NAMES,
     Fit,
     Measured,
+    changes,
     contradictions,
+    drift_fit,
     drift_variance,
     fit,
     ranks,
@@ -146,24 +150,121 @@ def test_what_a_performance_can_t_give_keeps_the_placeholder_exactly(fitted: Fit
     for style in fitted.styles.values():
         assert not style.placeholder
         assert style.defaults == PLACEHOLDER.defaults
-        for name in ("feet", "rider_flip", "rider_groove", "soft_mix", "fill_hand", "drift_sd"):
+        for name in ("feet", "rider_flip", "rider_groove", "soft_mix", "fill_hand"):
             assert getattr(style, name) == getattr(PLACEHOLDER, name), name
+        assert style.drift_quarters == PLACEHOLDER.drift_quarters
     assert "| rider_flip | 0.775 | kept | kept | kept |" in table(fitted)
 
 
-def test_the_rider_gap_accent_and_crescendo_keep_the_placeholder_though_grooves_give_them(
+def test_the_rider_gap_and_accent_keep_the_placeholder_though_grooves_give_them(
     fitted: Fit,
 ) -> None:
-    # The grooves built here measure a rider gap of 6, an accent contrast of 20 and a rise of 2.
+    # The grooves built here measure a rider gap of 6 and an accent contrast of 20.
     for style in fitted.styles.values():
-        assert (style.rider_gap, style.accent, style.fill_crescendo) == (
-            PLACEHOLDER.rider_gap,
-            PLACEHOLDER.accent,
-            PLACEHOLDER.fill_crescendo,
-        )
+        assert (style.rider_gap, style.accent) == (PLACEHOLDER.rider_gap, PLACEHOLDER.accent)
     text = table(fitted)
-    for row in ("rider_gap | [4.0, 14.0]", "accent | [2.0, 6.0]", "fill_crescendo | 11.0"):
+    for row in ("rider_gap | [4.0, 14.0]", "accent | [2.0, 6.0]"):
         assert f"| {row} | kept | kept | kept |" in text
+
+
+def test_without_labelled_fills_or_takes_the_crescendo_and_drift_keep_the_placeholder(
+    fitted: Fit,
+) -> None:
+    # The grooves built here rise by 2 in their fills, but none is labelled a fill.
+    for style in fitted.styles.values():
+        assert (style.fill_crescendo, style.drift_sd) == (11.0, 2.5)
+    assert {"fill_crescendo: kept", "drift_sd: kept"} <= set(fitted.fallbacks)
+    assert (fitted.fills, fitted.drift.value) == ((0, 0, 0), None)
+
+
+def fill_groove(energy: float, pack: str) -> Groove:
+    """A groove of a file labelled a fill: its late notes 4 louder and a half further in."""
+    groove = velocity_groove(energy, pack)
+    detail = replace(
+        groove.detail,
+        fill_metric={0: 8.0, 1: 4.0, 2: 0.0, 3: -4.0},
+        fill_rise=4.0,
+        fill_into=0.5,
+        roles=groove.detail.roles | {"fill": (energy + 30, 8)},
+    )
+    return replace(groove, label="fill", detail=detail)
+
+
+def test_the_fills_accents_and_crescendo_come_from_the_labelled_fills() -> None:
+    labelled = [fill_groove(80 + step, f"a/f{step % 2}") for step in range(MIN_GROOVES)]
+
+    found = fit([FileResult(path="a/x.mid", folder="a", grooves=grooves() + labelled)])
+
+    style = found.styles["tight"]
+    # A rise of 4 between notes a half apart in the crescendo, at the default `fill_intensity`
+    # of 0.5, is a crescendo of 4 / (0.5 * 0.5).
+    assert style.fill_crescendo == 16.0
+    assert style.fill_metric == (8.0, 4.0, 0.0, -4.0)
+    # Their centers come from every groove, as the other roles' do: the labelled fills' own
+    # loudness, 30 over their kick, is far from the other grooves' 12.
+    assert style.velocity["fill"].full - style.velocity["kick"].full < 20
+    assert found.fills == (MIN_GROOVES, 2, MIN_GROOVES)
+
+
+def onset_take(pack: str, onset: float, sd: float, bins: int) -> Take:
+    """A take whose variogram is exactly the engine's drift of spread `sd` over its onsets' own
+    variance `onset`, in its first `bins` lag bins, a hundred pairs each."""
+    lags = [(low + high) / 2 for low, high in pairwise(LAG_EDGES)]
+    gammas = [
+        onset + sd**2 * (1 - np.mean([np.exp(-lag / c) for c in PLACEHOLDER.drift_quarters]))
+        for lag in lags
+    ]
+    counts = [100 if number < bins else 0 for number in range(len(lags))]
+    return Take(
+        pack=pack,
+        far=0.0,
+        sums=tuple(float(g) * n for g, n in zip(gammas, counts, strict=True)),
+        counts=tuple(counts),
+        lags=tuple(lag * n for lag, n in zip(lags, counts, strict=True)),
+    )
+
+
+def test_the_drift_is_fitted_over_each_take_s_own_onset_spread() -> None:
+    constants = PLACEHOLDER.drift_quarters
+    # A short tight take and a long loose one: pooled, their onsets would pass for a drift.
+    calm = [onset_take("a/p", 4.0, 0.0, 6), onset_take("b/p", 100.0, 0.0, 12)]
+    drifting = [onset_take("a/p", 4.0, 2.5, 6), onset_take("b/p", 100.0, 2.5, 12)]
+
+    assert drift_fit(calm, constants).value == pytest.approx(0.0, abs=1e-6)
+    found = drift_fit(drifting, constants)
+    assert found.value == pytest.approx(2.5)
+    assert (found.takes, found.packs, len(found.rows)) == (2, 2, 12)
+    assert drift_fit(drifting[:1], constants).value is None
+
+
+def test_the_styles_take_the_drift_of_the_takes_the_grid_fits() -> None:
+    takes = [onset_take("a/p", 9.0, 1.5, 12), onset_take("b/p", 16.0, 1.5, 12)]
+    misfit = replace(onset_take("c/p", 9.0, 6.0, 12), far=0.5)
+    results = [FileResult(path="a/x.mid", folder="a", grooves=grooves())]
+    results += [FileResult(path=f"t{n}.mid", folder="t", take=take) for n, take in enumerate(takes)]
+    results.append(FileResult(path="t.mid", folder="t", take=misfit))
+
+    found = fit(results)
+
+    for style in found.styles.values():
+        assert style.drift_sd == 1.5
+    assert (found.drift.takes, found.drift_beside.takes) == (2, 3)
+    # The shared spread is what's left once the drift the styles draw is taken out.
+    within = drift_variance(1.5, PLACEHOLDER.drift_quarters)
+    shared = math.sqrt(9.0 + drift_variance(2.5, PLACEHOLDER.drift_quarters) - within)
+    assert found.styles["tight"].timing[0].shared_sd * 0.75 == pytest.approx(shared, abs=0.01)
+
+
+def test_today_s_styles_are_printed_beside_the_fit(fitted: Fit) -> None:
+    today = dict(fitted.styles)
+    today["loose"] = today["loose"].model_copy(update={"noise_sd": 1.0})
+
+    text, differ = changes(fitted, today)
+
+    noise = fitted.styles["tight"].noise_sd
+    assert f"| noise_sd | {noise} | {noise} | 1.0 -> {noise} |" in text
+    assert differ == 1
+    assert changes(fitted, {})[1] > 0
 
 
 def test_the_riders_keep_appendix_a_s_noise_below_the_fitted_noise(fitted: Fit) -> None:
@@ -237,6 +338,13 @@ def test_contradictions_name_what_runs_against_appendix_a(fitted: Fit) -> None:
     assert any("pushed side" in problem for problem in problems)
     assert any("the snare plays early" in problem for problem in problems)
     assert any("crescendo doesn't rise" in problem for problem in problems)
+
+    wide = tight.timing[0].model_copy(update={"jitter_clip": 12.5})
+    loose = tight.model_copy(update={"timing": (wide, tight.timing[1])})
+    problems = contradictions(replace(fitted, styles=fitted.styles | {"loose": loose}))
+    assert problems == [
+        "loose, tempo band 0: a hit's own offset is cut at 12.5 ms, past the 12 ms cap"
+    ]
 
 
 def test_an_accepted_contradiction_is_printed_and_the_check_still_passes(
