@@ -63,9 +63,10 @@ MIN_TEMPO_PACKS = 2
 """A tempo band of a style is fitted on its own grooves with at least these; otherwise it takes
 the style's timing over every tempo."""
 MAX_FILL_CRESCENDO = 17.0
-"""The largest crescendo M3's exit passes on, which the fit holds a larger one at: past it, a
-fill's last notes at full `fill_intensity` reach so far past 127 that their reflection under it
-stops the crescendo rising with the control (ADRs 0052, 0150)."""
+"""The largest whole crescendo M3's exit passes on, which the fit holds a larger one at. The exit
+still passes at 17.8 and first fails at 17.9: from there, a fill's last notes at full
+`fill_intensity` reach so far past 127 that their reflection under it stops the crescendo rising
+with the control (ADRs 0052, 0150)."""
 MIN_DRIFT_PACKS = 2
 """The drift is fitted on takes from at least this many packs; otherwise it keeps the
 placeholder's."""
@@ -401,8 +402,8 @@ def _velocity(
     if crescendo is not None and crescendo > MAX_FILL_CRESCENDO:
         fields["fill_crescendo"] = MAX_FILL_CRESCENDO
         held.append(
-            f"fill_crescendo {crescendo:.2f} held at {MAX_FILL_CRESCENDO:g}, the largest M3's "
-            "exit passes on"
+            f"fill_crescendo {crescendo:.2f} held at {MAX_FILL_CRESCENDO:g}, the largest whole "
+            "value M3's exit passes on"
         )
     for name, value in (("noise_sd", noise), ("soft_sd", soft_sd), ("fill_crescendo", crescendo)):
         if value is None:

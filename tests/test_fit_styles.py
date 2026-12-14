@@ -218,7 +218,9 @@ def test_a_crescendo_past_what_m3_s_exit_passes_on_is_held_at_it() -> None:
 
     # A rise of 5 is a crescendo of 20, held at 17.
     assert {style.fill_crescendo for style in found.styles.values()} == {MAX_FILL_CRESCENDO}
-    assert found.held == ["fill_crescendo 20.00 held at 17, the largest M3's exit passes on"]
+    assert found.held == [
+        "fill_crescendo 20.00 held at 17, the largest whole value M3's exit passes on"
+    ]
 
 
 def onset_take(pack: str, onset: float, sd: float, bins: int) -> Take:
