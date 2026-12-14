@@ -1,6 +1,6 @@
 # 0144. The site gains an agentic mode with an LLM agent, amending "no built-in LLM" for M9 only
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-13
 
 - The site gains an agentic mode, M9's ([ADR 0143](0143-the-agentic-chat-is-milestone-m9-built-after-m5.md)): an LLM agent that the user talks to, which calls human-o-matic's tools, streams its replies and changes nothing without the user's approval. A server route of the site's own calls the model through Vercel AI Gateway.

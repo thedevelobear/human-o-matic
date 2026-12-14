@@ -1,6 +1,6 @@
 # 0145. M9 is built in Next.js with the Vercel AI SDK
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-13
 
 - M9's pages, the screen that chooses the manual or the agentic workflow and the chat ([ADR 0143](0143-the-agentic-chat-is-milestone-m9-built-after-m5.md)), are a Next.js app. The Vercel AI SDK streams the agent's replies, runs its model loop in the app's server route and carries its tool calls and their approvals between the route and the page ([ADR 0144](0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)).

@@ -1,6 +1,6 @@
 # 0143. The agentic chat is milestone M9, built after M5
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-13
 
 - A new screen of the site lets the user choose a manual or an agentic workflow. Manual is the site's existing flow. Agentic is a chat in which the user describes the feel they want and an LLM agent calls human-o-matic's tools, each change after the user's approval. This is milestone M9 of the app's plan, planned in [`docs/plans/2026-12-13-agentic-chat.md`](../plans/2026-12-13-agentic-chat.md).
