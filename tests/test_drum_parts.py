@@ -1,5 +1,7 @@
 """Each drum note's role, from families, names, ticks and hit types (ADR 0047)."""
 
+import pytest
+
 from grooves import (
     BAR,
     CHINA,
@@ -104,6 +106,41 @@ def test_quarter_note_cymbals_alternate_strong_with_the_snare_or_from_the_first_
             if note.family == "ride"
         ]
         assert rides == [("alternate", each) for each in strong]
+
+
+def backbeat_ride(steps: tuple[int, ...], bars: int = 2) -> list[Hit]:
+    """A ride on each beat's 8th-triplet `steps`, over kick on 1 and 3 and snare on 2 and 4."""
+    hits: list[Hit] = []
+    for bar in range(bars):
+        at = bar * BAR
+        hits.extend([(at, KICK), (at + 2 * PPQ, KICK), (at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend(
+            (at + beat * PPQ + step * PPQ // 3, RIDE) for beat in range(4) for step in steps
+        )
+    return hits
+
+
+@pytest.mark.parametrize("steps", [(0, 1, 2), (0, 2)], ids=["8th triplets", "shuffle"])
+def test_a_ride_on_a_triplet_grid_is_one_arm_alternating_on_the_beats(
+    steps: tuple[int, ...],
+) -> None:
+    score, parts = parts_of(backbeat_ride(steps))
+
+    rides = [
+        (note.tick % BAR, part.rider, part.strong, part.fixed, part.arm)
+        for note, part in zip(score.notes, parts, strict=True)
+        if note.family == "ride" and note.tick >= BAR
+    ]
+
+    # The beats alternate by the snare's vote, strong and never swapped with it on 2 and 4, and
+    # the triplet notes between them are weak.
+    expected: list[tuple[int, str, bool, bool, int]] = []
+    for beat in range(4):
+        for step in steps:
+            snared = step == 0 and beat % 2 == 1
+            shape = "alternate" if step == 0 else "weak"
+            expected.append((beat * PPQ + step * PPQ // 3, shape, snared, snared, 0))
+    assert rides == expected
 
 
 def test_16th_hats_are_two_arms_each_strong_on_its_first_hit_of_a_beat() -> None:

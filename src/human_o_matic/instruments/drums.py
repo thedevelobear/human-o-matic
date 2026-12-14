@@ -19,9 +19,11 @@ Appendix A calls beats. Graces take their main note's part. In turn:
   quarter, 8th or half note its middle gap reaches, from the bar: one arm plays it, and its hits on
   that grid alternate strong and weak, strong on the beat. On a quarter-note grid the strong hits
   are those whose quarter note has the parity on which more of the run's hits land with a snare
-  hit, even on a tie. A run whose middle gap is under an 8th is played by two arms on a 16th grid,
-  each alternating on its own: the 8th notes strong on the beat, and the 16ths between them strong
-  on the first. A hit off its grid is weak, and a rider hit alone is at its center.
+  hit, even on a tie. A run on a triplet grid, most of its hits in beats whose grid is a triplet,
+  as 8th triplets and shuffles are, is one arm on the quarter-note grid. A straight run whose
+  middle gap is under an 8th is played by two arms on a 16th grid, each alternating on its own:
+  the 8th notes strong on the beat, and the 16ths between them strong on the first. A hit off its
+  grid is weak, and a rider hit alone is at its center.
 - A rider hit on a grid point with a snare hit not typed soft, or with a hit on another cymbal, is
   strong and never swapped (ADR 0153), and a cymbal hit, rider or accent, with a snare hit not
   typed soft is lifted (ADR 0154).
@@ -63,7 +65,11 @@ GRIDS = ((2, 1), (1, 1), (1, 2))
 divisor, from the slowest. A run whose middle gap is under an 8th is played by two arms on
 `TWO_ARMS`."""
 TWO_ARMS = (1, 4)
-"""The grid of a run played by two arms: a 16th."""
+"""The grid of a straight run played by two arms: a 16th."""
+QUARTERS = (1, 1)
+"""The grid of a run on a triplet grid, played by one arm: its hits between beats are weak."""
+TRIPLETS = frozenset({"8th_triplet", "16th_triplet"})
+"""The beat grids that are triplets."""
 
 type Drum = tuple[str, int]
 
@@ -294,10 +300,14 @@ def _riders(score: Score, mains: Sequence[int], accents: set[int]) -> dict[int, 
                 continue
             gaps = sorted(later - earlier for earlier, later in pairwise(ticks))
             gap = gaps[(len(gaps) - 1) // 2]
-            two = gap * 2 < score.ppq
-            beats, per = (
-                TWO_ARMS if two else next(g for g in GRIDS if gap * g[1] >= g[0] * score.ppq)
-            )
+            triplet = sum(score.beats[notes[p].beat].grid in TRIPLETS for p in run) * 2 > len(run)
+            two = not triplet and gap * 2 < score.ppq
+            if triplet:
+                beats, per = QUARTERS
+            elif two:
+                beats, per = TWO_ARMS
+            else:
+                beats, per = next(g for g in GRIDS if gap * g[1] >= g[0] * score.ppq)
             unit = beats * score.ppq
             steps: dict[int, int] = {}
             """Each hit on the run's grid, by position: how many steps into its bar it is."""

@@ -534,6 +534,39 @@ def test_a_crash_in_quarters_or_8ths_turns_louder_and_softer_on_one_arm(step: in
     assert np.mean(strong) > np.mean(weak) + 5
 
 
+@pytest.mark.parametrize(
+    "steps", [(0,), (0, 1, 2), (0, 2)], ids=["quarters", "triplets", "shuffle"]
+)
+def test_a_ride_over_a_backbeat_turns_on_the_beats_more_often_but_not_always(
+    steps: tuple[int, ...],
+) -> None:
+    hits: list[Hit] = []
+    for bar in range(256):
+        at = bar * BAR
+        hits.extend([(at, KICK), (at + 2 * PPQ, KICK), (at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend(
+            (at + beat * PPQ + step * PPQ // 3, RIDE) for beat in range(4) for step in steps
+        )
+    midi = song(hits)
+    result = normalized(midi)
+
+    flips = pairs = 0
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=range(8, 256, 8), seed=seed)
+        out = rendered(midi, plan, result=result)
+        alternating = [note for note in out.notes if note.part.rider == "alternate"]
+        assert all(note.tick % PPQ == 0 for note in alternating)
+        assert all(note.strong for note in alternating if note.part.with_snare)
+        for earlier, later in pairwise(alternating):
+            if earlier.section == later.section:
+                flips += earlier.strong != later.strong
+                pairs += 1
+
+    # The hits with the snare are never swapped, so the beats between them turn about 0.87 of
+    # the time, above a ride's 0.775 alone and under strict alternation (ADR 0153).
+    assert 0.70 <= flips / pairs <= 0.90
+
+
 def test_a_china_joining_the_crash_plays_both_strong() -> None:
     hits: list[Hit] = []
     for bar in range(32):
@@ -603,11 +636,13 @@ def test_ghost_notes_play_from_70_to_just_under_the_drum_s_normal_notes(
 
 
 TURNS = 0.81
-"""The least share of turns on a quarter-note ride, over `TURN_SEEDS` takes of 256 bars at the
-defaults. Simulated over 100 seeds, one such take turns 0.77 of the time, spread 0.014, with the
-riders drawing the other roles' noise, 5.03, and 0.84, spread 0.016, with their own, 2.5 (ADRs
-0076 and 0086). The mean of four takes spreads about half as far, so this is 4 to 5 of its
-spreads from each. The styles share their velocities, so each draws the same."""
+"""The least share of turns on a quarter-note ride, over `TURN_SEEDS` takes of
+256 bars at the defaults. Simulated over 24 seeds, one such take turns 0.953 of the time, spread
+0.008, with the riders drawing their own noise, 2.5, and their hits with the snare never swapped
+(ADRs 0076, 0153), and 0.788, spread 0.016, with the other roles' noise, 7.97. Over six sets of
+four takes, the means run from 0.942 up with their own noise and reach 0.794 at most with the
+other roles', so the floor sits midway. Before each limb's dynamics it was 0.81, between 0.77 and
+0.84. The styles share their velocities, so each draws the same."""
 TURN_SEEDS = range(1, 5)
 
 

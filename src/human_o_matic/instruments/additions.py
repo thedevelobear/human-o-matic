@@ -39,7 +39,7 @@ from math import ceil
 
 import numpy as np
 
-from human_o_matic.instruments.drums import CRASH_FAMILIES, is_pedal, metric_level
+from human_o_matic.instruments.drums import CRASH_FAMILIES, TRIPLETS, is_pedal, metric_level
 from human_o_matic.normalize.hit_types import HitType
 from human_o_matic.normalize.score import Score, ScoreNote
 from human_o_matic.render.creative import Addition, Candidate, Proposal, SectionView, Skip
@@ -58,7 +58,6 @@ FLAM_MS = 25.0
 """A flam's grace before its main, within the gap of ADR 0027."""
 CYMBAL_FAMILIES = CRASH_FAMILIES | {"ride", "hat"}
 """The families whose hits count as cymbals, the hat pedal aside."""
-TRIPLETS = frozenset({"8th_triplet", "16th_triplet"})
 
 
 def propose(view: SectionView, rng: np.random.Generator) -> Proposal:
