@@ -107,7 +107,7 @@ other = [0.87, 0.0, 0.0, -0.89]
 right_foot = 4.46
 left_foot = 0.0
 hand = 0.0
-rider = 2.54
+rider = 2.47
 
 [[timing]]
 shared_sd = 6.13
