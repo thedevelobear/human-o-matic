@@ -26,8 +26,9 @@ Appendix A calls beats. Graces take their main note's part. In turn:
   on, whatever grid other drums give its beats, is one arm on the quarter-note grid in 8th
   triplets and shuffles, and two arms in 16th triplets, whose middle gap is under an 8th triplet:
   hand by hand on the 16th-triplet grid, each arm alternating its own hits, its strong ones on
-  the parity the snare's vote gives it. A hit off its grid is weak, and a rider hit alone is at
-  its center.
+  the parity the snare's vote gives it. A run is split where its bars' own hits change between
+  straight and triplet places, and each part is read as a run of its own. A hit off its grid is
+  weak, and a rider hit alone is at its center.
 - A rider hit on a grid point with a snare hit not typed soft, or with a hit on another cymbal, is
   strong and never swapped (ADR 0153), and a cymbal hit, rider or accent, with a snare hit not
   typed soft is lifted (ADR 0154).
@@ -196,13 +197,34 @@ def _bar_offset(score: Score, tick: int) -> int:
     return tick - score.signatures.bar_start(score.signatures.bar_at(tick))
 
 
-def _triplet_run(score: Score, ticks: Sequence[int]) -> bool:
-    """Whether most of a run's hits off a quarter note are on a third or sixth of one that no
-    straight 8th or 16th is on, read from its own hits alone (ADR 0153)."""
-    offsets = [_bar_offset(score, tick) % score.ppq for tick in ticks]
-    off = [offset for offset in offsets if offset]
+def _triplet(score: Score, ticks: Sequence[int]) -> bool | None:
+    """Whether most of the hits off a quarter note are on a third or sixth of one that no straight
+    8th or 16th is on, read from these hits alone, or None if none is off one (ADR 0153)."""
     ppq = score.ppq
+    off = [offset for tick in ticks if (offset := _bar_offset(score, tick) % ppq)]
+    if not off:
+        return None
     return sum(offset * 6 % ppq == 0 and offset * 4 % ppq != 0 for offset in off) * 2 > len(off)
+
+
+def _feels(score: Score, runs: Sequence[list[int]]) -> list[list[int]]:
+    """Each run split where its bars' own hits change between straight and triplet places, a bar
+    with no hit off a quarter note going with the bar before it (ADR 0153)."""
+    parts: list[list[int]] = []
+    for run in runs:
+        bars: dict[int, list[int]] = {}
+        for position in run:
+            bar = score.signatures.bar_at(score.notes[position].tick)
+            bars.setdefault(bar, []).append(position)
+        feel: bool | None = None
+        parts.append([])
+        for positions in bars.values():
+            found = _triplet(score, [score.notes[position].tick for position in positions])
+            if found is not None and feel is not None and found != feel:
+                parts.append([])
+            feel = feel if found is None else found
+            parts[-1].extend(positions)
+    return parts
 
 
 def metric_level(score: Score, tick: int) -> int:
@@ -307,14 +329,14 @@ def _riders(score: Score, mains: Sequence[int], accents: set[int]) -> dict[int, 
     snare = {notes[position].tick for position in mains if notes[position].family == "snare"}
     found: dict[int, Shape] = {}
     for positions in _by_drum(score, candidates).values():
-        for run in _runs(score, positions, RUN_GAP):
+        for run in _feels(score, _runs(score, positions, RUN_GAP)):
             ticks = sorted({notes[position].tick for position in run})
             if len(ticks) == 1:
                 found.update((position, Shape()) for position in run)
                 continue
             gaps = sorted(later - earlier for earlier, later in pairwise(ticks))
             gap = gaps[(len(gaps) - 1) // 2]
-            if gap < score.ppq and _triplet_run(score, ticks):
+            if gap < score.ppq and _triplet(score, ticks):
                 two = gap * 3 < score.ppq
                 beats, per = TRIPLET_ARMS if two else QUARTERS
             else:

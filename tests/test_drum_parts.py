@@ -233,6 +233,29 @@ def test_a_half_note_ride_with_a_triplet_pickup_still_alternates() -> None:
     assert rides == {(0, "alternate", True), (2 * PPQ, "alternate", False), (pickup, "weak", False)}
 
 
+def test_a_stray_triplet_note_leaves_a_straight_run_whole() -> None:
+    stray = 2 * BAR + 3 * PPQ + 2 * PPQ // 3
+    hits: list[Hit] = []
+    for bar in range(4):
+        at = bar * BAR
+        hits.extend([(at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend((at + eighth * PPQ // 2, RIDE) for eighth in range(8))
+    hits = [hit for hit in hits if hit != (2 * BAR + 7 * PPQ // 2, RIDE)] + [(stray, RIDE)]
+    score, parts = parts_of(hits)
+
+    rides = [
+        (note.tick, part.rider, part.strong)
+        for note, part in zip(score.notes, parts, strict=True)
+        if note.family == "ride"
+    ]
+
+    # Its bar is still mostly straight, so the run is one, the stray note off its 8th grid.
+    assert rides == [
+        (tick, "weak", False) if tick == stray else (tick, "alternate", tick % PPQ == 0)
+        for tick in sorted(hit[0] for hit in hits if hit[1] == RIDE)
+    ]
+
+
 def test_a_china_joining_the_crash_makes_both_strong_and_never_swapped() -> None:
     hits: list[Hit] = [(beat * PPQ, CRASH) for beat in range(8)]
     hits += [(5 * PPQ, CHINA), (6 * PPQ, CHINA)]

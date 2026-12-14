@@ -640,6 +640,54 @@ def test_a_straight_ride_over_triplet_kicks_turns_on_its_own_grid(
     assert np.mean(first) > np.mean(second) + 5
 
 
+@pytest.mark.parametrize(
+    ("drum", "first", "second"),
+    [
+        (RIDE, (16, PPQ // 2), (8, PPQ // 3)),
+        (HAT, (16, PPQ // 4), (8, PPQ // 3)),
+        (RIDE, (8, PPQ // 3), (16, PPQ // 2)),
+    ],
+    ids=["8ths then 8th triplets", "16ths then 8th triplets", "8th triplets then 8ths"],
+)
+def test_a_run_that_changes_feel_turns_in_each_part(
+    drum: int, first: tuple[int, int], second: tuple[int, int]
+) -> None:
+    # Each part's bars and the gap between its hits, eight times over a kick on 1 and 3.
+    hits: list[Hit] = []
+    bar = 0
+    for _ in range(8):
+        for bars, every in (first, second):
+            for _ in range(bars):
+                at = bar * BAR
+                hits.extend([(at, KICK), (at + 2 * PPQ, KICK)])
+                hits.extend((at + tick, drum) for tick in range(0, BAR, every))
+                bar += 1
+    midi = song(hits)
+    result = normalized(midi)
+
+    period = first[0] + second[0]
+    counts = {True: [0, 0], False: [0, 0]}
+    """Flips and pairs, in the first part and the second."""
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=range(8, bar, 8), seed=seed)
+        out = rendered(midi, plan, result=result)
+        for arm in (0, 1):
+            alternating = [
+                note
+                for note in out.notes
+                if note.part.rider == "alternate" and note.part.arm == arm
+            ]
+            for earlier, later in pairwise(alternating):
+                if earlier.section == later.section:
+                    found = counts[earlier.tick // BAR % period < first[0]]
+                    found[0] += earlier.strong != later.strong
+                    found[1] += 1
+
+    # Each part is read by its own grid, so both turn as a run alone does (ADR 0153).
+    for flips, pairs in counts.values():
+        assert 0.70 <= flips / pairs <= 0.85
+
+
 def test_a_china_joining_the_crash_plays_both_strong() -> None:
     hits: list[Hit] = []
     for bar in range(32):
