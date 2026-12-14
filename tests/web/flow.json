@@ -12,7 +12,7 @@
     {"call": "render", "args": {"session_id": "$session", "section_ids": [68], "take": 1}},
     {"call": "download", "args": {"session_id": "$session"}}
   ],
-  "sha256": "ef71ccefd8e5922a3a3db04af843597d1bbb29299ee201f20f2e3db527c93446",
+  "sha256": "0681399b15abe8344e497ca469a3229b4f4360d636450d669671a7bfe67e5c97",
   "remap": {
     "calls": [
       {"call": "remap", "args": {"name": "check-song.mid", "from_map": "gm", "to_map": "sleep-token-ii/default"}},

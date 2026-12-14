@@ -1,21 +1,26 @@
 # The `tight` style, written by `tools/calibrate.py fit` from performed MIDI: aggregate statistics
 # only (ADRs 0007, 0044). The velocities are fitted once and shared by the three styles (ADR
 # 0065), and the timing is this style's band's, by tempo band. The timing drift's spread is fitted
-# on long takes and shared too, and the fills on the files labelled fills. Values a performance
-# can't give keep the placeholder's, and so do the rider gap and accent, whose fits run against
-# Appendix A or ADR 0052's tests (ADR 0068), and the riders' noise, whose fit would blur their
-# alternation (ADR 0076). Don't edit it: change the fit and run it again.
+# on long takes and shared too, and the fills on the files labelled fills. The kick's own noise is
+# fitted on the folders not played on an electronic kit, and the lift on the bar's first beat on
+# those that were (ADRs 0152, 0155). Values a performance can't give keep the placeholder's, and
+# so do the rider gap and accent, whose fits run against Appendix A or ADR 0052's tests (ADR
+# 0068), the riders' noise, whose fit would blur their alternation (ADR 0076), the soft notes'
+# range (ADR 0156) and a cymbal's lift with a snare (ADR 0154). Don't edit it: change the fit and
+# run it again.
 name = "tight"
 placeholder = false
 noise_sd = 7.97
+kick_noise_sd = 4.96
 rider_noise_sd = 2.5
+with_snare = 4.0
 feet = 3.0
 rider_gap = [4.0, 14.0]
 rider_groove = [0.6, 0.8]
 rider_flip = 0.775
 accent = [2.0, 6.0]
-soft = [18.67, 45.0]
-soft_mix = [0.6, 0.2, 0.2]
+soft = 70.0
+soft_groove = 0.2
 soft_sd = 9.07
 fill_metric = [3.61, 0.41, -2.61, -0.21]
 fill_hand = 2.0
@@ -89,14 +94,20 @@ half = 97.0
 low = 70.0
 
 [metric_velocity]
-kick = [1.42, 0.0, -2.27, -1.24]
-double_kick = [0.9, 0.1, -0.3, -0.91]
+kick = [0.5, 0.0, -2.27, -1.24]
+double_kick = [0.71, 0.1, -0.3, -0.91]
 backbeat = [0.0, 0.0, 0.0, 0.0]
-snare = [0.44, 0.0, -0.82, 0.0]
+snare = [0.0, 0.0, -0.82, 0.0]
 rider = [0.0, 0.0, 0.0, 0.0]
 accent_cymbal = [0.0, 0.0, -0.88, 0.0]
 fill = [0.0, 0.0, 0.0, 0.0]
-other = [0.22, 0.0, 0.0, -0.89]
+other = [0.87, 0.0, 0.0, -0.89]
+
+[beat_one]
+right_foot = 4.46
+left_foot = 0.0
+hand = 0.0
+rider = 2.47
 
 [[timing]]
 shared_sd = 1.91
