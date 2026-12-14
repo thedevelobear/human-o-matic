@@ -237,6 +237,7 @@ def _crashes(view: SectionView, skip: Callable[[Skip, Addition, int], None]) -> 
     score = view.score
     crash = _anchor(view, lambda _, __, placed: placed.family in CRASH_FAMILIES)
     struck = _ticks_of(score, CRASH_FAMILIES | {"ride"})
+    snared = _snared(score)
     found: list[Candidate] = []
     for bar in range(view.start, view.end, PHRASE):
         tick = score.signatures.bar_start(bar)
@@ -245,9 +246,21 @@ def _crashes(view: SectionView, skip: Callable[[Skip, Addition, int], None]) -> 
         if crash is None:
             skip("unplayed", "cymbal", 1)
             continue
-        part = Part(role="accent_cymbal", limb="other", metric=0)
+        part = Part(
+            role="accent_cymbal", limb="other", metric=0, with_snare=tick in snared, beat_one=True
+        )
         found.append(_candidate("cymbal", tick, crash, part))
     return found
+
+
+def _snared(score: Score) -> set[int]:
+    """The ticks of the main snare hits not typed soft, which a cymbal with them is lifted by
+    (ADR 0154)."""
+    return {
+        note.tick
+        for note in score.notes
+        if note.family == "snare" and note.hit_type != "soft" and note.grace_of is None
+    }
 
 
 def _riders(view: SectionView) -> list[Candidate]:
@@ -257,13 +270,19 @@ def _riders(view: SectionView) -> list[Candidate]:
     placed = rider[0]
     own = [view.score.notes[p].tick for p in _mains(view) if view.placement.notes[p] == placed]
     struck = _ticks_of(view.score, CYMBAL_FAMILIES)
+    snared = _snared(view.score)
+    signatures = view.score.signatures
     found: list[Candidate] = []
     for tick in _beats(view):
         if min(own) < tick < max(own) and tick not in struck:
             part = Part(
                 role="rider",
                 limb="rider",
+                body="rider",
                 rider="weak",
+                fixed=tick in snared,
+                with_snare=tick in snared,
+                beat_one=tick == signatures.bar_start(signatures.bar_at(tick)),
                 metric=metric_level(view.score, tick),
             )
             found.append(_candidate("cymbal", tick, rider, part))

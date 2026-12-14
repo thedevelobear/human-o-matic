@@ -69,25 +69,107 @@ def test_a_snare_on_the_bar_s_first_beat_or_off_the_beat_or_soft_is_no_backbeat(
     ]
 
 
-def test_quarter_note_hat_hits_alternate_with_the_strong_ones_on_the_snare() -> None:
+def test_8th_hats_alternate_on_one_arm_strong_on_the_beat_and_fixed_with_the_snare() -> None:
     score, parts = parts_of(rock(1))
 
     hats = [
-        (note.tick, part.rider, part.strong)
+        (note.tick, part.rider, part.strong, part.fixed, part.with_snare, part.beat_one)
         for note, part in zip(score.notes, parts, strict=True)
         if note.family == "hat"
     ]
 
     assert hats == [
-        (0, "alternate", False),
-        (PPQ // 2, "weak", False),
-        (PPQ, "alternate", True),
-        (3 * PPQ // 2, "weak", False),
-        (2 * PPQ, "alternate", False),
-        (5 * PPQ // 2, "weak", False),
-        (3 * PPQ, "alternate", True),
-        (7 * PPQ // 2, "weak", False),
+        (0, "alternate", True, False, False, True),
+        (PPQ // 2, "alternate", False, False, False, False),
+        (PPQ, "alternate", True, True, True, False),
+        (3 * PPQ // 2, "alternate", False, False, False, False),
+        (2 * PPQ, "alternate", True, False, False, False),
+        (5 * PPQ // 2, "alternate", False, False, False, False),
+        (3 * PPQ, "alternate", True, True, True, False),
+        (7 * PPQ // 2, "alternate", False, False, False, False),
     ]
+    assert {part.arm for part in parts} == {0}
+
+
+def test_quarter_note_cymbals_alternate_strong_with_the_snare_or_from_the_first_without() -> None:
+    backbeat: list[Hit] = [(beat * PPQ, RIDE) for beat in range(8)]
+    backbeat += [(PPQ, SNARE), (3 * PPQ, SNARE), (BAR + PPQ, SNARE), (BAR + 3 * PPQ, SNARE)]
+    alone: list[Hit] = [(0, CRASH), *((beat * PPQ, RIDE) for beat in range(8))]
+
+    for hits, strong in ((backbeat, [False, True] * 4), (alone, [True, False] * 4)):
+        score, parts = parts_of(hits)
+        rides = [
+            (part.rider, part.strong)
+            for note, part in zip(score.notes, parts, strict=True)
+            if note.family == "ride"
+        ]
+        assert rides == [("alternate", each) for each in strong]
+
+
+def test_16th_hats_are_two_arms_each_strong_on_its_first_hit_of_a_beat() -> None:
+    _, parts = parts_of([(step * SIXTEENTH, HAT) for step in range(16)])
+
+    hats = [(part.arm, part.strong) for part in parts]
+
+    assert hats == [(0, True), (1, True), (0, False), (1, False)] * 4
+
+
+def test_a_china_joining_the_crash_makes_both_strong_and_never_swapped() -> None:
+    hits: list[Hit] = [(beat * PPQ, CRASH) for beat in range(8)]
+    hits += [(5 * PPQ, CHINA), (6 * PPQ, CHINA)]
+    score, parts = parts_of(hits)
+
+    found = {
+        (note.family, note.tick): (part.role, part.fixed)
+        for note, part in zip(score.notes, parts, strict=True)
+    }
+
+    # The china's first hit starts its run on a beat, an accent, and its second rides with the
+    # crash, so the crash's hits with it are strong too.
+    assert found[("crash", 4 * PPQ)] == ("rider", False)
+    assert found[("crash", 5 * PPQ)] == ("rider", True)
+    assert found[("crash", 6 * PPQ)] == ("rider", True)
+    assert found[("china", 5 * PPQ)] == ("accent_cymbal", False)
+    assert found[("china", 6 * PPQ)] == ("rider", True)
+
+
+def test_each_note_has_the_limb_that_plays_it_and_the_bar_s_first_beat_is_marked() -> None:
+    kicks: list[Hit] = [(step * SIXTEENTH, KICK) for step in range(4)]
+    hits: list[Hit] = [*kicks, (BAR, KICK), (BAR, PEDAL), (BAR, SNARE), (BAR, HAT), (BAR, CRASH)]
+    hits += [(BAR + PPQ, TOM_1), (BAR + PPQ, HAT)]
+    score, parts = parts_of(hits)
+
+    found = {
+        (note.source.pitch, note.tick, part.body, part.beat_one)
+        for note, part in zip(score.notes, parts, strict=True)
+    }
+
+    assert found == {
+        (KICK, 0, "right_foot", True),
+        (KICK, SIXTEENTH, "left_foot", False),
+        (KICK, 2 * SIXTEENTH, "right_foot", False),
+        (KICK, 3 * SIXTEENTH, "left_foot", False),
+        (KICK, BAR, "right_foot", True),
+        (PEDAL, BAR, "left_foot", True),
+        (SNARE, BAR, "hand", True),
+        (HAT, BAR, "rider", True),
+        (CRASH, BAR, "hand", True),
+        (TOM_1, BAR + PPQ, "hand", False),
+        (HAT, BAR + PPQ, "rider", False),
+    }
+
+
+def test_a_cymbal_with_a_snare_not_typed_soft_is_lifted() -> None:
+    hits: list[Hit] = [(0, CRASH), (0, SNARE), (BAR, CRASH), (BAR, SNARE, SOFT)]
+    score, parts = parts_of(hits)
+
+    crashes = [
+        (part.role, part.with_snare)
+        for note, part in zip(score.notes, parts, strict=True)
+        if note.family == "crash"
+    ]
+
+    assert crashes == [("accent_cymbal", True), ("accent_cymbal", False)]
 
 
 def test_a_rider_hit_alone_is_at_its_center_and_the_hat_pedal_is_no_rider() -> None:
