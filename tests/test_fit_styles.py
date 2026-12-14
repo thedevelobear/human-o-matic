@@ -255,6 +255,19 @@ def test_the_styles_take_the_drift_of_the_takes_the_grid_fits() -> None:
     assert found.styles["tight"].timing[0].shared_sd * 0.75 == pytest.approx(shared, abs=0.01)
 
 
+def test_a_clip_past_the_offsets_cap_is_held_at_it() -> None:
+    # A hit's own spread of 7 ms gives a clip of 7 x 4 / 2.1, 13.33 ms, at both tempos.
+    wide = [replace(g, detail=replace(g.detail, jitter_var=49.0)) for g in grooves()[-41:-1]]
+
+    found = fit([FileResult(path="a/x.mid", folder="a", grooves=grooves()[:-41] + wide)])
+
+    assert [timing.jitter_clip for timing in found.styles["loose"].timing] == [12.0, 12.0]
+    assert found.held == [
+        f"loose, tempo band {band}: jitter_clip 13.33 ms held at the 12 ms cap" for band in (0, 1)
+    ]
+    assert not contradictions(found)
+
+
 def test_today_s_styles_are_printed_beside_the_fit(fitted: Fit) -> None:
     today = dict(fitted.styles)
     today["loose"] = today["loose"].model_copy(update={"noise_sd": 1.0})

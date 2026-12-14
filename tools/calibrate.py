@@ -964,6 +964,8 @@ def _fit(results: Sequence[FileResult], *, check: bool) -> int:
         )
     for fallback in found.fallbacks:
         print(f"fallback: {fallback}")
+    for hold in found.held:
+        print(f"held: {hold}")
     print(table(found))
     print(
         f"rider_noise_sd kept at the placeholder's {PLACEHOLDER.rider_noise_sd} (ADR 0076); the "

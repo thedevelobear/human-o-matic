@@ -158,6 +158,8 @@ class Fit:
     crescendo."""
     fallbacks: list[str] = field(default_factory=list[str])
     """The statistics that had too few grooves and took a fallback."""
+    held: list[str] = field(default_factory=list[str])
+    """The clips the fit gave past the offsets' cap, each held at it, with the value it gave."""
 
 
 def drift_variance(sd: float, constants: Sequence[float]) -> float:
@@ -229,6 +231,7 @@ def fit(results: Sequence[FileResult]) -> Fit:
     """The three styles from the measured files of the assigned folders."""
     grooves = [groove for result in results for groove in result.grooves]
     fallbacks: list[str] = []
+    held: list[str] = []
     velocity = _velocity(velocity_grooves(grooves), fallbacks)
     styles: dict[StyleName, Style] = {}
     counts: dict[StyleName, tuple[int, int, int]] = {}
@@ -247,7 +250,7 @@ def fit(results: Sequence[FileResult]) -> Fit:
     for name, low, high in zip(STYLE_NAMES, lows, highs, strict=True):
         mine = [g for g in timed(grooves) if _within(g, low, high)]
         counts[name] = (len(mine), len({g.folder for g in mine}), len({g.pack for g in mine}))
-        timing, per_tempo = _timings(mine, drift_var, name, fallbacks)
+        timing, per_tempo = _timings(mine, drift_var, name, fallbacks, held)
         tempo[name] = per_tempo
         fitted = _rounded(
             velocity
@@ -277,6 +280,7 @@ def fit(results: Sequence[FileResult]) -> Fit:
         drift_beside=drift_fit(takes, constants),
         fills=(len(fills), len({g.pack for g in fills}), len(rising)),
         fallbacks=fallbacks,
+        held=held,
     )
 
 
@@ -395,7 +399,7 @@ def _velocity(grooves: Sequence[Groove], fallbacks: list[str]) -> dict[str, obje
 
 
 def _timings(
-    grooves: Sequence[Groove], drift_var: float, name: str, fallbacks: list[str]
+    grooves: Sequence[Groove], drift_var: float, name: str, fallbacks: list[str], held: list[str]
 ) -> tuple[list[dict[str, object]], tuple[int, ...]]:
     pooled = _timing(grooves, drift_var)
     found: list[dict[str, object]] = []
@@ -411,6 +415,15 @@ def _timings(
             used.append(0)
             fallbacks.append(
                 f"{name}: tempo band {low:g} to {high:g} BPM takes the style's pooled timing"
+            )
+    for band, timing in enumerate(found):
+        clip = cast(float, timing["jitter_clip"])
+        if clip > MAX_OFFSET_MS:
+            # A hit's own offset is never cut past what the guards let any note move.
+            found[band] = timing | {"jitter_clip": MAX_OFFSET_MS}
+            held.append(
+                f"{name}, tempo band {band}: jitter_clip {clip:.2f} ms held at the "
+                f"{MAX_OFFSET_MS:g} ms cap"
             )
     return found, tuple(used)
 
