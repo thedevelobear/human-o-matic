@@ -1,6 +1,6 @@
 # 0007. Local-only files live in `private/`, which is never committed
 
-- **Status:** Accepted
+- **Status:** Accepted. Its line on what the repository keeps derived from local-only files is amended by [ADR 0147](0147-the-groove-midi-dataset-is-credited-beside-the-styles-and-no-tracked-file-says-where-it-is-kept.md)
 - **Date:** 2026-11-08
 
 - Files that stay on one machine live in `private/` at the repository root, which `.gitignore` excludes. Nothing in it is committed, copied out of it into the repository, or redistributed. `.gitignore` also excludes `*.mid` and `*.midi` everywhere.
