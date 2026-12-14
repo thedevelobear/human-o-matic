@@ -12,7 +12,7 @@
 | Right foot | 4.46 | 4.46, 1,229 | 0, 2,460 |
 | Left foot | 0 | −0.89, held at 0, 710 | 0, 143 |
 | Hands | 0 | −0.29, held at 0, 213 | 0, 689 |
-| Riders | 2.52 | 2.52, 1,294 | 0, 1,846 |
+| Riders | 2.54 | 2.54, 1,295 | 0, 1,842 |
 
 - At the defaults, over four 256-bar takes of a rock beat, a kick plays 105.1 on beat 1 and 101.1 on beat 3, and its hats 108.5 and 106.0.
 
