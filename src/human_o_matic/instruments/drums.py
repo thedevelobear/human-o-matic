@@ -21,9 +21,10 @@ Appendix A calls beats. Graces take their main note's part. In turn:
   are those whose quarter note has the parity on which more of the run's hits land with a snare
   hit, even on a tie. A straight run whose middle gap is under an 8th is played by two arms on a
   16th grid, each alternating on its own: the 8th notes strong on the beat, and the 16ths between
-  them strong on the first. A run on a triplet grid, most of its hits in beats whose grid is a
-  triplet, is one arm on the quarter-note grid in 8th triplets and shuffles, and two arms in 16th
-  triplets, whose middle gap is under an 8th triplet: hand by hand on the 16th-triplet grid, each
+  them strong on the first. A triplet run, most of whose hits off a quarter note are on a third or
+  sixth of one that no straight 8th or 16th is on, whatever grid other drums give its beats, is
+  one arm on the quarter-note grid in 8th triplets and shuffles, and two arms in 16th triplets,
+  whose middle gap is under an 8th triplet: hand by hand on the 16th-triplet grid, each
   arm alternating its own hits, its strong ones on the parity the snare's vote gives it. A hit
   off its grid is weak, and a rider hit alone is at its center.
 - A rider hit on a grid point with a snare hit not typed soft, or with a hit on another cymbal, is
@@ -73,8 +74,6 @@ QUARTERS = (1, 1)
 weak."""
 TRIPLET_ARMS = (1, 6)
 """The grid of a run in 16th triplets, played by two arms: a 16th triplet."""
-TRIPLETS = frozenset({"8th_triplet", "16th_triplet"})
-"""The beat grids that are triplets."""
 
 type Drum = tuple[str, int]
 
@@ -196,6 +195,15 @@ def _bar_offset(score: Score, tick: int) -> int:
     return tick - score.signatures.bar_start(score.signatures.bar_at(tick))
 
 
+def _triplet_run(score: Score, ticks: Sequence[int]) -> bool:
+    """Whether most of a run's hits off a quarter note are on a third or sixth of one that no
+    straight 8th or 16th is on, read from its own hits alone (ADR 0153)."""
+    offsets = [_bar_offset(score, tick) % score.ppq for tick in ticks]
+    off = [offset for offset in offsets if offset]
+    ppq = score.ppq
+    return sum(offset * 6 % ppq == 0 and offset * 4 % ppq != 0 for offset in off) * 2 > len(off)
+
+
 def metric_level(score: Score, tick: int) -> int:
     """0 on a quarter note, 1 on an 8th, 2 on a 16th, and 3 elsewhere, counted from the bar."""
     offset = _bar_offset(score, tick)
@@ -305,8 +313,7 @@ def _riders(score: Score, mains: Sequence[int], accents: set[int]) -> dict[int, 
                 continue
             gaps = sorted(later - earlier for earlier, later in pairwise(ticks))
             gap = gaps[(len(gaps) - 1) // 2]
-            triplet = sum(score.beats[notes[p].beat].grid in TRIPLETS for p in run) * 2 > len(run)
-            if triplet:
+            if _triplet_run(score, ticks):
                 two = gap * 3 < score.ppq
                 beats, per = TRIPLET_ARMS if two else QUARTERS
             else:

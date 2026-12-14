@@ -602,6 +602,44 @@ def test_16th_triplet_hats_turn_on_each_arm_s_own_hits(backbeat: bool, ceiling: 
     assert 0.70 <= flips / pairs <= ceiling
 
 
+@pytest.mark.parametrize(
+    ("kicks", "every", "ceiling"),
+    [(3, PPQ // 2, 0.90), (6, PPQ // 2, 0.90), (3, 2 * PPQ, 0.85)],
+    ids=["8ths over an 8th-triplet kick", "8ths over a 16th-triplet kick", "half notes"],
+)
+def test_a_straight_ride_over_triplet_kicks_turns_on_its_own_grid(
+    kicks: int, every: int, ceiling: float
+) -> None:
+    hits: list[Hit] = []
+    for bar in range(64):
+        at = bar * BAR
+        hits.extend([(at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend((at + step * PPQ // kicks, KICK) for step in range(4 * kicks))
+        hits.extend((at + tick, RIDE) for tick in range(0, BAR, every))
+    midi = song(hits)
+    result = normalized(midi)
+
+    flips = pairs = 0
+    first: list[int] = []
+    second: list[int] = []
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=range(8, 64, 8), seed=seed)
+        out = rendered(midi, plan, result=result)
+        rides = [note for note in out.notes if result.score.notes[note.position].family == "ride"]
+        first += [note.note.velocity for note in rides if note.tick % BAR == 0]
+        second += [note.note.velocity for note in rides if note.tick % BAR == every]
+        alternating = [note for note in rides if note.part.rider == "alternate"]
+        for earlier, later in pairwise(alternating):
+            if earlier.section == later.section:
+                flips += earlier.strong != later.strong
+                pairs += 1
+
+    # Read by its own hits, the ride alternates on its own grid, beat 1 strong, whatever grid the
+    # kicks give its beats (ADR 0153).
+    assert 0.70 <= flips / pairs <= ceiling
+    assert np.mean(first) > np.mean(second) + 5
+
+
 def test_a_china_joining_the_crash_plays_both_strong() -> None:
     hits: list[Hit] = []
     for bar in range(32):

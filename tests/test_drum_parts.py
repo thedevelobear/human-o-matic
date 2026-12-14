@@ -175,6 +175,44 @@ def test_16th_triplet_hats_are_two_arms_by_turns_each_alternating(backbeat: bool
     assert hats == expected
 
 
+def triplet_groove(kicks: int, cymbal: int, every: int, bars: int = 2) -> list[Hit]:
+    """A cymbal hit `every` ticks over `kicks` triplet kicks a beat and snare on 2 and 4."""
+    hits: list[Hit] = []
+    for bar in range(bars):
+        at = bar * BAR
+        hits.extend([(at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend((at + step * PPQ // kicks, KICK) for step in range(4 * kicks))
+        hits.extend((at + tick, cymbal) for tick in range(0, BAR, every))
+    return hits
+
+
+@pytest.mark.parametrize("kicks", [3, 6], ids=["8th-triplet kick", "16th-triplet double kick"])
+def test_a_straight_8th_ride_over_triplet_kicks_is_one_arm_strong_on_the_beats(kicks: int) -> None:
+    score, parts = parts_of(triplet_groove(kicks, RIDE, PPQ // 2))
+
+    rides = [
+        (note.tick % BAR, part.rider, part.strong, part.arm)
+        for note, part in zip(score.notes, parts, strict=True)
+        if note.family == "ride" and note.tick >= BAR
+    ]
+
+    # The run is read by its own hits, not the grid the kicks give its beats.
+    assert rides == [(eighth * PPQ // 2, "alternate", eighth % 2 == 0, 0) for eighth in range(8)]
+
+
+@pytest.mark.parametrize("cymbal", [RIDE, CHINA], ids=["ride", "china"])
+def test_a_half_note_cymbal_in_a_triplet_groove_alternates(cymbal: int) -> None:
+    score, parts = parts_of(triplet_groove(3, cymbal, 2 * PPQ, bars=3))
+
+    played = [
+        (note.tick % BAR, part.rider, part.strong)
+        for note, part in zip(score.notes, parts, strict=True)
+        if note.source.pitch == cymbal and note.tick >= BAR
+    ]
+
+    assert played == [(0, "alternate", True), (2 * PPQ, "alternate", False)] * 2
+
+
 def test_a_china_joining_the_crash_makes_both_strong_and_never_swapped() -> None:
     hits: list[Hit] = [(beat * PPQ, CRASH) for beat in range(8)]
     hits += [(5 * PPQ, CHINA), (6 * PPQ, CHINA)]
