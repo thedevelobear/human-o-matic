@@ -213,6 +213,26 @@ def test_a_half_note_cymbal_in_a_triplet_groove_alternates(cymbal: int) -> None:
     assert played == [(0, "alternate", True), (2 * PPQ, "alternate", False)] * 2
 
 
+def test_a_half_note_ride_with_a_triplet_pickup_still_alternates() -> None:
+    pickup = 3 * PPQ + 2 * PPQ // 3
+    hits: list[Hit] = []
+    for bar in range(8):
+        at = bar * BAR
+        hits.extend([(at + PPQ, SNARE), (at + 3 * PPQ, SNARE), (at, RIDE), (at + 2 * PPQ, RIDE)])
+        if bar % 4 == 3:
+            hits.append((at + pickup, RIDE))
+    score, parts = parts_of(hits)
+
+    rides = {
+        (note.tick % BAR, part.rider, part.strong)
+        for note, part in zip(score.notes, parts, strict=True)
+        if note.family == "ride"
+    }
+
+    # Its middle gap is a half note, so the pickup leaves it a straight run on its own grid.
+    assert rides == {(0, "alternate", True), (2 * PPQ, "alternate", False), (pickup, "weak", False)}
+
+
 def test_a_china_joining_the_crash_makes_both_strong_and_never_swapped() -> None:
     hits: list[Hit] = [(beat * PPQ, CRASH) for beat in range(8)]
     hits += [(5 * PPQ, CHINA), (6 * PPQ, CHINA)]

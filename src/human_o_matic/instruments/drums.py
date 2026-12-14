@@ -21,12 +21,13 @@ Appendix A calls beats. Graces take their main note's part. In turn:
   are those whose quarter note has the parity on which more of the run's hits land with a snare
   hit, even on a tie. A straight run whose middle gap is under an 8th is played by two arms on a
   16th grid, each alternating on its own: the 8th notes strong on the beat, and the 16ths between
-  them strong on the first. A triplet run, most of whose hits off a quarter note are on a third or
-  sixth of one that no straight 8th or 16th is on, whatever grid other drums give its beats, is
-  one arm on the quarter-note grid in 8th triplets and shuffles, and two arms in 16th triplets,
-  whose middle gap is under an 8th triplet: hand by hand on the 16th-triplet grid, each
-  arm alternating its own hits, its strong ones on the parity the snare's vote gives it. A hit
-  off its grid is weak, and a rider hit alone is at its center.
+  them strong on the first. A triplet run, whose middle gap is under a quarter note and most of
+  whose hits off a quarter note are on a third or sixth of one that no straight 8th or 16th is
+  on, whatever grid other drums give its beats, is one arm on the quarter-note grid in 8th
+  triplets and shuffles, and two arms in 16th triplets, whose middle gap is under an 8th triplet:
+  hand by hand on the 16th-triplet grid, each arm alternating its own hits, its strong ones on
+  the parity the snare's vote gives it. A hit off its grid is weak, and a rider hit alone is at
+  its center.
 - A rider hit on a grid point with a snare hit not typed soft, or with a hit on another cymbal, is
   strong and never swapped (ADR 0153), and a cymbal hit, rider or accent, with a snare hit not
   typed soft is lifted (ADR 0154).
@@ -313,7 +314,7 @@ def _riders(score: Score, mains: Sequence[int], accents: set[int]) -> dict[int, 
                 continue
             gaps = sorted(later - earlier for earlier, later in pairwise(ticks))
             gap = gaps[(len(gaps) - 1) // 2]
-            if _triplet_run(score, ticks):
+            if gap < score.ppq and _triplet_run(score, ticks):
                 two = gap * 3 < score.ppq
                 beats, per = TRIPLET_ARMS if two else QUARTERS
             else:
