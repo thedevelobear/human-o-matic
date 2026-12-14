@@ -11,7 +11,7 @@
 name = "medium"
 placeholder = false
 noise_sd = 7.97
-kick_noise_sd = 4.96
+kick_noise_sd = 4.93
 rider_noise_sd = 2.5
 with_snare = 4.0
 feet = 3.0
@@ -107,7 +107,7 @@ other = [0.87, 0.0, 0.0, -0.89]
 right_foot = 4.46
 left_foot = 0.0
 hand = 0.0
-rider = 2.47
+rider = 2.52
 
 [[timing]]
 shared_sd = 2.68
