@@ -13,10 +13,12 @@
 |---|---|
 | 19.22, the fit | −6.01, −2.52, 0.60, 2.49, 1.98 |
 | 18 | its last step 2.23 → 2.12 |
+| 17.9 | its last step 2.20 → 2.16 |
+| 17.8 | its last step 2.14 → 2.19 |
 | 17, the styles | −6.01, −2.96, −0.02, 1.95, 2.22 |
 | 11, Appendix A | −6.01, −3.85, −1.90, −0.19, 1.16 |
 
-**Why:** The dataset labels its fills, so the fills' accents and crescendo can be measured on real fills. Earlier, the private grooves fitted no crescendo ([ADR 0071](0071-the-fit-is-the-default-and-research-fills-what-a-performance-can-t-give.md)). At 19.22, a full-intensity fill's last notes are centred past 127, about 136 on a snare, and reflection below 127 brings them down. The fill rise then falls from `fill_intensity` 0.75 to 1, which breaks [ADR 0052](0052-each-control-is-tested-against-the-statistic-it-mainly-drives.md)'s test. 17 is the largest value that keeps it rising in every style. Lowering the noise or keeping the old accents doesn't fix it.
+**Why:** The dataset labels its fills, so the fills' accents and crescendo can be measured on real fills. Earlier, the private grooves fitted no crescendo ([ADR 0071](0071-the-fit-is-the-default-and-research-fills-what-a-performance-can-t-give.md)). At 19.22, a full-intensity fill's last notes are centred past 127, about 136 on a snare, and reflection below 127 brings them down. The fill rise then falls from `fill_intensity` 0.75 to 1, which breaks [ADR 0052](0052-each-control-is-tested-against-the-statistic-it-mainly-drives.md)'s test. 17 is the largest whole value that keeps it rising in every style. It still rises at 17.8 and first falls at 17.9. Lowering the noise or keeping the old accents doesn't fix it.
 
 **Consequences:**
 - [ADR 0071](0071-the-fit-is-the-default-and-research-fills-what-a-performance-can-t-give.md)'s kept fill crescendo is amended by this ADR.
