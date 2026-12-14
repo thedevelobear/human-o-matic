@@ -125,29 +125,65 @@ def test_a_performed_groove_has_the_spread_and_feel_of_its_offsets(
 def test_the_rider_noise_is_the_spread_about_each_class_s_mean(
     tmp_path: Path, kit: DrumKit
 ) -> None:
-    # 8th hats: the strong quarters, with the snare, about 104, the weak ones about 100 and the
-    # offbeats about 96, each class swinging by its own step either side of its mean, too close
-    # together to cluster into hit types.
+    # 8th hats, every hit alternating on one arm (ADR 0153): the strong quarters with the snare
+    # about 104, on beat 1 about 102 and on beat 3 about 100, and the weak offbeats about 96, each
+    # class swinging by its own step either side of its mean, too close together to cluster into
+    # hit types.
     notes = beat_notes(4)
     seen: dict[str, int] = {}
     velocities: list[int] = []
     for tick, pitch in notes:
         place = tick % BAR
-        kind = "off" if place % PPQ else "strong" if place // PPQ % 2 else "weak"
+        kind = (
+            "off" if place % PPQ else "snare" if place // PPQ % 2 else "three" if place else "one"
+        )
         if pitch != HAT:
             velocities.append(100)
             continue
-        center, step = {"strong": (104, 3), "weak": (100, 2), "off": (96, 1)}[kind]
+        center, step = {"snare": (104, 3), "one": (102, 2), "three": (100, 2), "off": (96, 1)}[kind]
         turn = seen.get(kind, 0)
         seen[kind] = turn + 1
         velocities.append(center + (step if turn % 2 else -step))
 
     (groove,) = measured(write(tmp_path / "riders.mid", notes, velocities=velocities), kit)
 
-    # 8 strong and 8 weak quarters and 16 offbeats: three classes' means taken out.
-    assert groove.detail.rider_noise == pytest.approx(np.sqrt((8 * 9 + 8 * 4 + 16 * 1) / 29))
-    assert groove.detail.alternating_noise == pytest.approx(np.sqrt((8 * 9 + 8 * 4) / 14))
-    assert groove.detail.rider_gap == pytest.approx(4.0)
+    # 8 quarters with the snare, 4 on beat 1, 4 on beat 3 and 16 offbeats: four classes' means
+    # taken out, every hit alternating.
+    noise = np.sqrt((8 * 9 + 4 * 4 + 4 * 4 + 16 * 1) / 28)
+    assert groove.detail.rider_noise == pytest.approx(noise)
+    assert groove.detail.alternating_noise == pytest.approx(noise)
+    assert groove.detail.rider_gap == pytest.approx((8 * 104 + 4 * 102 + 4 * 100) / 16 - 96)
+
+
+def test_a_groove_gives_the_kick_s_noise_the_beat_one_lift_and_the_snare_s_lift(
+    tmp_path: Path, kit: DrumKit
+) -> None:
+    # The kick about 106 on beat 1 and 100 on beat 3, each 2 either side by turns; the hats 110
+    # with the snare, 104 on beats 1 and 3 and 96 between.
+    notes = beat_notes(4)
+    turns: dict[int, int] = {}
+    velocities: list[int] = []
+    for tick, pitch in notes:
+        place = tick % BAR
+        if pitch == KICK:
+            turn = turns.get(place, 0)
+            turns[place] = turn + 1
+            velocities.append((106 if place == 0 else 100) + (2 if turn % 2 else -2))
+        elif pitch == HAT:
+            velocities.append(96 if place % PPQ else 110 if place // PPQ % 2 else 104)
+        else:
+            velocities.append(100)
+
+    path = write(tmp_path / "limbs.mid", notes, velocities=velocities)
+    result = measure_file(path, PurePosixPath("f", path.name), Source(kit, electronic=True))
+    (groove,) = result.grooves
+
+    # Two classes of 4 kicks, each 2 from its mean: 32 squares over 6 degrees of freedom.
+    assert groove.detail.kick_noise == pytest.approx(np.sqrt(8 * 4 / 6))
+    assert groove.detail.beat_one == {"right_foot": 6.0, "rider": 0.0}
+    assert groove.detail.with_snare == pytest.approx(6.0)
+    assert groove.electronic
+    assert result.electronic
 
 
 def test_a_quantized_groove_is_on_the_grid_and_keeps_its_velocities(

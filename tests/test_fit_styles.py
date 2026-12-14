@@ -18,6 +18,7 @@ from fit_styles import (
     QUARTERS,
     STYLE_NAMES,
     Fit,
+    Json,
     Measured,
     changes,
     contradictions,
@@ -28,7 +29,8 @@ from fit_styles import (
     style_toml,
     table,
 )
-from human_o_matic.render.parts import ROLES
+from human_o_matic.controls import StyleName
+from human_o_matic.render.parts import ROLES, Body
 from human_o_matic.render.style import PLACEHOLDER, Anchors, Style
 
 OFFSETS = {role: 2.0 * number for number, role in enumerate(ROLES)}
@@ -62,7 +64,6 @@ def velocity_groove(energy: float, pack: str = "a/p") -> Groove:
             rider_noise=6.0,
             alternating_noise=5.0,
             accent=20.0,
-            soft=30.0 + energy / 10,
             soft_sd=5.0,
             fill_metric={0: 3.0, 1: 1.0, 2: -1.0, 3: -2.0},
             fill_rise=2.0,
@@ -151,7 +152,7 @@ def test_what_a_performance_can_t_give_keeps_the_placeholder_exactly(fitted: Fit
     for style in fitted.styles.values():
         assert not style.placeholder
         assert style.defaults == PLACEHOLDER.defaults
-        for name in ("feet", "rider_flip", "rider_groove", "soft_mix", "fill_hand"):
+        for name in ("feet", "rider_flip", "rider_groove", "soft", "soft_groove", "fill_hand"):
             assert getattr(style, name) == getattr(PLACEHOLDER, name), name
         assert style.drift_quarters == PLACEHOLDER.drift_quarters
     assert "| rider_flip | 0.775 | kept | kept | kept |" in table(fitted)
@@ -286,15 +287,24 @@ def test_a_clip_past_the_offsets_cap_is_held_at_it() -> None:
 
 
 def test_today_s_styles_are_printed_beside_the_fit(fitted: Fit) -> None:
-    today = dict(fitted.styles)
-    today["loose"] = today["loose"].model_copy(update={"noise_sd": 1.0})
+    today: dict[StyleName, Json] = {
+        name: style.model_dump(mode="json") for name, style in fitted.styles.items()
+    }
+    today["loose"] = {**style_data(today["loose"]), "noise_sd": 1.0, "gone": [1.0, 2.0]}
 
     text, differ = changes(fitted, today)
 
     noise = fitted.styles["tight"].noise_sd
     assert f"| noise_sd | {noise} | {noise} | 1.0 -> {noise} |" in text
-    assert differ == 1
+    # A value only today's files have, as when the style model drops a field, shows as gone.
+    assert "| gone | - | - | [1.0, 2.0] -> - |" in text
+    assert differ == 2
     assert changes(fitted, {})[1] > 0
+
+
+def style_data(data: Json) -> dict[str, Json]:
+    assert isinstance(data, dict)
+    return data
 
 
 def test_the_riders_keep_appendix_a_s_noise_below_the_fitted_noise(fitted: Fit) -> None:
@@ -321,7 +331,7 @@ def test_the_fit_measures_the_riders_noise_it_keeps_less_the_energy_drift(
     assert (
         f"rider_noise_sd kept at the placeholder's 2.5 (ADR 0076); the grooves give "
         f"{fitted.rider_noise.value} over 100 grooves, and {fitted.alternating_noise.value} on "
-        "the alternating quarter-note hits alone over 100"
+        "the alternating hits alone over 100"
     ) in capsys.readouterr().out
 
 
@@ -407,3 +417,49 @@ def test_the_drift_within_a_groove_is_the_engine_s_own() -> None:
     within = drift_variance(PLACEHOLDER.drift_sd, PLACEHOLDER.drift_quarters)
     assert 0 < within < PLACEHOLDER.drift_sd**2
     assert drift_variance(PLACEHOLDER.drift_sd, PLACEHOLDER.drift_quarters) == within
+
+
+def limb_groove(
+    groove: Groove, *, electronic: bool, kick: float, lifts: dict[Body, float]
+) -> Groove:
+    """The groove with the kick's noise and each limb's lift on beat 1, its folder played on an
+    electronic kit or not."""
+    detail = replace(groove.detail, kick_noise=kick, beat_one=lifts, with_snare=kick / 10)
+    return replace(groove, electronic=electronic, detail=detail)
+
+
+def test_the_kick_s_noise_and_the_lift_on_beat_one_come_from_their_own_folders() -> None:
+    acoustic: dict[Body, float] = {"right_foot": 1.0, "left_foot": 0.5, "hand": 0.0, "rider": 0.5}
+    electronic: dict[Body, float] = {
+        "right_foot": 4.0,
+        "left_foot": -1.0,
+        "hand": 0.0,
+        "rider": 2.0,
+    }
+    found = grooves()
+    found[:60] = [limb_groove(g, electronic=False, kick=5.0, lifts=acoustic) for g in found[:60]]
+    found[:0] = [
+        limb_groove(velocity_groove(66 + step, "e/p"), electronic=True, kick=9.0, lifts=electronic)
+        for step in range(MIN_GROOVES)
+    ]
+
+    fitted = fit([FileResult(path="a/x.mid", folder="a", grooves=found)])
+
+    style = fitted.styles["tight"]
+    energy_drift = drift_variance(2.0, (64.0,))
+    assert style.kick_noise_sd == pytest.approx(math.sqrt(25 - energy_drift), abs=0.01)
+    assert style.beat_one == {"right_foot": 4.0, "left_foot": 0.0, "hand": 0.0, "rider": 2.0}
+    assert "beat_one.left_foot -1.00 held at 0, since a lift is never negative" in fitted.held
+    assert fitted.kick_noise_beside == Measured(round(math.sqrt(81 - energy_drift), 2), 10)
+    assert fitted.beat_one_beside["right_foot"] == Measured(1.0, 60)
+    # The lift of a cymbal with a snare keeps the placeholder's, with the folders' printed beside.
+    assert (style.with_snare, fitted.with_snare) == (4.0, Measured(0.5, 60))
+
+
+def test_without_their_folders_the_kick_takes_the_shared_noise_and_beat_one_none(
+    fitted: Fit,
+) -> None:
+    for style in fitted.styles.values():
+        assert style.kick_noise_sd == style.noise_sd
+        assert set(style.beat_one.values()) == {0.0}
+    assert {"kick_noise_sd: the shared noise", "beat_one.rider: kept"} <= set(fitted.fallbacks)

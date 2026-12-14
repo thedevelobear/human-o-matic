@@ -11,6 +11,7 @@ follows the longest key its path starts with:
     map = "library/kit"            # or "library", for a library with one kit
     leave_out = [54, 58]           # pitches the kit names as something the folder doesn't play
     drift = true                   # played to a click at each file's own tempo
+    electronic = true              # played on an electronic kit
 
     [folders."a-folder/a-subfolder"]
     exclude = "why it is left out"
@@ -19,6 +20,8 @@ A folder read through a kit can leave pitches out: the kit would read them by a 
 doesn't play, so their notes are left out of every statistic rather than read wrongly. Only a
 folder marked `drift`, its files played to a click at their own tempo, feeds the drift fit, since
 a performance's slow drift from the grid means something only against the click it was played to.
+A folder marked `electronic`, played on an electronic kit, feeds the shared velocity fit and the
+beat-1 lift, but not the kick's own noise, which is fitted on the other folders (ADRs 0152, 0155).
 
 A folder is found by listing `private/midi/`, and links are followed, since each folder there is
 a link to where its files are installed. Only the tools in `tools/` read this module.
@@ -61,13 +64,15 @@ class Entry(BaseModel):
     drift: bool = False
     """Its files were played to a click at their own tempo, so their long takes feed the drift
     fit, with a `map`."""
+    electronic: bool = False
+    """Its files were played on an electronic kit, with a `map`."""
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         if (self.map is None) == (self.exclude is None):
             raise ValueError("give either `map` or `exclude`")
-        if (self.leave_out or self.drift) and self.map is None:
-            raise ValueError("`leave_out` and `drift` go with a `map`")
+        if (self.leave_out or self.drift or self.electronic) and self.map is None:
+            raise ValueError("`leave_out`, `drift` and `electronic` go with a `map`")
         return self
 
 
@@ -90,6 +95,8 @@ class Assignment:
     """Pitches whose notes are left out of every statistic."""
     drift: bool = False
     """Its files' long takes feed the drift fit."""
+    electronic: bool = False
+    """Its files were played on an electronic kit."""
 
 
 class Assignments:
@@ -117,6 +124,7 @@ class Assignments:
                 exclude=entry.exclude,
                 leave_out=frozenset(entry.leave_out),
                 drift=entry.drift,
+                electronic=entry.electronic,
             )
 
     @classmethod

@@ -8,8 +8,14 @@ The grooves are `calibrate.py`'s, and every statistic here is one the engine dra
   styles share them (ADR 0065). A groove's energy is its rank in velocity level among them, from
   0 to 1, so a role's center at energy 0.2, 0.5 and 1.0 is the median of its mean velocity over
   the grooves ranked within `WINDOW` of it, and what each metric level adds is the median of how
-  far that level's notes sit from the role's mean. The spreads, the soft notes and the fills'
-  accents are medians or percentiles over the grooves.
+  far that level's notes sit from the role's mean. The spreads and the fills' accents are medians
+  over the grooves.
+- **The limbs' dynamics** come from two sets of folders (ADRs 0152, 0155). The kick's own noise,
+  the right foot's, is fitted on the grooves of the folders not played on an electronic kit, and
+  the lift on the bar's first beat, each limb's, on those of the folders that were, whose
+  velocities spread wide enough to show it: the others, packed near 127, show under 2 steps. A
+  lift is never negative, so one is held at 0, and each prints the other folders' figure beside
+  it.
 - **Timing** is fitted per band of timing spread, on the performed grooves the grid fits (ADRs
   0060, 0064), by tempo band. A groove's offsets are taken apart as the engine draws them: each
   limb's mean less the `other` limb's, the spread an onset's hits share and each hit's own. The
@@ -22,8 +28,9 @@ The grooves are `calibrate.py`'s, and every statistic here is one the engine dra
 - **The fills**' accents by metric level and crescendo are fitted on the grooves of files
   labelled `fill`, when any are, by the engine's own fill roles.
 - What a performance can't give keeps the placeholder's value, and so do two values whose fit
-  runs against Appendix A or ADR 0052's tests, and the riders' noise, which would blur their
-  alternation (`KEPT`).
+  runs against Appendix A or ADR 0052's tests, the riders' noise, which would blur their
+  alternation, the soft notes' range, set by ADR 0156, and the lift of a cymbal with a snare, too
+  small in the folders to hear (`KEPT`).
 
 The fitted numbers are rounded to hundredths, and the kept ones are the placeholder's exactly, so
 running the fit again on the same grooves gives the same files byte for byte.
@@ -44,7 +51,7 @@ from calibrate import MISFIT, FileResult, Groove, Take, timed, velocity_grooves
 from human_o_matic.controls import StyleName
 from human_o_matic.render.engine import drift
 from human_o_matic.render.guards import MAX_OFFSET_MS
-from human_o_matic.render.parts import METRIC_LEVELS, ROLES, Limb, Role
+from human_o_matic.render.parts import BODIES, METRIC_LEVELS, ROLES, Body, Limb, Role
 from human_o_matic.render.style import PLACEHOLDER, Style, Timing
 
 CUTS = (3.0, 6.0)
@@ -83,7 +90,8 @@ KEPT = (
     "feet",
     "rider_groove",
     "rider_flip",
-    "soft_mix",
+    "soft",
+    "soft_groove",
     "fill_hand",
     "fill_shift",
     "snare_loudness",
@@ -94,6 +102,7 @@ KEPT = (
     "rider_gap",
     "accent",
     "rider_noise_sd",
+    "with_snare",
 )
 """What keeps the placeholder's value: the controls' defaults and the shapes of their effects,
 which a performance plays at one setting only; which foot is which, and which hand, which MIDI
@@ -110,7 +119,12 @@ Two the grooves do give run against Appendix A or ADR 0052's tests, so they keep
 
 The riders' noise keeps Appendix A's too: the grooves' riders spread about two and a half times
 as far about their classes' means, which would blur the alternation of their strong and weak
-hits. `fit` prints what the grooves give beside it (`Fit.rider_noise`, ADR 0076)."""
+hits. `fit` prints what the grooves give beside it (`Fit.rider_noise`, ADR 0076).
+
+The soft notes' range is ADR 0156's, from 70 to just under their drum's normal notes, since soft
+notes under 70, where most of the grooves' are, are barely heard in a mix. A cymbal with a snare
+is lifted by the placeholder's 4, since the folders not played on an electronic kit, packed near
+127, show under a step, which `fit` prints beside it (`Fit.with_snare`, ADR 0154)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,7 +167,16 @@ class Fit:
     rider_noise: Measured
     """The riders' noise the grooves give, which the styles don't take (ADR 0076)."""
     alternating_noise: Measured
-    """The same on the alternating quarter-note hits alone."""
+    """The same on the alternating hits alone."""
+    kick_noise_beside: Measured
+    """The kick's own noise the folders played on an electronic kit give, beside the styles',
+    which the others give (ADR 0152)."""
+    beat_one_beside: dict[Body, Measured]
+    """Each limb's lift on the bar's first beat that the folders not played on an electronic kit
+    give, beside the styles', which those played on one give (ADR 0155)."""
+    with_snare: Measured
+    """The lift of a cymbal with a snare that the folders not played on an electronic kit give,
+    which the styles don't take (ADR 0154)."""
     drift: Drift
     """The drift the styles take, from the takes the grid fits."""
     drift_beside: Drift
@@ -269,6 +292,7 @@ def fit(results: Sequence[FileResult]) -> Fit:
         data = PLACEHOLDER.model_dump(mode="json") | fitted | {"name": name, "placeholder": False}
         styles[name] = Style.model_validate_json(json.dumps(data))
     chosen = velocity_grooves(grooves)
+    acoustic = [g for g in chosen if not g.electronic]
     energy_drift = drift_variance(PLACEHOLDER.energy_drift_sd, (PLACEHOLDER.energy_drift_quarters,))
     fills = [g for g in chosen if g.label == "fill"]
     rising = [g for g in fills if g.detail.fill_rise is not None and g.detail.fill_into]
@@ -281,6 +305,13 @@ def fit(results: Sequence[FileResult]) -> Fit:
         tempo=tempo,
         rider_noise=_noise([g.detail.rider_noise for g in chosen], energy_drift),
         alternating_noise=_noise([g.detail.alternating_noise for g in chosen], energy_drift),
+        kick_noise_beside=_noise(
+            [g.detail.kick_noise for g in chosen if g.electronic], energy_drift
+        ),
+        beat_one_beside={
+            body: _lift([g.detail.beat_one.get(body) for g in acoustic]) for body in BODIES
+        },
+        with_snare=_lift([g.detail.with_snare for g in acoustic]),
         drift=drifted,
         drift_beside=drift_fit(takes, constants),
         fills=(len(fills), len({g.pack for g in fills}), len(rising)),
@@ -297,6 +328,13 @@ def _noise(spreads: Sequence[float | None], energy_drift: float) -> Measured:
     if median is None:
         return Measured(None, len(found))
     return Measured(round(math.sqrt(max(median**2 - energy_drift, 0.0)), 2), len(found))
+
+
+def _lift(lifts: Sequence[float | None]) -> Measured:
+    """The median of the grooves' lifts, rounded to hundredths."""
+    found = [lift for lift in lifts if lift is not None]
+    median = _median(found)
+    return Measured(None if median is None else round(median, 2), len(found))
 
 
 def _within(groove: Groove, low: float | None, high: float | None) -> bool:
@@ -369,7 +407,6 @@ def _velocity(
 
     energy_drift = drift_variance(PLACEHOLDER.energy_drift_sd, (PLACEHOLDER.energy_drift_quarters,))
     noise = _median(g.detail.noise for g in grooves if g.detail.noise is not None)
-    softs = [g.detail.soft for g in grooves if g.detail.soft is not None]
     soft_sd = _median(g.detail.soft_sd for g in grooves if g.detail.soft_sd is not None)
     fill_metric = [
         _median(g.detail.fill_metric[level] for g in fills if level in g.detail.fill_metric)
@@ -387,11 +424,21 @@ def _velocity(
     fields["noise_sd"] = (
         math.sqrt(max(noise**2 - energy_drift, 0.0)) if noise is not None else PLACEHOLDER.noise_sd
     )
-    if len(softs) >= MIN_GROOVES:
-        low, high = np.percentile(softs, [10, 90]).tolist()
-        fields["soft"] = [low, high - low]
-    else:
-        fields["soft"] = list(PLACEHOLDER.soft)
+    foot = _noise([g.detail.kick_noise for g in grooves if not g.electronic], energy_drift).value
+    fields["kick_noise_sd"] = foot if foot is not None else fields["noise_sd"]
+    if foot is None:
+        fallbacks.append("kick_noise_sd: the shared noise")
+    lifts: dict[str, float] = {}
+    for body in BODIES:
+        lift = _lift([g.detail.beat_one.get(body) for g in grooves if g.electronic]).value
+        if lift is None:
+            lift = PLACEHOLDER.beat_one[body]
+            fallbacks.append(f"beat_one.{body}: kept")
+        elif lift < 0:
+            held.append(f"beat_one.{body} {lift:.2f} held at 0, since a lift is never negative")
+            lift = 0.0
+        lifts[body] = lift
+    fields["beat_one"] = lifts
     fields["soft_sd"] = soft_sd if soft_sd is not None else PLACEHOLDER.soft_sd
     if all(value is not None for value in fill_metric):
         fields["fill_metric"] = [float(value or 0.0) for value in fill_metric]
@@ -503,10 +550,13 @@ def style_toml(style: Style) -> str:
         "aggregate statistics only (ADRs 0007, 0044). The velocities are fitted once and shared "
         "by the three styles (ADR 0065), and the timing is this style's band's, by tempo band. "
         "The timing drift's spread is fitted on long takes and shared too, and the fills on the "
-        "files labelled fills. Values a performance can't give keep the placeholder's, and so do "
-        "the rider gap and accent, whose fits run against Appendix A or ADR 0052's tests (ADR "
-        "0068), and the riders' noise, whose fit would blur their alternation (ADR 0076). Don't "
-        "edit it: change the fit and run it again."
+        "files labelled fills. The kick's own noise is fitted on the folders not played on an "
+        "electronic kit, and the lift on the bar's first beat on those that were (ADRs 0152, "
+        "0155). Values a performance can't give keep the placeholder's, and so do the rider gap "
+        "and accent, whose fits run against Appendix A or ADR 0052's tests (ADR 0068), the "
+        "riders' noise, whose fit would blur their alternation (ADR 0076), the soft notes' range "
+        "(ADR 0156) and a cymbal's lift with a snare (ADR 0154). Don't edit it: change the fit "
+        "and run it again."
     )
     lines = textwrap.wrap(header, width=98, initial_indent="# ", subsequent_indent="# ")
     _table(lines, [], cast(dict[str, Json], style.model_dump(mode="json")))
@@ -588,21 +638,23 @@ def table(found: Fit) -> str:
     return "\n".join(rows)
 
 
-def changes(found: Fit, today: Mapping[StyleName, Style]) -> tuple[str, int]:
-    """Every value of the styles in `today` beside the fit's, as Markdown, `today -> fit` where
-    they differ, and how many differ."""
-    now = {name: flat(cast(Json, each.model_dump(mode="json"))) for name, each in today.items()}
+def changes(found: Fit, today: Mapping[StyleName, Json]) -> tuple[str, int]:
+    """Every value of the styles in `today`, each as its file's data, beside the fit's, as
+    Markdown, `today -> fit` where they differ, and how many differ. A value only one side has is
+    `-` on the other, so today's files are read whatever fields they have."""
+    now = {name: flat(data) for name, data in today.items()}
     new = {
         name: flat(cast(Json, each.model_dump(mode="json"))) for name, each in found.styles.items()
     }
     rows = ["| Value | tight | medium | loose |", "|---|---|---|---|"]
     differ = 0
-    for path in new["tight"]:
+    gone = [path for data in now.values() for path in data if path not in new["tight"]]
+    for path in [*new["tight"], *dict.fromkeys(gone)]:
         if path in ("name", "placeholder") or path.startswith("defaults."):
             continue
         cells: list[str] = []
         for name in STYLE_NAMES:
-            after = _value(new[name][path])
+            after = _value(new[name][path]) if path in new[name] else "-"
             before = _value(now[name][path]) if path in now.get(name, {}) else "-"
             differ += before != after
             cells.append(after if before == after else f"{before} -> {after}")

@@ -29,6 +29,14 @@ folder's first-level subfolder, is a source (ADR 0063), so a band is flagged whe
 most of it. Velocities are fitted once for every style (ADR 0065), on every groove whose velocities
 aren't flat.
 
+Each groove also gives what each limb's dynamics are fitted on: the kick's own noise, the spread
+of the right foot's hits about each class's mean (ADR 0152); the lift on the bar's first beat, of
+its hits there over its other quarter-note hits, by limb (ADR 0155); and how much louder a cymbal
+hit is with a snare hit than without (ADR 0154). A folder whose assignment says it was played on
+an electronic kit (`electronic`) is marked, so the fits can tell its grooves from the others'.
+A note on the bar's first beat is left out of its role's quarter-note level, which the lift
+gives instead.
+
 A folder's `info.csv`, when it has one, labels its files: each row's `beat_type`, `beat` or
 `fill`, for the file its `midi_filename` names, relative to the folder. The fills' fit reads the
 grooves of files labelled `fill`.
@@ -64,12 +72,13 @@ import csv
 import math
 import sys
 import time
+import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import Literal, cast
 
 import numpy as np
 
@@ -85,8 +94,8 @@ from human_o_matic.midi.tracks import choose_drum_track
 from human_o_matic.normalize.grid import FAR_MS
 from human_o_matic.normalize.pipeline import normalize
 from human_o_matic.normalize.score import Score, ScoreNote
-from human_o_matic.render.parts import METRIC_LEVELS, Limb, Part, Role
-from human_o_matic.render.style import PLACEHOLDER, Style, load_style
+from human_o_matic.render.parts import BODIES, METRIC_LEVELS, Body, Limb, Part, Role
+from human_o_matic.render.style import PLACEHOLDER
 from human_o_matic.resources import data_dir
 from midi_folders import ASSIGNMENTS, MIDI, AssignmentError, Assignments, folders, midi_files
 
@@ -141,10 +150,20 @@ class Detail:
     metric: dict[tuple[Role, int], tuple[float, int]] = field(
         default_factory=dict[tuple[Role, int], tuple[float, int]]
     )
-    """The same by role and metric level."""
+    """The same by role and metric level, the notes on the bar's first beat left out."""
     noise: float | None = None
     """The mean spread of the normal-typed notes' velocities on one drum in one role, riders left
     out, since their strong and weak hits differ by design."""
+    kick_noise: float | None = None
+    """The spread of the right foot's normal-typed hits about their class's mean, the classes
+    being their role, foot, metric level and whether they are on the bar's first beat, as
+    `_class_noise` measures it."""
+    beat_one: dict[Body, float] = field(default_factory=dict[Body, float])
+    """How much louder each limb's normal-typed hits on the bar's first beat are than its other
+    quarter-note hits of their class, fills left out."""
+    with_snare: float | None = None
+    """How much louder a normal-typed cymbal hit, rider or accent, is on a grid point with a snare
+    hit not typed soft than without one, in its class, the bar's first beat left out."""
     rider_gap: float | None = None
     """How much louder the strong alternating rider hits are than the weak ones."""
     rider_noise: float | None = None
@@ -152,11 +171,9 @@ class Detail:
     drum, the classes being the alternating strong and weak hits and the other hits by shape and
     metric level, as `_rider_noise` measures it."""
     alternating_noise: float | None = None
-    """The same over the alternating quarter-note hits alone, strong and weak."""
+    """The same over the alternating hits alone, strong and weak (ADR 0153)."""
     accent: float | None = None
     """How much louder accent-typed notes are than normal ones, over the drums with both."""
-    soft: float | None = None
-    """The soft-typed notes' mean velocity."""
     soft_sd: float | None = None
     """The mean spread of the soft-typed notes' velocities on one drum."""
     fill_metric: dict[int, float] = field(default_factory=dict[int, float])
@@ -211,6 +228,8 @@ class Groove:
     detail: Detail = field(default_factory=Detail)
     label: str | None = None
     """Its file's label from its folder's `LABELS`, `beat` or `fill`, if it has one."""
+    electronic: bool = False
+    """Its folder was played on an electronic kit."""
 
     def misfit(self, share: float | None) -> bool:
         """Whether the grid doesn't fit it: more than `share` of its notes far from the grid."""
@@ -244,6 +263,8 @@ class FileResult:
     grooves: list[Groove] = field(default_factory=list[Groove])
     label: str | None = None
     """The file's label from its folder's `LABELS`, if it has one."""
+    electronic: bool = False
+    """Its folder was played on an electronic kit."""
     take: Take | None = None
     """What the drift fit reads, for a take long enough with performed timing."""
     problem: str | None = None
@@ -264,6 +285,8 @@ class Source:
     leave_out: frozenset[int] = frozenset()
     drift: bool = False
     """Its long takes feed the drift fit: played to a click at the file's own tempo."""
+    electronic: bool = False
+    """Played on an electronic kit."""
 
 
 def every_pitch_kit() -> DrumKit:
@@ -299,7 +322,9 @@ def measure_file(
 ) -> FileResult:
     """A file's grooves, or why it couldn't be measured."""
     folder = relative.parts[0]
-    result = FileResult(path=str(relative), folder=folder, label=label)
+    result = FileResult(
+        path=str(relative), folder=folder, label=label, electronic=source.electronic
+    )
     try:
         song = read_midi(path)
         drums = choose_drum_track(song).track
@@ -494,6 +519,7 @@ def _groove(
         dynamic_range=_dynamic_range(notes),
         flat=_flat(notes),
         label=result.label,
+        electronic=result.electronic,
     )
 
 
@@ -507,15 +533,16 @@ def detail(chosen: Sequence[tuple[ScoreNote, Part]], groove: Groove, bpm: float)
     groups: dict[tuple[Role, str, int], list[int]] = {}
     for note, part in normal:
         roles.setdefault(part.role, []).append(note.source.velocity)
-        metric.setdefault((part.role, part.metric), []).append(note.source.velocity)
+        if not part.beat_one:
+            metric.setdefault((part.role, part.metric), []).append(note.source.velocity)
         if part.role != "rider":
             key = (part.role, note.family, note.piece)
             groups.setdefault(key, []).append(note.source.velocity)
     spreads = [float(np.std(values)) for values in groups.values() if len(values) >= FLAT_NOTES]
     riders = [(note, part) for note, part in normal if part.role == "rider"]
     alternating = [(note, part) for note, part in normal if part.rider == "alternate"]
-    strong = [note.source.velocity for note, part in alternating if part.strong]
-    weak = [note.source.velocity for note, part in alternating if not part.strong]
+    strong = [note.source.velocity for note, part in alternating if part.strong or part.fixed]
+    weak = [note.source.velocity for note, part in alternating if not (part.strong or part.fixed)]
     soft = [note for note, _ in mains if note.hit_type == "soft"]
     soft_drums: dict[tuple[str, int], list[int]] = {}
     for note in soft:
@@ -538,10 +565,15 @@ def detail(chosen: Sequence[tuple[ScoreNote, Part]], groove: Groove, bpm: float)
         rider_gap=float(np.mean(strong) - np.mean(weak))
         if len(strong) >= 2 and len(weak) >= 2
         else None,
+        kick_noise=_class_noise(
+            [(note, part) for note, part in normal if part.body == "right_foot"],
+            lambda part: (part.role, part.foot, part.metric, part.beat_one),
+        ),
+        beat_one=_beat_one(normal),
+        with_snare=_with_snare(normal),
         rider_noise=_rider_noise(riders),
         alternating_noise=_rider_noise(alternating),
         accent=_accent([note for note, _ in mains]),
-        soft=float(np.mean([note.source.velocity for note in soft])) if soft else None,
         soft_sd=float(np.mean(soft_spreads)) if soft_spreads else None,
         fill_metric={
             level: float(np.mean(v)) - fill_mean
@@ -559,14 +591,32 @@ def detail(chosen: Sequence[tuple[ScoreNote, Part]], groove: Groove, bpm: float)
 
 def _rider_noise(riders: Sequence[tuple[ScoreNote, Part]]) -> float | None:
     """The spread of rider hits' velocities about their class's mean, the engine's rider noise
-    (ADR 0076). On each drum, a hit's class is its shape, whether it is strong and its metric
-    level (`render/parts.py`), so what the alternation and the metric level add is taken out.
-    The spread is pooled over a drum's classes, with a degree of freedom taken for each class's
-    mean, on a drum with `FLAT_NOTES` hits or more, and averaged over those drums."""
-    drums: dict[tuple[str, int], dict[tuple[str, bool, int], list[int]]] = {}
-    for note, part in riders:
+    (ADR 0076). A hit's class is its shape, whether it is strong, its lifts and its metric level
+    (`render/parts.py`), so what the alternation, the lifts and the metric level add is taken
+    out."""
+    return _class_noise(
+        riders,
+        lambda part: (
+            part.rider,
+            part.strong or part.fixed,
+            part.with_snare,
+            part.beat_one,
+            part.metric,
+        ),
+    )
+
+
+def _class_noise(
+    notes: Sequence[tuple[ScoreNote, Part]], key: Callable[[Part], object]
+) -> float | None:
+    """The spread of the notes' velocities about the mean of their class on their drum, the class
+    being what `key` gives their part. The spread is pooled over a drum's classes, with a degree
+    of freedom taken for each class's mean, on a drum with `FLAT_NOTES` hits or more, and averaged
+    over those drums."""
+    drums: dict[tuple[str, int], dict[object, list[int]]] = {}
+    for note, part in notes:
         classes = drums.setdefault((note.family, note.piece), {})
-        classes.setdefault((part.rider, part.strong, part.metric), []).append(note.source.velocity)
+        classes.setdefault(key(part), []).append(note.source.velocity)
     spreads: list[float] = []
     for classes in drums.values():
         count = sum(len(values) for values in classes.values())
@@ -579,6 +629,40 @@ def _rider_noise(riders: Sequence[tuple[ScoreNote, Part]]) -> float | None:
         )
         spreads.append(math.sqrt(squares / freedom))
     return float(np.mean(spreads)) if spreads else None
+
+
+def _beat_one(normal: Sequence[tuple[ScoreNote, Part]]) -> dict[Body, float]:
+    """Each limb's lift on the bar's first beat: the mean, over its classes with hits on that beat
+    and on other quarter notes, of how much louder the first are. A class is a drum, role, foot and
+    rider shape, label and grid point's company, so the lift is all that differs. Fills are left
+    out, since their accents are their own (ADR 0150)."""
+    classes: dict[tuple[Body, tuple[object, ...]], tuple[list[int], list[int]]] = {}
+    for note, part in normal:
+        if part.role == "fill" or part.metric != 0:
+            continue
+        key = (note.family, note.piece, part.role, part.foot, part.rider, part.strong)
+        key += (part.fixed, part.with_snare)
+        lifted = classes.setdefault((part.body, key), ([], []))
+        lifted[0 if part.beat_one else 1].append(note.source.velocity)
+    lifts: dict[Body, list[float]] = {}
+    for (body, _), (first, others) in classes.items():
+        if first and others:
+            lifts.setdefault(body, []).append(float(np.mean(first) - np.mean(others)))
+    return {body: float(np.mean(values)) for body, values in lifts.items()}
+
+
+def _with_snare(normal: Sequence[tuple[ScoreNote, Part]]) -> float | None:
+    """How much louder a cymbal hit, rider or accent, is with a snare hit not typed soft than
+    without one: the mean over the classes with both of the difference of their means. A class is
+    a drum, role, metric level and rider shape and label, off the bar's first beat."""
+    classes: dict[tuple[object, ...], tuple[list[int], list[int]]] = {}
+    for note, part in normal:
+        if part.role not in ("rider", "accent_cymbal") or part.beat_one:
+            continue
+        key = (note.family, note.piece, part.role, part.metric, part.rider, part.strong)
+        classes.setdefault(key, ([], []))[0 if part.with_snare else 1].append(note.source.velocity)
+    gaps = [float(np.mean(w) - np.mean(o)) for w, o in classes.values() if w and o]
+    return float(np.mean(gaps)) if gaps else None
 
 
 def _accent(notes: Sequence[ScoreNote]) -> float | None:
@@ -949,9 +1033,10 @@ def _packs(grooves: Sequence[Groove], misfit: float | None) -> list[str]:
 
 def _fit(results: Sequence[FileResult], *, check: bool) -> int:
     """Fit the styles, print the fit, and write the files or compare with them."""
-    from fit_styles import changes, contradictions, fit, style_toml, table
+    from fit_styles import Json, changes, contradictions, fit, style_toml, table
 
     found = fit(results)
+    chosen = velocity_grooves([groove for result in results for groove in result.grooves])
     print(
         f"shared velocity fit: {found.velocity_grooves} grooves, {found.velocity_folders} "
         f"folders, {found.velocity_packs} packs"
@@ -967,10 +1052,31 @@ def _fit(results: Sequence[FileResult], *, check: bool) -> int:
     for hold in found.held:
         print(f"held: {hold}")
     print(table(found))
+    style = found.styles["tight"]
+    kicks = sum(not g.electronic and g.detail.kick_noise is not None for g in chosen)
+    print(
+        f"kick_noise_sd {style.kick_noise_sd}, the kick's own, fitted over {kicks} grooves of the "
+        f"folders not played on an electronic kit (ADR 0152), beside the shared noise_sd "
+        f"{style.noise_sd}; the folders played on one give {found.kick_noise_beside.value} over "
+        f"{found.kick_noise_beside.grooves} grooves"
+    )
+    for body in BODIES:
+        beside = found.beat_one_beside[body]
+        lifted = sum(g.electronic and body in g.detail.beat_one for g in chosen)
+        print(
+            f"beat_one.{body} {style.beat_one[body]}, fitted over {lifted} grooves of the folders "
+            f"played on an electronic kit (ADR 0155); the other folders give {beside.value} over "
+            f"{beside.grooves} grooves"
+        )
+    print(
+        f"with_snare kept at the placeholder's {PLACEHOLDER.with_snare} (ADR 0154); the folders "
+        f"not played on an electronic kit give {found.with_snare.value} over "
+        f"{found.with_snare.grooves} grooves"
+    )
     print(
         f"rider_noise_sd kept at the placeholder's {PLACEHOLDER.rider_noise_sd} (ADR 0076); the "
         f"grooves give {found.rider_noise.value} over {found.rider_noise.grooves} grooves, and "
-        f"{found.alternating_noise.value} on the alternating quarter-note hits alone over "
+        f"{found.alternating_noise.value} on the alternating hits alone over "
         f"{found.alternating_noise.grooves}"
     )
     for label, drift in (
@@ -999,11 +1105,11 @@ def _fit(results: Sequence[FileResult], *, check: bool) -> int:
     for problem in contradictions(found):
         print(f"contradicts: {problem}")
     directory = data_dir() / "styles"
-    today: dict[StyleName, Style] = {
-        name: load_style(path)
-        for name in found.styles
-        if (path := directory / f"{name}.toml").is_file()
-    }
+    today: dict[StyleName, Json] = {}
+    for name in found.styles:
+        if (path := directory / f"{name}.toml").is_file():
+            with path.open("rb") as file:
+                today[name] = cast(Json, tomllib.load(file))
     if today:
         text, differ = changes(found, today)
         print(f"today's styles beside the fit, {differ} values differing:")
@@ -1096,7 +1202,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         found = assignments.find(relative)
         if found is None or found.kit is None:
             return None
-        return Source(found.kit, found.leave_out, found.drift)
+        return Source(found.kit, found.leave_out, found.drift, found.electronic)
 
     results = measure(args.root, names, assigned)
     if args.command == "fit":
