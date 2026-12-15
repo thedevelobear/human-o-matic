@@ -33,3 +33,6 @@ node_modules/
 next-env.d.ts
 *.tsbuildinfo
 site/public/
+
+# Keys and other local settings, such as the chat's in site/.env.local
+.env*
