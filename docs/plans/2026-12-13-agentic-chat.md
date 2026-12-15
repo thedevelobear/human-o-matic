@@ -363,7 +363,7 @@ Each PR is a branch from `main` after the one before it merges ([ADR 0003](../de
 3. **`feat/chat-agent`.** The route, `app/api/chat/route.ts`, running the AI SDK's `ToolLoopAgent` with the model, the tools' definitions from `build_server`, the page's `useChat` and its tool layer over the worker, approval cards, streaming, the step limit, the prompt assembled from `SKILL.md`, and the cards of section 6 in a plain look, with AI Elements' conversation, messages and composer. Each package is pinned and named in the PR. `/api/chat` answers with a redirect to `/api/chat/`, since the app's paths end in a slash, so the page calls the second. Whether the engine's worker starts under the pages' CSP, which names no `worker-src`, is checked there in a browser. Local only. **Exit:** the owner runs a song through the chat on their machine with their own key and downloads the file.
 4. **`feat/chat-guardrails`.** The rate-limit store, whether Vercel's one firewall rule and BotID's Basic level join it (section 9), the input limits, the global daily cap and kill switch, the free credit's end and how the gateway answers it, refusals, the file's name replaced, the notice. **Exit:** the route's tests; the kill switch and the cap tested by hand.
 5. **`feat/chat-evals`.** The promptfoo suite and its provider, run on the owner's machine, with no CI job; AI Gateway's current free list read, and the candidates chosen from it compared. **Exit:** the owner's run of the suite passes at the threshold with the chosen model, three repeats a case; the comparison's aggregate figures are in section 8.
-6. **`feat/chat-design`.** The owner's design of the chooser and the chat, over AI Elements' components, phones and accessibility. **Exit:** the owner's look in a browser, as in M7.
+6. **`feat/chat-design`.** The owner's design of the chooser and the chat, over AI Elements' components, phones and accessibility. On the manual page, the "Applied" box covers the Next buttons on a phone for about six seconds after a round, which the design settles. **Exit:** the owner's look in a browser, as in M7.
 7. **`feat/chat-deploy`.** The site on Vercel, the domain, the headers checked with `curl -I`, what becomes of the Netlify site and the feedback it holds, and the owner's runbook as a section of this plan. Open until then: how the engine reaches Vercel's build, since `build_site.py` needs `uv` and Python 3.12 before `next build`. Vercel's build could install them, or the app could be built outside it and uploaded; a deploy from the command line uploads at most 100 MB of source on Hobby [17], and the built page and engine are about 19 MB. **Exit:** the site deployed.
 
 **The gate** is the owner's end-to-end check of the agentic mode on their own machine and a phone: a real song through the chat from the first question to the download, every change approved or declined, the file dragged onto their kit in the DAW and heard. Proposed beside it:
@@ -573,6 +573,10 @@ With VoiceOver (Cmd+F5), or the one you use:
 ### The other browsers
 
 77. Go through steps 1 to 12 once in each browser you care about: Safari, Firefox, and the phone's own.
+
+### File names
+
+78. Make a copy of your song with a long and odd name, such as `My very long song name (final) #3 & friends 🥁 v1.2.mid`, and take it to the download. "Chosen:" shows the whole name, on more lines if it needs them, and the boxes of **Delete my file now** and **Change mode** name it too. The download keeps the name's letters, digits, spaces, `-`, `_` and round brackets, up to 80 characters, and leaves out the rest: `My very long song name (final) 3  friends  v12-humanized-1.mid`. On a Mac, an accent can be left out too.
 
 ## Sources
 
