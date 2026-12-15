@@ -150,7 +150,7 @@ def test_the_app_zip_holds_the_source_data_and_vocabulary_at_their_paths() -> No
 def test_the_app_zip_takes_only_python_from_the_source_tree(tmp_path: Path) -> None:
     # A page, a design file or any other file left beside the source never ships in the zip.
     package = tmp_path / "src" / "human_o_matic"
-    for name in ("service.py", "web/worker.py", "web/example.html", "web/static/index.html"):
+    for name in ("service.py", "web/worker.py", "web/example.html", "web/pages/page.html"):
         (package / name).parent.mkdir(parents=True, exist_ok=True)
         (package / name).write_text("", encoding="utf-8")
     (tmp_path / "data").mkdir()

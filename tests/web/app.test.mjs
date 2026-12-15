@@ -278,7 +278,7 @@ test("the manual page's own files are within 300 KB compressed, React and the fo
   const compressed = bodies.reduce((sum, body) => sum + gzipSync(body, { level: 9 }).length, 0);
 
   assert.ok([...own].some((url) => url.endsWith(".woff2")) && [...own].some((url) => url.endsWith(".css")));
-assert.ok(compressed > 100_000 && compressed <= 300_000, `${compressed} bytes`);
+  assert.ok(compressed > 100_000 && compressed <= 300_000, `${compressed} bytes`);
 });
 
 test("a path under /engine/ that names no file is the 404 page, whole without its scripts and never cached", async () => {
