@@ -4,7 +4,7 @@
 // round's draft of answers sets; and when a round is applied, what an edit keeps of the drafts,
 // and the review's words. A question is a "tab" here, the word its data has kept. The rows'
 // controls come from the worker's `presets` call, so no number of the vocabulary is written
-// here. It touches no DOM, so `node --test` loads it; round.js and app.js draw the rounds.
+// here. It touches no DOM, so `node --test` loads it; RoundCard.tsx draws the rounds.
 
 import { capital, count, fineTune, fixed, mostRamp } from "./forms.js";
 

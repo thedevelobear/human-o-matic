@@ -35,7 +35,7 @@ jobs:
         with:
           node-version-file: .nvmrc
       - run: uv run python tools/build_site.py build
-      # The Next.js app in site/ serves the files that build writes (ADRs 0162 and 0164).
+      # The Next.js app in site/ serves the files that build writes (ADRs 0162 and 0167).
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: site/package.json

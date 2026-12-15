@@ -1,6 +1,6 @@
 # 0163. The app's pages are Next.js's App Router, with a CSP nonce for each request
 
-- **Status:** Accepted
+- **Status:** Accepted. Its Google Fonts in the policy is amended by [ADR 0166](0166-the-fonts-come-through-next-font-from-the-site-itself.md), and its `worker-src` left out and its files under `/manual/` by [ADR 0167](0167-the-engine-is-served-at-engine-for-both-modes-its-worker-a-plain-file.md)
 - **Date:** 2026-12-15
 
 - The app's pages are in `site/app/`, Next.js's App Router, built by Turbopack, its default. The chat's route will be a route handler there, `app/api/chat/route.ts`.

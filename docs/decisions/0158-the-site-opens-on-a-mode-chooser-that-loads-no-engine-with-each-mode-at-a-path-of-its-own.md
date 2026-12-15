@@ -1,6 +1,6 @@
 # 0158. The site opens on a mode chooser that loads no engine, with each mode at a path of its own
 
-- **Status:** Accepted
+- **Status:** Accepted. Its line on the page served at the root by itself is amended by [ADR 0165](0165-the-static-version-of-the-site-goes-and-netlify-s-stays-as-deployed-until-the-move.md)
 - **Date:** 2026-12-15
 
 - `/` is the mode chooser, `/manual/` the manual mode and `/chat/` the agentic mode. `/manual` and `/chat` redirect to them.

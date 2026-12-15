@@ -1,6 +1,6 @@
 # 0141. The favicon is the mascot without its arm, on the page's mesh, in `favicon.svg`
 
-- **Status:** Accepted
+- **Status:** Accepted. Its file's name and place, now `site/app/icon.svg`, are amended by [ADR 0168](0168-the-manual-page-is-react-components-over-one-hook-with-the-pure-modules-and-one-stylesheet.md)
 - **Date:** 2026-11-17
 
 - The site's favicon is `favicon.svg`, beside the page, linked from `index.html` and `check.html` as `<link rel="icon" href="favicon.svg" type="image/svg+xml">`. The CSP's `img-src 'self'` allows it.
