@@ -5,7 +5,6 @@
 // `site/` run first.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { get } from "node:http";
 import { join, relative } from "node:path";
@@ -13,36 +12,19 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-const app = new URL("../../site/", import.meta.url);
+import { app, startApp } from "./start.mjs";
+
 const engine = new URL("public/engine/", app);
 
 let server;
 let origin;
 
 before(async () => {
-  const next = fileURLToPath(new URL("node_modules/next/dist/bin/next", app));
-  server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", "0"], {
-    cwd: fileURLToPath(app),
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
-  });
-  let said = "";
-  origin = await new Promise((resolve, reject) => {
-    const hear = (data) => {
-      said += data;
-      const [url] = said.match(/http:\/\/127\.0\.0\.1:\d+/) ?? [];
-      if (url && said.includes("Ready")) {
-        resolve(url);
-      }
-    };
-    server.stdout.on("data", hear);
-    server.stderr.on("data", hear);
-    server.on("exit", () =>
-      reject(new Error(`the app didn't start: run \`pnpm install\` and \`pnpm run build\` in site/ first\n${said}`)),
-    );
-  });
+  server = await startApp();
+  origin = server.origin;
 });
 
-after(() => server.kill());
+after(() => server.stop());
 
 /** A path's status, its body, and its headers as sent, each `[name, value]`, one twice if it is. */
 function served(path) {

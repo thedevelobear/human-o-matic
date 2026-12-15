@@ -1,0 +1,54 @@
+// A stand-in for AI Gateway, loaded into the app's server before it starts (`node --import`): it
+// answers the AI SDK's calls in the gateway's protocol, so the route's test needs no key and no
+// network. The user's last message names the reply, by its first word, and each request is written
+// to the file GATEWAY_LOG names, a line each.
+
+import { appendFileSync } from "node:fs";
+
+const GATEWAY = "https://ai-gateway.vercel.sh/";
+const USAGE = { inputTokens: { total: 1 }, outputTokens: { total: 1 } };
+
+const finish = (unified) => ({ type: "finish", usage: USAGE, finishReason: { unified, raw: unified } });
+const says = (delta) => [
+  { type: "text-start", id: "0" },
+  { type: "text-delta", id: "0", delta },
+  { type: "text-end", id: "0" },
+  finish("stop"),
+];
+const calls = (toolName, input) => [
+  { type: "tool-call", toolCallId: crypto.randomUUID(), toolName, input: JSON.stringify(input) },
+  finish("tool-calls"),
+];
+
+const REPLIES = {
+  hello: () => says("Hello."),
+  open: () => calls("open_session", { from_map: "gm" }),
+  // A call that doesn't fit its tool, then, told so, one that does.
+  wrong: (told) => (told ? says("Sorry.") : calls("set_style", { style: "wild" })),
+};
+
+function refusal(status) {
+  const type = { 401: "authentication_error", 404: "model_not_found", 429: "rate_limit_exceeded" }[status] ?? "x";
+  // A provider's own words, which the route must not pass on.
+  const error = { type, message: `the provider's words on ${process.env.AI_GATEWAY_API_KEY}` };
+  return Response.json({ error }, { status, headers: { "retry-after-ms": "1" } });
+}
+
+const network = globalThis.fetch;
+globalThis.fetch = async (url, init) => {
+  if (!String(url).startsWith(GATEWAY)) {
+    return network(url, init);
+  }
+  const headers = Object.fromEntries(new Headers(init.headers));
+  const body = JSON.parse(init.body);
+  appendFileSync(process.env.GATEWAY_LOG, `${JSON.stringify({ url: String(url), headers, body })}\n`);
+  const asked = body.prompt.findLast(({ role }) => role === "user").content[0].text;
+  const [word, status] = asked.split(" ");
+  if (word === "refuse") {
+    return refusal(Number(status));
+  }
+  const parts = REPLIES[word](body.prompt.at(-1).role === "tool");
+  return new Response(parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join(""), {
+    headers: { "content-type": "text/event-stream" },
+  });
+};
