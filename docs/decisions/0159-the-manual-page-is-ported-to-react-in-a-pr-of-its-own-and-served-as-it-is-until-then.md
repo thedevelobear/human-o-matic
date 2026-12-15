@@ -9,4 +9,4 @@
 
 **Why:** One framework, one stylesheet and one set of components for both modes, where serving the old page for good would keep two of each. A PR of its own keeps the port apart from the app's setup, so each can be checked alone.
 
-**Consequences:** It is a large piece of work that should change nothing a user sees. No test holds what the page does in a browser, only its modules, its files and the engine's bytes, so the port is checked by the owner's browser, unless a headless browser is approved, which stays open.
+**Consequences:** It is a large piece of work that should change nothing a user sees. No test holds what the page does in a browser, only its modules, its files and the engine's bytes, so the port is checked by hand, in the owner's browser, against a written checklist that covers everything the old page does. A headless browser can be added later ([ADR 0112](0112-node-with-no-npm-package-runs-the-pyodide-test-and-the-page-s-pure-module-tests.md)).
