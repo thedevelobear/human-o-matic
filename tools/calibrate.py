@@ -29,6 +29,25 @@ folder's first-level subfolder, is a source (ADR 0063), so a band is flagged whe
 most of it. Velocities are fitted once for every style (ADR 0065), on every groove whose velocities
 aren't flat.
 
+Each groove also gives what each limb's dynamics are fitted on: the kick's own noise, the spread
+of either foot's kick hits about each class's mean (ADR 0152); the lift on the bar's first beat, of
+its hits there over its other quarter-note hits, by limb (ADR 0155); and how much louder a cymbal
+hit is with a snare hit than without (ADR 0154). A folder whose assignment says it was played on
+an electronic kit (`electronic`) is marked, so the fits can tell its grooves from the others'.
+A note on the bar's first beat is left out of its role's quarter-note level, which the lift
+gives instead.
+
+A folder's `info.csv`, when it has one, labels its files: each row's `beat_type`, `beat` or
+`fill`, for the file its `midi_filename` names, relative to the folder. The fills' fit reads the
+grooves of files labelled `fill`.
+
+The song's timing drift is measured on whole files, not windows, of the folders whose assignment
+says they were played to a click at the file's own tempo (`drift`): a take with performed timing,
+spanning at least `DRIFT_QUARTERS` quarter notes, gives its onsets' offsets as a variogram, half
+their squared difference summed by lag (`take`), after taking out each limb's mean and the take's
+own pattern by place in the bar, which is no drift. The grid and misfit rules apply to the whole
+take.
+
 `measure` prints, for every folder pooled and then for each one, how many files and grooves were
 measured and why any weren't, the distribution of timing spread of the grooves with performed
 timing, the grooves the shared velocity fit would draw on, the bands that cuts at the thirds, at
@@ -49,30 +68,33 @@ Run from the repository root:
 """
 
 import argparse
+import csv
 import math
 import sys
 import time
+import tomllib
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from pathlib import Path, PurePosixPath
-from typing import Literal
+from typing import Literal, cast
 
 import numpy as np
 
+from human_o_matic.controls import StyleName
 from human_o_matic.decisions import DecisionRequired
 from human_o_matic.instruments.drums import drum_parts
 from human_o_matic.maps.kit import DrumKit
 from human_o_matic.maps.loader import built_in_vocabulary
 from human_o_matic.maps.schema import Library
 from human_o_matic.midi.io import MidiFileError, read_midi
-from human_o_matic.midi.tempo import tempo_map
+from human_o_matic.midi.tempo import FloatArray, tempo_map
 from human_o_matic.midi.tracks import choose_drum_track
 from human_o_matic.normalize.grid import FAR_MS
 from human_o_matic.normalize.pipeline import normalize
 from human_o_matic.normalize.score import Score, ScoreNote
-from human_o_matic.render.parts import METRIC_LEVELS, Limb, Part, Role
+from human_o_matic.render.parts import BODIES, METRIC_LEVELS, Body, Limb, Part, Role
 from human_o_matic.render.style import PLACEHOLDER
 from human_o_matic.resources import data_dir
 from midi_folders import ASSIGNMENTS, MIDI, AssignmentError, Assignments, folders, midi_files
@@ -103,6 +125,13 @@ FLAT_NOTES = 4
 """A drum needs this many normal-typed notes in a groove to tell flat velocities from varied."""
 NEAR_ONE_PACK = 0.9
 """A band is flagged when one pack supplies at least this much of its grooves (ADR 0063)."""
+DRIFT_QUARTERS = 64.0
+"""The fewest quarter notes, first note to last, a take spans to feed the drift fit: longer than
+the windows the other fits read, since the drift is slow."""
+LAG_EDGES = (0.0, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0, 512.0, 1024.0)
+"""The lags, in quarter notes, a take's variogram is summed between."""
+LABELS = "info.csv"
+"""A folder's file of labels, beat or fill, by file."""
 PERCENTILES = (5, 10, 25, 33, 50, 67, 75, 90, 95)
 HISTOGRAM_MS = 15
 """The histogram has a bin per millisecond up to this, and one for everything above."""
@@ -121,10 +150,20 @@ class Detail:
     metric: dict[tuple[Role, int], tuple[float, int]] = field(
         default_factory=dict[tuple[Role, int], tuple[float, int]]
     )
-    """The same by role and metric level."""
+    """The same by role and metric level, the notes on the bar's first beat left out."""
     noise: float | None = None
     """The mean spread of the normal-typed notes' velocities on one drum in one role, riders left
     out, since their strong and weak hits differ by design."""
+    kick_noise: float | None = None
+    """The spread of the normal-typed kick hits, either foot's, about their class's mean, the
+    classes being their role, foot, metric level and whether they are on the bar's first beat, as
+    `_class_noise` measures it."""
+    beat_one: dict[Body, float] = field(default_factory=dict[Body, float])
+    """How much louder each limb's normal-typed hits on the bar's first beat are than its other
+    quarter-note hits of their class, fills left out."""
+    with_snare: float | None = None
+    """How much louder a normal-typed cymbal hit, rider or accent, is on a grid point with a snare
+    hit not typed soft than without one, in its class, the bar's first beat left out."""
     rider_gap: float | None = None
     """How much louder the strong alternating rider hits are than the weak ones."""
     rider_noise: float | None = None
@@ -132,17 +171,18 @@ class Detail:
     drum, the classes being the alternating strong and weak hits and the other hits by shape and
     metric level, as `_rider_noise` measures it."""
     alternating_noise: float | None = None
-    """The same over the alternating quarter-note hits alone, strong and weak."""
+    """The same over the alternating hits alone, strong and weak (ADR 0153)."""
     accent: float | None = None
     """How much louder accent-typed notes are than normal ones, over the drums with both."""
-    soft: float | None = None
-    """The soft-typed notes' mean velocity."""
     soft_sd: float | None = None
     """The mean spread of the soft-typed notes' velocities on one drum."""
     fill_metric: dict[int, float] = field(default_factory=dict[int, float])
     """How much louder a fill's notes on each metric level are than its notes on average."""
     fill_rise: float | None = None
     """How much louder the fill notes in the second half of their crescendo are than the rest."""
+    fill_into: float | None = None
+    """How much further into the crescendo, from 0 to 1, those notes are than the rest, on
+    average, which turns the rise into the style's crescendo."""
     shared_var: float | None = None
     """The variance of the offset an onset's hits share, in ms², with what limbs add left out."""
     jitter_var: float | None = None
@@ -186,9 +226,33 @@ class Groove:
     """Every drum with `FLAT_NOTES` normal-typed notes or more has at most two velocities, as a
     programmed part does; None when no drum has that many."""
     detail: Detail = field(default_factory=Detail)
+    label: str | None = None
+    """Its file's label from its folder's `LABELS`, `beat` or `fill`, if it has one."""
+    electronic: bool = False
+    """Its folder was played on an electronic kit."""
 
     def misfit(self, share: float | None) -> bool:
         """Whether the grid doesn't fit it: more than `share` of its notes far from the grid."""
+        return share is not None and self.far > share
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Take:
+    """What the drift fit reads from a whole file with performed timing: its onsets' variogram,
+    summed by lag between `LAG_EDGES`, never its notes."""
+
+    pack: str
+    far: float
+    """The share of its notes more than 20 ms from their grid point."""
+    sums: tuple[float, ...]
+    """Half the squared difference of two onsets' offsets, in ms², summed over the pairs whose
+    lag falls in each bin."""
+    counts: tuple[int, ...]
+    """The pairs in each bin."""
+    lags: tuple[float, ...]
+    """Their lags summed, in quarter notes."""
+
+    def misfit(self, share: float | None) -> bool:
         return share is not None and self.far > share
 
 
@@ -197,6 +261,12 @@ class FileResult:
     path: str
     folder: str
     grooves: list[Groove] = field(default_factory=list[Groove])
+    label: str | None = None
+    """The file's label from its folder's `LABELS`, if it has one."""
+    electronic: bool = False
+    """Its folder was played on an electronic kit."""
+    take: Take | None = None
+    """What the drift fit reads, for a take long enough with performed timing."""
     problem: str | None = None
     """Why the file wasn't measured."""
     unmapped: int = 0
@@ -213,6 +283,10 @@ class Source:
 
     kit: DrumKit
     leave_out: frozenset[int] = frozenset()
+    drift: bool = False
+    """Its long takes feed the drift fit: played to a click at the file's own tempo."""
+    electronic: bool = False
+    """Played on an electronic kit."""
 
 
 def every_pitch_kit() -> DrumKit:
@@ -243,10 +317,14 @@ def every_pitch_kit() -> DrumKit:
     return DrumKit(library, library.kits[0], built_in_vocabulary())
 
 
-def measure_file(path: Path, relative: PurePosixPath, source: Source) -> FileResult:
+def measure_file(
+    path: Path, relative: PurePosixPath, source: Source, label: str | None = None
+) -> FileResult:
     """A file's grooves, or why it couldn't be measured."""
     folder = relative.parts[0]
-    result = FileResult(path=str(relative), folder=folder)
+    result = FileResult(
+        path=str(relative), folder=folder, label=label, electronic=source.electronic
+    )
     try:
         song = read_midi(path)
         drums = choose_drum_track(song).track
@@ -292,7 +370,68 @@ def measure_file(path: Path, relative: PurePosixPath, source: Source) -> FileRes
         groove = _groove(chosen, result, pack, (first, end), ambiguous)
         bpm = score.tempos.bpm(min(note.tick for note, _ in chosen)) if result.tempo else 0.0
         result.grooves.append(replace(groove, detail=detail(chosen, groove, bpm)))
+    if source.drift and score.notes:
+        whole = _groove(list(zip(score.notes, parts, strict=True)), result, pack, (0, 0), 0.0)
+        if whole.timing == "performed":
+            result.take = take(score, parts, pack, whole.far)
     return result
+
+
+def take(score: Score, parts: Sequence[Part], pack: str, far: float) -> Take | None:
+    """A whole file's variogram for the drift fit, or None when it spans fewer than
+    `DRIFT_QUARTERS`. Each onset's offset is the mean of its hits', each less its limb's mean over
+    the take, and the onsets' mean at each place in the bar is taken out, since a pattern that
+    repeats each bar, such as a swing, is no drift."""
+    mains = [(n, p) for n, p in zip(score.notes, parts, strict=True) if n.grace_of is None]
+    ticks = [note.tick for note, _ in mains]
+    if not ticks or (max(ticks) - min(ticks)) / score.ppq < DRIFT_QUARTERS:
+        return None
+    by_limb: dict[Limb, list[float]] = {}
+    for note, part in mains:
+        by_limb.setdefault(part.limb, []).append(note.offset_ms)
+    limb_mean = {limb: float(np.mean(values)) for limb, values in by_limb.items()}
+    onsets: dict[int, list[float]] = {}
+    for note, part in mains:
+        onsets.setdefault(note.tick, []).append(note.offset_ms - limb_mean[part.limb])
+    order = sorted(onsets)
+    times = np.array(order, dtype=np.float64) / score.ppq
+    values = np.array([np.mean(onsets[tick]) for tick in order], dtype=np.float64)
+    signatures = score.signatures
+    places = np.array([tick - signatures.bar_start(signatures.bar_at(tick)) for tick in order])
+    for place in np.unique(places):
+        values[places == place] -= values[places == place].mean()
+    edges = np.array(LAG_EDGES, dtype=np.float64)
+    bins = edges.size - 1
+    sums, counts, lags = np.zeros(bins), np.zeros(bins), np.zeros(bins)
+    for first in range(times.size - 1):
+        last = int(np.searchsorted(times, float(times[first]) + LAG_EDGES[-1], "left"))
+        lag: FloatArray = times[first + 1 : last] - times[first]
+        where = np.searchsorted(edges, lag, "right") - 1
+        half: FloatArray = 0.5 * (values[first + 1 : last] - values[first]) ** 2
+        sums += np.bincount(where, half, bins)
+        counts += np.bincount(where, None, bins)
+        lags += np.bincount(where, lag, bins)
+    return Take(
+        pack=pack,
+        far=far,
+        sums=tuple(sums.tolist()),
+        counts=tuple(int(count) for count in counts),
+        lags=tuple(lags.tolist()),
+    )
+
+
+def labels(folder: Path) -> dict[str, str]:
+    """Each file's label, `beat` or `fill`, by its path relative to the folder, from the folder's
+    `LABELS` file, or none when it has no such file or its rows lack the columns."""
+    path = folder / LABELS
+    if not path.is_file():
+        return {}
+    with path.open(newline="") as file:
+        return {
+            row["midi_filename"]: row["beat_type"]
+            for row in csv.DictReader(file)
+            if row.get("midi_filename") and row.get("beat_type")
+        }
 
 
 def windows(score: Score) -> list[tuple[int, int]]:
@@ -379,6 +518,8 @@ def _groove(
         energy=_energy(notes),
         dynamic_range=_dynamic_range(notes),
         flat=_flat(notes),
+        label=result.label,
+        electronic=result.electronic,
     )
 
 
@@ -392,15 +533,16 @@ def detail(chosen: Sequence[tuple[ScoreNote, Part]], groove: Groove, bpm: float)
     groups: dict[tuple[Role, str, int], list[int]] = {}
     for note, part in normal:
         roles.setdefault(part.role, []).append(note.source.velocity)
-        metric.setdefault((part.role, part.metric), []).append(note.source.velocity)
+        if not part.beat_one:
+            metric.setdefault((part.role, part.metric), []).append(note.source.velocity)
         if part.role != "rider":
             key = (part.role, note.family, note.piece)
             groups.setdefault(key, []).append(note.source.velocity)
     spreads = [float(np.std(values)) for values in groups.values() if len(values) >= FLAT_NOTES]
     riders = [(note, part) for note, part in normal if part.role == "rider"]
     alternating = [(note, part) for note, part in normal if part.rider == "alternate"]
-    strong = [note.source.velocity for note, part in alternating if part.strong]
-    weak = [note.source.velocity for note, part in alternating if not part.strong]
+    strong = [note.source.velocity for note, part in alternating if part.strong or part.fixed]
+    weak = [note.source.velocity for note, part in alternating if not (part.strong or part.fixed)]
     soft = [note for note, _ in mains if note.hit_type == "soft"]
     soft_drums: dict[tuple[str, int], list[int]] = {}
     for note in soft:
@@ -413,6 +555,8 @@ def detail(chosen: Sequence[tuple[ScoreNote, Part]], groove: Groove, bpm: float)
         fill_levels.setdefault(part.metric, []).append(note.source.velocity)
     late = [note.source.velocity for note, part in fills if part.crescendo > 0.5]
     early = [note.source.velocity for note, part in fills if part.crescendo <= 0.5]
+    late_into = [part.crescendo for _, part in fills if part.crescendo > 0.5]
+    early_into = [part.crescendo for _, part in fills if part.crescendo <= 0.5]
     timing = _timing(mains) if groove.timing == "performed" else None
     return Detail(
         roles={role: (float(np.mean(v)), len(v)) for role, v in roles.items()},
@@ -421,10 +565,15 @@ def detail(chosen: Sequence[tuple[ScoreNote, Part]], groove: Groove, bpm: float)
         rider_gap=float(np.mean(strong) - np.mean(weak))
         if len(strong) >= 2 and len(weak) >= 2
         else None,
+        kick_noise=_class_noise(
+            [(note, part) for note, part in normal if part.role in ("kick", "double_kick")],
+            lambda part: (part.role, part.foot, part.metric, part.beat_one),
+        ),
+        beat_one=_beat_one(normal),
+        with_snare=_with_snare(normal),
         rider_noise=_rider_noise(riders),
         alternating_noise=_rider_noise(alternating),
         accent=_accent([note for note, _ in mains]),
-        soft=float(np.mean([note.source.velocity for note in soft])) if soft else None,
         soft_sd=float(np.mean(soft_spreads)) if soft_spreads else None,
         fill_metric={
             level: float(np.mean(v)) - fill_mean
@@ -432,6 +581,7 @@ def detail(chosen: Sequence[tuple[ScoreNote, Part]], groove: Groove, bpm: float)
             if level < METRIC_LEVELS
         },
         fill_rise=float(np.mean(late) - np.mean(early)) if late and early else None,
+        fill_into=float(np.mean(late_into) - np.mean(early_into)) if late and early else None,
         shared_var=timing[0] if timing else None,
         jitter_var=timing[1] if timing else None,
         limbs=timing[2] if timing else {},
@@ -441,14 +591,32 @@ def detail(chosen: Sequence[tuple[ScoreNote, Part]], groove: Groove, bpm: float)
 
 def _rider_noise(riders: Sequence[tuple[ScoreNote, Part]]) -> float | None:
     """The spread of rider hits' velocities about their class's mean, the engine's rider noise
-    (ADR 0076). On each drum, a hit's class is its shape, whether it is strong and its metric
-    level (`render/parts.py`), so what the alternation and the metric level add is taken out.
-    The spread is pooled over a drum's classes, with a degree of freedom taken for each class's
-    mean, on a drum with `FLAT_NOTES` hits or more, and averaged over those drums."""
-    drums: dict[tuple[str, int], dict[tuple[str, bool, int], list[int]]] = {}
-    for note, part in riders:
+    (ADR 0076). A hit's class is its shape, whether it is strong, its lifts and its metric level
+    (`render/parts.py`), so what the alternation, the lifts and the metric level add is taken
+    out."""
+    return _class_noise(
+        riders,
+        lambda part: (
+            part.rider,
+            part.strong or part.fixed,
+            part.with_snare,
+            part.beat_one,
+            part.metric,
+        ),
+    )
+
+
+def _class_noise(
+    notes: Sequence[tuple[ScoreNote, Part]], key: Callable[[Part], object]
+) -> float | None:
+    """The spread of the notes' velocities about the mean of their class on their drum, the class
+    being what `key` gives their part. The spread is pooled over a drum's classes, with a degree
+    of freedom taken for each class's mean, on a drum with `FLAT_NOTES` hits or more, and averaged
+    over those drums."""
+    drums: dict[tuple[str, int], dict[object, list[int]]] = {}
+    for note, part in notes:
         classes = drums.setdefault((note.family, note.piece), {})
-        classes.setdefault((part.rider, part.strong, part.metric), []).append(note.source.velocity)
+        classes.setdefault(key(part), []).append(note.source.velocity)
     spreads: list[float] = []
     for classes in drums.values():
         count = sum(len(values) for values in classes.values())
@@ -461,6 +629,40 @@ def _rider_noise(riders: Sequence[tuple[ScoreNote, Part]]) -> float | None:
         )
         spreads.append(math.sqrt(squares / freedom))
     return float(np.mean(spreads)) if spreads else None
+
+
+def _beat_one(normal: Sequence[tuple[ScoreNote, Part]]) -> dict[Body, float]:
+    """Each limb's lift on the bar's first beat: the mean, over its classes with hits on that beat
+    and on other quarter notes, of how much louder the first are. A class is a drum, role, foot and
+    rider shape, label and grid point's company, so the lift is all that differs. Fills are left
+    out, since their accents are their own (ADR 0150)."""
+    classes: dict[tuple[Body, tuple[object, ...]], tuple[list[int], list[int]]] = {}
+    for note, part in normal:
+        if part.role == "fill" or part.metric != 0:
+            continue
+        key = (note.family, note.piece, part.role, part.foot, part.rider, part.strong)
+        key += (part.fixed, part.with_snare)
+        lifted = classes.setdefault((part.body, key), ([], []))
+        lifted[0 if part.beat_one else 1].append(note.source.velocity)
+    lifts: dict[Body, list[float]] = {}
+    for (body, _), (first, others) in classes.items():
+        if first and others:
+            lifts.setdefault(body, []).append(float(np.mean(first) - np.mean(others)))
+    return {body: float(np.mean(values)) for body, values in lifts.items()}
+
+
+def _with_snare(normal: Sequence[tuple[ScoreNote, Part]]) -> float | None:
+    """How much louder a cymbal hit, rider or accent, is with a snare hit not typed soft than
+    without one: the mean over the classes with both of the difference of their means. A class is
+    a drum, role, metric level and rider shape and label, off the bar's first beat."""
+    classes: dict[tuple[object, ...], tuple[list[int], list[int]]] = {}
+    for note, part in normal:
+        if part.role not in ("rider", "accent_cymbal") or part.beat_one:
+            continue
+        key = (note.family, note.piece, part.role, part.metric, part.rider, part.strong)
+        classes.setdefault(key, ([], []))[0 if part.with_snare else 1].append(note.source.velocity)
+    gaps = [float(np.mean(w) - np.mean(o)) for w, o in classes.values() if w and o]
+    return float(np.mean(gaps)) if gaps else None
 
 
 def _accent(notes: Sequence[ScoreNote]) -> float | None:
@@ -551,11 +753,13 @@ def measure(
     when it gives nothing."""
     results: list[FileResult] = []
     for name in names:
+        index = labels(root / name)
         for path in midi_files(root / name):
             relative = PurePosixPath(path.relative_to(root).as_posix())
             source = source_of(relative)
             if source is not None:
-                results.append(measure_file(path, relative, source))
+                label = index.get(path.relative_to(root / name).as_posix())
+                results.append(measure_file(path, relative, source, label))
     return results
 
 
@@ -647,7 +851,7 @@ def report(
     grooves = [groove for result in results for groove in result.grooves]
     performed = [groove for groove in grooves if groove.timing == "performed"]
     fitted = timed(grooves, misfit)
-    lines = _counts(results, grooves)
+    lines = _counts(results, grooves) + _takes(results, misfit)
     if misfit is not None:
         lines += _misfits(performed, misfit)
     lines += _spreads(fitted)
@@ -698,6 +902,19 @@ def _counts(results: Sequence[FileResult], grooves: Sequence[Groove]) -> list[st
             + " ".join(str(int(count)) for count in counts)
         )
     return lines
+
+
+def _takes(results: Sequence[FileResult], misfit: float | None) -> list[str]:
+    labelled = Counter(result.label for result in results if result.label is not None)
+    takes = [result.take for result in results if result.take is not None]
+    fitting = [take for take in takes if not take.misfit(misfit)]
+    return [
+        "labelled files: "
+        + (", ".join(f"{label} {n}" for label, n in sorted(labelled.items())) or "none")
+        + f"; takes for the drift (performed, {DRIFT_QUARTERS:g} quarters or more): {len(takes)}"
+        f" from {len({take.pack for take in takes})} packs, {len(fitting)} the grid fits from "
+        f"{len({take.pack for take in fitting})} packs"
+    ]
 
 
 def _misfits(performed: Sequence[Groove], misfit: float) -> list[str]:
@@ -816,9 +1033,10 @@ def _packs(grooves: Sequence[Groove], misfit: float | None) -> list[str]:
 
 def _fit(results: Sequence[FileResult], *, check: bool) -> int:
     """Fit the styles, print the fit, and write the files or compare with them."""
-    from fit_styles import contradictions, fit, style_toml, table
+    from fit_styles import Json, changes, contradictions, fit, style_toml, table
 
     found = fit(results)
+    chosen = velocity_grooves([groove for result in results for groove in result.grooves])
     print(
         f"shared velocity fit: {found.velocity_grooves} grooves, {found.velocity_folders} "
         f"folders, {found.velocity_packs} packs"
@@ -831,16 +1049,71 @@ def _fit(results: Sequence[FileResult], *, check: bool) -> int:
         )
     for fallback in found.fallbacks:
         print(f"fallback: {fallback}")
+    for hold in found.held:
+        print(f"held: {hold}")
     print(table(found))
+    style = found.styles["tight"]
+    kicks = sum(not g.electronic and g.detail.kick_noise is not None for g in chosen)
+    print(
+        f"kick_noise_sd {style.kick_noise_sd}, the kick's own, fitted over {kicks} grooves of the "
+        f"folders not played on an electronic kit (ADR 0152), beside the shared noise_sd "
+        f"{style.noise_sd}; the folders played on one give {found.kick_noise_beside.value} over "
+        f"{found.kick_noise_beside.grooves} grooves"
+    )
+    for body in BODIES:
+        beside = found.beat_one_beside[body]
+        lifted = sum(g.electronic and body in g.detail.beat_one for g in chosen)
+        print(
+            f"beat_one.{body} {style.beat_one[body]}, fitted over {lifted} grooves of the folders "
+            f"played on an electronic kit (ADR 0155); the other folders give {beside.value} over "
+            f"{beside.grooves} grooves"
+        )
+    print(
+        f"with_snare kept at the placeholder's {PLACEHOLDER.with_snare} (ADR 0154); the folders "
+        f"not played on an electronic kit give {found.with_snare.value} over "
+        f"{found.with_snare.grooves} grooves"
+    )
     print(
         f"rider_noise_sd kept at the placeholder's {PLACEHOLDER.rider_noise_sd} (ADR 0076); the "
         f"grooves give {found.rider_noise.value} over {found.rider_noise.grooves} grooves, and "
-        f"{found.alternating_noise.value} on the alternating quarter-note hits alone over "
+        f"{found.alternating_noise.value} on the alternating hits alone over "
         f"{found.alternating_noise.grooves}"
+    )
+    for label, drift in (
+        ("", found.drift),
+        (", the takes the grid doesn't fit kept in", found.drift_beside),
+    ):
+        print(
+            f"drift{label}: {drift.takes} takes from {drift.packs} packs; spread "
+            + (
+                f"{drift.value:.2f} ms over {PLACEHOLDER.drift_quarters} quarters, beside "
+                f"Appendix A's {PLACEHOLDER.drift_sd}, and the onsets' own {drift.onset_sd:.2f} ms"
+                if drift.value is not None
+                else "not fitted"
+            )
+        )
+        for lag, measured, modelled in drift.rows:
+            print(
+                f"  lag {lag:8.2f} quarters: variogram {measured:8.2f} ms², fitted {modelled:8.2f}"
+            )
+    grooves, packs, rising = found.fills
+    print(
+        f"fills: {grooves} labelled fill grooves from {packs} packs, {rising} with a crescendo; "
+        f"fill_crescendo {found.styles['tight'].fill_crescendo}, beside Appendix A's "
+        f"{PLACEHOLDER.fill_crescendo}"
     )
     for problem in contradictions(found):
         print(f"contradicts: {problem}")
     directory = data_dir() / "styles"
+    today: dict[StyleName, Json] = {}
+    for name in found.styles:
+        if (path := directory / f"{name}.toml").is_file():
+            with path.open("rb") as file:
+                today[name] = cast(Json, tomllib.load(file))
+    if today:
+        text, differ = changes(found, today)
+        print(f"today's styles beside the fit, {differ} values differing:")
+        print(text)
     drift = 0
     for name, style in found.styles.items():
         path = directory / f"{name}.toml"
@@ -929,7 +1202,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         found = assignments.find(relative)
         if found is None or found.kit is None:
             return None
-        return Source(found.kit, found.leave_out)
+        return Source(found.kit, found.leave_out, found.drift, found.electronic)
 
     results = measure(args.root, names, assigned)
     if args.command == "fit":

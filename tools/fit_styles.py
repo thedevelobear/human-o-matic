@@ -8,17 +8,29 @@ The grooves are `calibrate.py`'s, and every statistic here is one the engine dra
   styles share them (ADR 0065). A groove's energy is its rank in velocity level among them, from
   0 to 1, so a role's center at energy 0.2, 0.5 and 1.0 is the median of its mean velocity over
   the grooves ranked within `WINDOW` of it, and what each metric level adds is the median of how
-  far that level's notes sit from the role's mean. The spreads, the soft notes and the fills'
-  accents are medians or percentiles over the grooves.
+  far that level's notes sit from the role's mean. The spreads and the fills' accents are medians
+  over the grooves.
+- **The limbs' dynamics** come from two sets of folders (ADRs 0152, 0155). The kick's own noise,
+  either foot's, is fitted on the grooves of the folders not played on an electronic kit, and
+  the lift on the bar's first beat, each limb's, on those of the folders that were, whose
+  velocities spread wide enough to show it: the others, packed near 127, show under 2 steps. A
+  lift is never negative, so one is held at 0, and each prints the other folders' figure beside
+  it.
 - **Timing** is fitted per band of timing spread, on the performed grooves the grid fits (ADRs
   0060, 0064), by tempo band. A groove's offsets are taken apart as the engine draws them: each
   limb's mean less the `other` limb's, the spread an onset's hits share and each hit's own. The
   song's slow drift stays modelled, so the spread it adds within a groove is taken out of the
   shared part. A style draws its band's medians at the default tightness, and the control's
   shape about them stays the placeholder's.
-- What a performance can't give keeps the placeholder's value, and so do three values whose fit
-  runs against Appendix A or ADR 0052's tests, and the riders' noise, which would blur their
-  alternation (`KEPT`).
+- **The drift**'s spread is fitted on the long takes' variograms (`calibrate.take`), the grid
+  and misfit rules applied to each whole take, with the placeholder's time constants in equal
+  shares, as the engine draws it, and shared by the three styles.
+- **The fills**' accents by metric level and crescendo are fitted on the grooves of files
+  labelled `fill`, when any are, by the engine's own fill roles.
+- What a performance can't give keeps the placeholder's value, and so do two values whose fit
+  runs against Appendix A or ADR 0052's tests, the riders' noise, which would blur their
+  alternation, the soft notes' range, set by ADR 0156, and the lift of a cymbal with a snare, too
+  small in the folders to hear (`KEPT`).
 
 The fitted numbers are rounded to hundredths, and the kept ones are the placeholder's exactly, so
 running the fit again on the same grooves gives the same files byte for byte.
@@ -28,17 +40,18 @@ import fnmatch
 import json
 import math
 import textwrap
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from itertools import pairwise
 from typing import cast
 
 import numpy as np
 
-from calibrate import FileResult, Groove, timed, velocity_grooves
+from calibrate import MISFIT, FileResult, Groove, Take, timed, velocity_grooves
 from human_o_matic.controls import StyleName
 from human_o_matic.render.engine import drift
-from human_o_matic.render.parts import METRIC_LEVELS, ROLES, Limb, Role
+from human_o_matic.render.guards import MAX_OFFSET_MS
+from human_o_matic.render.parts import BODIES, METRIC_LEVELS, ROLES, Body, Limb, Role
 from human_o_matic.render.style import PLACEHOLDER, Style, Timing
 
 CUTS = (3.0, 6.0)
@@ -56,6 +69,14 @@ MIN_TEMPO_GROOVES = 20
 MIN_TEMPO_PACKS = 2
 """A tempo band of a style is fitted on its own grooves with at least these; otherwise it takes
 the style's timing over every tempo."""
+MAX_FILL_CRESCENDO = 17.0
+"""The largest whole crescendo M3's exit passes on, which the fit holds a larger one at. The exit
+still passes at 17.8 and first fails at 17.9: from there, a fill's last notes at full
+`fill_intensity` reach so far past 127 that their reflection under it stops the crescendo rising
+with the control (ADRs 0052, 0150)."""
+MIN_DRIFT_PACKS = 2
+"""The drift is fitted on takes from at least this many packs; otherwise it keeps the
+placeholder's."""
 LOUD = 118
 """The plan's floor for kick and backbeats at high energy."""
 QUARTERS = 64
@@ -69,36 +90,41 @@ KEPT = (
     "feet",
     "rider_groove",
     "rider_flip",
-    "soft_mix",
+    "soft",
+    "soft_groove",
     "fill_hand",
     "fill_shift",
     "snare_loudness",
     "arc_span",
     "energy_drift_sd",
     "energy_drift_quarters",
-    "drift_sd",
     "drift_quarters",
     "rider_gap",
     "accent",
-    "fill_crescendo",
     "rider_noise_sd",
+    "with_snare",
 )
 """What keeps the placeholder's value: the controls' defaults and the shapes of their effects,
 which a performance plays at one setting only; which foot is which, and which hand, which MIDI
 doesn't say; the rider's flip rate, which needs labels a performance doesn't have; the loudness
-laid-back playing adds, which needs the control; and the song's drifts, which loops are too
-short to show. A velocity band is a floor the plan sets for loud kicks and backbeats.
+laid-back playing adds, which needs the control; the energy drift, which no fit measures; and the
+timing drift's time constants, whose spread alone is fitted. A velocity band is a floor the plan
+sets for loud kicks and backbeats.
 
-Three the grooves do give run against Appendix A or ADR 0052's tests, so they keep it too:
+Two the grooves do give run against Appendix A or ADR 0052's tests, so they keep it too:
 - the rider gap, under half a step in the grooves, too small for `dynamic_range` and `groove`
   to move by 2 steps;
 - the accent, whose line in energy pushes accents past 127, so their contrast falls as `groove`
-  rises;
-- a fill's crescendo, which the grooves' fills fit at none, where Appendix A's rise.
+  rises.
 
 The riders' noise keeps Appendix A's too: the grooves' riders spread about two and a half times
 as far about their classes' means, which would blur the alternation of their strong and weak
-hits. `fit` prints what the grooves give beside it (`Fit.rider_noise`, ADR 0076)."""
+hits. `fit` prints what the grooves give beside it (`Fit.rider_noise`, ADR 0076).
+
+The soft notes' range is ADR 0156's, from 70 to just under their drum's normal notes, since soft
+notes under 70, where most of the grooves' are, are barely heard in a mix. A cymbal with a snare
+is lifted by the placeholder's 4, since the folders not played on an electronic kit, packed near
+127, show under a step, which `fit` prints beside it (`Fit.with_snare`, ADR 0154)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +134,22 @@ class Measured:
 
     value: float | None
     grooves: int
+
+
+@dataclass(frozen=True, slots=True)
+class Drift:
+    """The timing drift the takes give, and what it was fitted on."""
+
+    value: float | None
+    """The drift's spread in ms, or None from fewer than `MIN_DRIFT_PACKS` packs."""
+    onset_sd: float
+    """The spread of the onsets' own offsets beside it, in ms, which the variogram's constant
+    gives."""
+    takes: int
+    packs: int
+    rows: tuple[tuple[float, float, float], ...] = ()
+    """Each lag bin's mean lag in quarter notes, and its variogram measured and as fitted, in
+    ms²."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,9 +167,27 @@ class Fit:
     rider_noise: Measured
     """The riders' noise the grooves give, which the styles don't take (ADR 0076)."""
     alternating_noise: Measured
-    """The same on the alternating quarter-note hits alone."""
+    """The same on the alternating hits alone."""
+    kick_noise_beside: Measured
+    """The kick's own noise the folders played on an electronic kit give, beside the styles',
+    which the others give (ADR 0152)."""
+    beat_one_beside: dict[Body, Measured]
+    """Each limb's lift on the bar's first beat that the folders not played on an electronic kit
+    give, beside the styles', which those played on one give (ADR 0155)."""
+    with_snare: Measured
+    """The lift of a cymbal with a snare that the folders not played on an electronic kit give,
+    which the styles don't take (ADR 0154)."""
+    drift: Drift
+    """The drift the styles take, from the takes the grid fits."""
+    drift_beside: Drift
+    """The same with the takes the grid doesn't fit kept in, printed beside it."""
+    fills: tuple[int, int, int]
+    """The labelled fills' grooves the fill fit draws on, their packs, and those with a
+    crescendo."""
     fallbacks: list[str] = field(default_factory=list[str])
     """The statistics that had too few grooves and took a fallback."""
+    held: list[str] = field(default_factory=list[str])
+    """The clips the fit gave past the offsets' cap, each held at it, with the value it gave."""
 
 
 def drift_variance(sd: float, constants: Sequence[float]) -> float:
@@ -138,6 +198,40 @@ def drift_variance(sd: float, constants: Sequence[float]) -> float:
         for k in range(DRIFT_SEEDS)
     ]
     return float(np.mean(values))
+
+
+def drift_fit(takes: Sequence[Take], constants: Sequence[float]) -> Drift:
+    """The drift whose variogram fits the takes' by least squares, each bin weighed by its pairs:
+    the engine's processes at `constants` in equal shares, `sd² (1 - mean(exp(-lag / constant)))`,
+    shared by the takes, plus a constant of each take's own for its onsets' spread, so takes that
+    spread differently can't pass for a drift."""
+    packs = len({take.pack for take in takes})
+    if packs < MIN_DRIFT_PACKS:
+        return Drift(None, 0.0, len(takes), packs)
+    counts = np.array([take.counts for take in takes], dtype=np.float64)
+    seen = np.maximum(counts, 1)
+    measured = np.array([take.sums for take in takes]) / seen
+    shape = 1 - np.mean(
+        [np.exp(-np.array([take.lags for take in takes]) / seen / c) for c in constants], axis=0
+    )
+    total = counts.sum(axis=1, keepdims=True)
+    centered = shape - (counts * shape).sum(axis=1, keepdims=True) / total
+    variance = float((counts * centered * measured).sum() / (counts * centered**2).sum())
+    onsets = (counts * (measured - variance * shape)).sum(axis=1, keepdims=True) / total
+    pairs = np.maximum(counts.sum(axis=0), 1)
+    pooled = (counts * measured).sum(axis=0) / pairs
+    modelled = (counts * (onsets + variance * shape)).sum(axis=0) / pairs
+    lags = np.array([take.lags for take in takes]).sum(axis=0) / pairs
+    used = counts.sum(axis=0) > 0
+    return Drift(
+        math.sqrt(max(variance, 0.0)),
+        math.sqrt(max(float((total * onsets).sum() / total.sum()), 0.0)),
+        len(takes),
+        packs,
+        tuple(
+            zip(lags[used].tolist(), pooled[used].tolist(), modelled[used].tolist(), strict=True)
+        ),
+    )
 
 
 def ranks(values: Sequence[float]) -> list[float]:
@@ -165,25 +259,43 @@ def fit(results: Sequence[FileResult]) -> Fit:
     """The three styles from the measured files of the assigned folders."""
     grooves = [groove for result in results for groove in result.grooves]
     fallbacks: list[str] = []
-    velocity = _velocity(velocity_grooves(grooves), fallbacks)
+    held: list[str] = []
+    velocity = _velocity(velocity_grooves(grooves), fallbacks, held)
     styles: dict[StyleName, Style] = {}
     counts: dict[StyleName, tuple[int, int, int]] = {}
     tempo: dict[StyleName, tuple[int, ...]] = {}
-    drift_var = drift_variance(PLACEHOLDER.drift_sd, PLACEHOLDER.drift_quarters)
+    takes = [result.take for result in results if result.take is not None]
+    constants = PLACEHOLDER.drift_quarters
+    drifted = drift_fit([take for take in takes if not take.misfit(MISFIT)], constants)
+    if drifted.value is None:
+        drift_sd = PLACEHOLDER.drift_sd
+        fallbacks.append("drift_sd: kept")
+    else:
+        drift_sd = round(drifted.value, 2)
+    drift_var = drift_variance(drift_sd, constants)
     lows = (None, *CUTS)
     highs = (*CUTS, None)
     for name, low, high in zip(STYLE_NAMES, lows, highs, strict=True):
         mine = [g for g in timed(grooves) if _within(g, low, high)]
         counts[name] = (len(mine), len({g.folder for g in mine}), len({g.pack for g in mine}))
-        timing, per_tempo = _timings(mine, drift_var, name, fallbacks)
+        timing, per_tempo = _timings(mine, drift_var, name, fallbacks, held)
         tempo[name] = per_tempo
         fitted = _rounded(
-            velocity | {"tempo_cuts": list(TEMPO_CUTS), "timing": timing, "feel_ms": _feel(mine)}
+            velocity
+            | {
+                "tempo_cuts": list(TEMPO_CUTS),
+                "timing": timing,
+                "feel_ms": _feel(mine),
+                "drift_sd": drift_sd,
+            }
         )
         data = PLACEHOLDER.model_dump(mode="json") | fitted | {"name": name, "placeholder": False}
         styles[name] = Style.model_validate_json(json.dumps(data))
     chosen = velocity_grooves(grooves)
+    acoustic = [g for g in chosen if not g.electronic]
     energy_drift = drift_variance(PLACEHOLDER.energy_drift_sd, (PLACEHOLDER.energy_drift_quarters,))
+    fills = [g for g in chosen if g.label == "fill"]
+    rising = [g for g in fills if g.detail.fill_rise is not None and g.detail.fill_into]
     return Fit(
         styles=styles,
         velocity_grooves=len(chosen),
@@ -193,7 +305,18 @@ def fit(results: Sequence[FileResult]) -> Fit:
         tempo=tempo,
         rider_noise=_noise([g.detail.rider_noise for g in chosen], energy_drift),
         alternating_noise=_noise([g.detail.alternating_noise for g in chosen], energy_drift),
+        kick_noise_beside=_noise(
+            [g.detail.kick_noise for g in chosen if g.electronic], energy_drift
+        ),
+        beat_one_beside={
+            body: _lift([g.detail.beat_one.get(body) for g in acoustic]) for body in BODIES
+        },
+        with_snare=_lift([g.detail.with_snare for g in acoustic]),
+        drift=drifted,
+        drift_beside=drift_fit(takes, constants),
+        fills=(len(fills), len({g.pack for g in fills}), len(rising)),
         fallbacks=fallbacks,
+        held=held,
     )
 
 
@@ -207,16 +330,30 @@ def _noise(spreads: Sequence[float | None], energy_drift: float) -> Measured:
     return Measured(round(math.sqrt(max(median**2 - energy_drift, 0.0)), 2), len(found))
 
 
+def _lift(lifts: Sequence[float | None]) -> Measured:
+    """The median of the grooves' lifts, rounded to hundredths."""
+    found = [lift for lift in lifts if lift is not None]
+    median = _median(found)
+    return Measured(None if median is None else round(median, 2), len(found))
+
+
 def _within(groove: Groove, low: float | None, high: float | None) -> bool:
     spread = groove.spread_ms
     assert spread is not None
     return (low is None or spread >= low) and (high is None or spread < high)
 
 
-def _velocity(grooves: Sequence[Groove], fallbacks: list[str]) -> dict[str, object]:
-    """The velocity fields every style shares."""
+def _velocity(
+    grooves: Sequence[Groove], fallbacks: list[str], held: list[str]
+) -> dict[str, object]:
+    """The velocity fields every style shares. The fills' accents and crescendo come from the
+    grooves of files labelled `fill`, when there are any, and otherwise their accents from every
+    groove and their crescendo the placeholder's. Their centers come from every groove, as the
+    other roles', since labelled fills needn't reach every energy."""
     energies = [g.energy if g.energy is not None else 0.0 for g in grooves]
     rank = dict(zip(map(id, grooves), ranks(energies), strict=True))
+    labelled = [g for g in grooves if g.label == "fill"]
+    fills = labelled or grooves
 
     def role_mean(groove: Groove, role: Role) -> float | None:
         found = groove.detail.roles.get(role)
@@ -270,35 +407,59 @@ def _velocity(grooves: Sequence[Groove], fallbacks: list[str]) -> dict[str, obje
 
     energy_drift = drift_variance(PLACEHOLDER.energy_drift_sd, (PLACEHOLDER.energy_drift_quarters,))
     noise = _median(g.detail.noise for g in grooves if g.detail.noise is not None)
-    softs = [g.detail.soft for g in grooves if g.detail.soft is not None]
     soft_sd = _median(g.detail.soft_sd for g in grooves if g.detail.soft_sd is not None)
     fill_metric = [
-        _median(g.detail.fill_metric[level] for g in grooves if level in g.detail.fill_metric)
+        _median(g.detail.fill_metric[level] for g in fills if level in g.detail.fill_metric)
         for level in range(METRIC_LEVELS)
     ]
+    # A fill note's crescendo adds `fill_crescendo` times `fill_intensity`, its default here, times
+    # how far into it the note is, so a rise is that much times how much further in its notes are.
+    intensity = PLACEHOLDER.defaults.fill_intensity
+    crescendo = _median(
+        g.detail.fill_rise / (intensity * g.detail.fill_into)
+        for g in labelled
+        if g.detail.fill_rise is not None and g.detail.fill_into
+    )
     fields: dict[str, object] = {"velocity": velocity, "metric_velocity": metric}
     fields["noise_sd"] = (
         math.sqrt(max(noise**2 - energy_drift, 0.0)) if noise is not None else PLACEHOLDER.noise_sd
     )
-    if len(softs) >= MIN_GROOVES:
-        low, high = np.percentile(softs, [10, 90]).tolist()
-        fields["soft"] = [low, high - low]
-    else:
-        fields["soft"] = list(PLACEHOLDER.soft)
+    foot = _noise([g.detail.kick_noise for g in grooves if not g.electronic], energy_drift).value
+    fields["kick_noise_sd"] = foot if foot is not None else fields["noise_sd"]
+    if foot is None:
+        fallbacks.append("kick_noise_sd: the shared noise")
+    lifts: dict[str, float] = {}
+    for body in BODIES:
+        lift = _lift([g.detail.beat_one.get(body) for g in grooves if g.electronic]).value
+        if lift is None:
+            lift = PLACEHOLDER.beat_one[body]
+            fallbacks.append(f"beat_one.{body}: kept")
+        elif lift < 0:
+            held.append(f"beat_one.{body} {lift:.2f} held at 0, since a lift is never negative")
+            lift = 0.0
+        lifts[body] = lift
+    fields["beat_one"] = lifts
     fields["soft_sd"] = soft_sd if soft_sd is not None else PLACEHOLDER.soft_sd
     if all(value is not None for value in fill_metric):
         fields["fill_metric"] = [float(value or 0.0) for value in fill_metric]
     else:
         fields["fill_metric"] = list(PLACEHOLDER.fill_metric)
         fallbacks.append("fill_metric: kept")
-    for name, value in (("noise_sd", noise), ("soft_sd", soft_sd)):
+    fields["fill_crescendo"] = crescendo if crescendo is not None else PLACEHOLDER.fill_crescendo
+    if crescendo is not None and crescendo > MAX_FILL_CRESCENDO:
+        fields["fill_crescendo"] = MAX_FILL_CRESCENDO
+        held.append(
+            f"fill_crescendo {crescendo:.2f} held at {MAX_FILL_CRESCENDO:g}, the largest whole "
+            "value M3's exit passes on"
+        )
+    for name, value in (("noise_sd", noise), ("soft_sd", soft_sd), ("fill_crescendo", crescendo)):
         if value is None:
             fallbacks.append(f"{name}: kept")
     return fields
 
 
 def _timings(
-    grooves: Sequence[Groove], drift_var: float, name: str, fallbacks: list[str]
+    grooves: Sequence[Groove], drift_var: float, name: str, fallbacks: list[str], held: list[str]
 ) -> tuple[list[dict[str, object]], tuple[int, ...]]:
     pooled = _timing(grooves, drift_var)
     found: list[dict[str, object]] = []
@@ -314,6 +475,15 @@ def _timings(
             used.append(0)
             fallbacks.append(
                 f"{name}: tempo band {low:g} to {high:g} BPM takes the style's pooled timing"
+            )
+    for band, timing in enumerate(found):
+        clip = cast(float, timing["jitter_clip"])
+        if clip > MAX_OFFSET_MS:
+            # A hit's own offset is never cut past what the guards let any note move.
+            found[band] = timing | {"jitter_clip": MAX_OFFSET_MS}
+            held.append(
+                f"{name}, tempo band {band}: jitter_clip {clip:.2f} ms held at the "
+                f"{MAX_OFFSET_MS:g} ms cap"
             )
     return found, tuple(used)
 
@@ -379,10 +549,14 @@ def style_toml(style: Style) -> str:
         f"The `{style.name}` style, written by `tools/calibrate.py fit` from performed MIDI: "
         "aggregate statistics only (ADRs 0007, 0044). The velocities are fitted once and shared "
         "by the three styles (ADR 0065), and the timing is this style's band's, by tempo band. "
-        "Values a performance can't give keep the placeholder's, and so do the rider gap, accent "
-        "and fill crescendo, whose fits run against Appendix A or ADR 0052's tests (ADR 0068), "
-        "and the riders' noise, whose fit would blur their alternation (ADR 0076). Don't edit "
-        "it: change the fit and run it again."
+        "The timing drift's spread is fitted on long takes and shared too, and the fills on the "
+        "files labelled fills. The kick's own noise is fitted on the folders not played on an "
+        "electronic kit, and the lift on the bar's first beat on those that were (ADRs 0152, "
+        "0155). Values a performance can't give keep the placeholder's, and so do the rider gap "
+        "and accent, whose fits run against Appendix A or ADR 0052's tests (ADR 0068), the "
+        "riders' noise, whose fit would blur their alternation (ADR 0076), the soft notes' range "
+        "(ADR 0156) and a cymbal's lift with a snare (ADR 0154). Don't edit it: change the fit "
+        "and run it again."
     )
     lines = textwrap.wrap(header, width=98, initial_indent="# ", subsequent_indent="# ")
     _table(lines, [], cast(dict[str, Json], style.model_dump(mode="json")))
@@ -464,6 +638,30 @@ def table(found: Fit) -> str:
     return "\n".join(rows)
 
 
+def changes(found: Fit, today: Mapping[StyleName, Json]) -> tuple[str, int]:
+    """Every value of the styles in `today`, each as its file's data, beside the fit's, as
+    Markdown, `today -> fit` where they differ, and how many differ. A value only one side has is
+    `-` on the other, so today's files are read whatever fields they have."""
+    now = {name: flat(data) for name, data in today.items()}
+    new = {
+        name: flat(cast(Json, each.model_dump(mode="json"))) for name, each in found.styles.items()
+    }
+    rows = ["| Value | tight | medium | loose |", "|---|---|---|---|"]
+    differ = 0
+    gone = [path for data in now.values() for path in data if path not in new["tight"]]
+    for path in [*new["tight"], *dict.fromkeys(gone)]:
+        if path in ("name", "placeholder") or path.startswith("defaults."):
+            continue
+        cells: list[str] = []
+        for name in STYLE_NAMES:
+            after = _value(new[name][path]) if path in new[name] else "-"
+            before = _value(now[name][path]) if path in now.get(name, {}) else "-"
+            differ += before != after
+            cells.append(after if before == after else f"{before} -> {after}")
+        rows.append(f"| {path} | " + " | ".join(cells) + " |")
+    return "\n".join(rows), differ
+
+
 def contradictions(found: Fit) -> list[str]:
     """What in the fit runs against Appendix A's directions or the plan's limits."""
     style = found.styles["tight"]
@@ -497,5 +695,11 @@ def contradictions(found: Fit) -> list[str]:
             for band, timing in enumerate(each.timing)
             for limb in ("snare", "rider")
             if timing.limb_ms[limb] < 0
+        ]
+        problems += [
+            f"{name}, tempo band {band}: a hit's own offset is cut at {timing.jitter_clip} ms, "
+            f"past the {MAX_OFFSET_MS:g} ms cap"
+            for band, timing in enumerate(each.timing)
+            if timing.jitter_clip > MAX_OFFSET_MS
         ]
     return problems

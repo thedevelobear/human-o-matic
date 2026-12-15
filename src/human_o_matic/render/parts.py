@@ -1,8 +1,9 @@
 """What each note plays in the performance: its role, its limb, and what its role draws on.
 
 An instrument gives every note of the score a `Part` (`instruments/drums.py`, or one role for all
-in `generic`). The role picks the velocity row of the style, and the limb the timing offset. The
-other fields are set only for the roles that use them.
+in `generic`). The role picks the velocity row of the style and the noise (ADR 0152), the limb
+the timing offset, and the body the lift on the bar's first beat of the limb that plays it (ADR
+0155). The other fields are set only for the roles that use them.
 """
 
 from dataclasses import dataclass
@@ -17,9 +18,13 @@ type Role = Literal[
 its own: toms outside fills, the hat pedal, percussion and sample layers."""
 type Limb = Literal["snare", "rider", "other"]
 """Which timing offset a note takes: the snare's, the riders', or none."""
+type Body = Literal["right_foot", "left_foot", "hand", "rider"]
+"""Which limb plays a note, for its lift on the bar's first beat (ADRs 0152, 0155): the right foot
+plays the kick and a double kick's right foot, the left foot the hat pedal and a double kick's
+left foot, and the hands the rest, a hand riding a cymbal apart."""
 type RiderShape = Literal["center", "alternate", "weak"]
-"""A rider hit's place in its run: `center` alone, `alternate` on a quarter note of a run, where
-hits alternate strong and weak, or `weak` between quarter notes."""
+"""A rider hit's place in its run: `center` alone, `alternate` on its arm's grid, where hits
+alternate strong and weak, or `weak` off it (ADR 0153)."""
 
 ROLES: tuple[Role, ...] = (
     "kick",
@@ -32,6 +37,7 @@ ROLES: tuple[Role, ...] = (
     "other",
 )
 LIMBS: tuple[Limb, ...] = ("snare", "rider", "other")
+BODIES: tuple[Body, ...] = ("right_foot", "left_foot", "hand", "rider")
 METRIC_LEVELS = 4
 """A note is on a quarter note (0), an 8th (1), a 16th (2) or none of them (3)."""
 
@@ -42,10 +48,21 @@ class Part:
 
     role: Role
     limb: Limb
+    body: Body = "hand"
     rider: RiderShape = "center"
     strong: bool = False
-    """For an `alternate` rider hit, whether it lands where the run's strong hits are, by the
-    vote of where the snare plays."""
+    """For an `alternate` rider hit, whether it lands where its arm's strong hits are."""
+    arm: int = 0
+    """For a rider hit in a run faster than 8ths, which arm plays it: 0 on the 8th notes and 1
+    between them (ADR 0153)."""
+    fixed: bool = False
+    """For a rider hit, whether it is strong and never swapped: it shares its grid point with a
+    snare hit not typed soft, or with another cymbal (ADR 0153)."""
+    with_snare: bool = False
+    """For a cymbal hit, a rider or an accent, whether it shares its grid point with a snare hit
+    not typed soft, which lifts it (ADR 0154)."""
+    beat_one: bool = False
+    """Whether it is on the bar's first beat, which its body's lift raises (ADR 0155)."""
     foot: int = 0
     """For double kick, +1 for the right foot and -1 for the left."""
     metric: int = 0

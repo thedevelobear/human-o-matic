@@ -10,12 +10,18 @@ follows the longest key its path starts with:
     [folders.a-folder]
     map = "library/kit"            # or "library", for a library with one kit
     leave_out = [54, 58]           # pitches the kit names as something the folder doesn't play
+    drift = true                   # played to a click at each file's own tempo
+    electronic = true              # played on an electronic kit
 
     [folders."a-folder/a-subfolder"]
     exclude = "why it is left out"
 
 A folder read through a kit can leave pitches out: the kit would read them by a name the folder
-doesn't play, so their notes are left out of every statistic rather than read wrongly.
+doesn't play, so their notes are left out of every statistic rather than read wrongly. Only a
+folder marked `drift`, its files played to a click at their own tempo, feeds the drift fit, since
+a performance's slow drift from the grid means something only against the click it was played to.
+A folder marked `electronic`, played on an electronic kit, feeds the shared velocity fit and the
+beat-1 lift, but not the kick's own noise, which is fitted on the other folders (ADRs 0152, 0155).
 
 A folder is found by listing `private/midi/`, and links are followed, since each folder there is
 a link to where its files are installed. Only the tools in `tools/` read this module.
@@ -55,13 +61,18 @@ class Entry(BaseModel):
     exclude: str | None = None
     leave_out: tuple[Annotated[int, Field(ge=0, le=127)], ...] = ()
     """Pitches whose notes are left out of every statistic, with a `map`."""
+    drift: bool = False
+    """Its files were played to a click at their own tempo, so their long takes feed the drift
+    fit, with a `map`."""
+    electronic: bool = False
+    """Its files were played on an electronic kit, with a `map`."""
 
     @model_validator(mode="after")
     def _check(self) -> Self:
         if (self.map is None) == (self.exclude is None):
             raise ValueError("give either `map` or `exclude`")
-        if self.leave_out and self.map is None:
-            raise ValueError("`leave_out` goes with a `map`")
+        if (self.leave_out or self.drift or self.electronic) and self.map is None:
+            raise ValueError("`leave_out`, `drift` and `electronic` go with a `map`")
         return self
 
 
@@ -82,6 +93,10 @@ class Assignment:
     exclude: str | None
     leave_out: frozenset[int] = frozenset()
     """Pitches whose notes are left out of every statistic."""
+    drift: bool = False
+    """Its files' long takes feed the drift fit."""
+    electronic: bool = False
+    """Its files were played on an electronic kit."""
 
 
 class Assignments:
@@ -104,7 +119,12 @@ class Assignments:
                 except KeyError as error:
                     raise AssignmentError(f"{key}: {error.args[0]}") from error
             self._entries[path] = Assignment(
-                key=str(path), kit=kit, exclude=entry.exclude, leave_out=frozenset(entry.leave_out)
+                key=str(path),
+                kit=kit,
+                exclude=entry.exclude,
+                leave_out=frozenset(entry.leave_out),
+                drift=entry.drift,
+                electronic=entry.electronic,
             )
 
     @classmethod

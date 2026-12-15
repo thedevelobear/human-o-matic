@@ -6,6 +6,8 @@ import numpy as np
 import pytest
 
 from calibrate import (
+    LABELS,
+    LAG_EDGES,
     MIN_NOTES,
     WINDOW_BARS,
     Groove,
@@ -123,29 +125,65 @@ def test_a_performed_groove_has_the_spread_and_feel_of_its_offsets(
 def test_the_rider_noise_is_the_spread_about_each_class_s_mean(
     tmp_path: Path, kit: DrumKit
 ) -> None:
-    # 8th hats: the strong quarters, with the snare, about 104, the weak ones about 100 and the
-    # offbeats about 96, each class swinging by its own step either side of its mean, too close
-    # together to cluster into hit types.
+    # 8th hats, every hit alternating on one arm (ADR 0153): the strong quarters with the snare
+    # about 104, on beat 1 about 102 and on beat 3 about 100, and the weak offbeats about 96, each
+    # class swinging by its own step either side of its mean, too close together to cluster into
+    # hit types.
     notes = beat_notes(4)
     seen: dict[str, int] = {}
     velocities: list[int] = []
     for tick, pitch in notes:
         place = tick % BAR
-        kind = "off" if place % PPQ else "strong" if place // PPQ % 2 else "weak"
+        kind = (
+            "off" if place % PPQ else "snare" if place // PPQ % 2 else "three" if place else "one"
+        )
         if pitch != HAT:
             velocities.append(100)
             continue
-        center, step = {"strong": (104, 3), "weak": (100, 2), "off": (96, 1)}[kind]
+        center, step = {"snare": (104, 3), "one": (102, 2), "three": (100, 2), "off": (96, 1)}[kind]
         turn = seen.get(kind, 0)
         seen[kind] = turn + 1
         velocities.append(center + (step if turn % 2 else -step))
 
     (groove,) = measured(write(tmp_path / "riders.mid", notes, velocities=velocities), kit)
 
-    # 8 strong and 8 weak quarters and 16 offbeats: three classes' means taken out.
-    assert groove.detail.rider_noise == pytest.approx(np.sqrt((8 * 9 + 8 * 4 + 16 * 1) / 29))
-    assert groove.detail.alternating_noise == pytest.approx(np.sqrt((8 * 9 + 8 * 4) / 14))
-    assert groove.detail.rider_gap == pytest.approx(4.0)
+    # 8 quarters with the snare, 4 on beat 1, 4 on beat 3 and 16 offbeats: four classes' means
+    # taken out, every hit alternating.
+    noise = np.sqrt((8 * 9 + 4 * 4 + 4 * 4 + 16 * 1) / 28)
+    assert groove.detail.rider_noise == pytest.approx(noise)
+    assert groove.detail.alternating_noise == pytest.approx(noise)
+    assert groove.detail.rider_gap == pytest.approx((8 * 104 + 4 * 102 + 4 * 100) / 16 - 96)
+
+
+def test_a_groove_gives_the_kick_s_noise_the_beat_one_lift_and_the_snare_s_lift(
+    tmp_path: Path, kit: DrumKit
+) -> None:
+    # The kick about 106 on beat 1 and 100 on beat 3, each 2 either side by turns; the hats 110
+    # with the snare, 104 on beats 1 and 3 and 96 between.
+    notes = beat_notes(4)
+    turns: dict[int, int] = {}
+    velocities: list[int] = []
+    for tick, pitch in notes:
+        place = tick % BAR
+        if pitch == KICK:
+            turn = turns.get(place, 0)
+            turns[place] = turn + 1
+            velocities.append((106 if place == 0 else 100) + (2 if turn % 2 else -2))
+        elif pitch == HAT:
+            velocities.append(96 if place % PPQ else 110 if place // PPQ % 2 else 104)
+        else:
+            velocities.append(100)
+
+    path = write(tmp_path / "limbs.mid", notes, velocities=velocities)
+    result = measure_file(path, PurePosixPath("f", path.name), Source(kit, electronic=True))
+    (groove,) = result.grooves
+
+    # Two classes of 4 kicks, each 2 from its mean: 32 squares over 6 degrees of freedom.
+    assert groove.detail.kick_noise == pytest.approx(np.sqrt(8 * 4 / 6))
+    assert groove.detail.beat_one == {"right_foot": 6.0, "rider": 0.0}
+    assert groove.detail.with_snare == pytest.approx(6.0)
+    assert groove.electronic
+    assert result.electronic
 
 
 def test_a_quantized_groove_is_on_the_grid_and_keeps_its_velocities(
@@ -311,6 +349,72 @@ def test_every_pitch_kit_measures_timing_without_any_name(tmp_path: Path) -> Non
     assert groove.timing == "performed"
     expected = float(np.std(np.array(cycle(SPREAD, 48)))) * MS_PER_TICK
     assert groove.spread_ms == pytest.approx(expected)
+
+
+def test_a_folder_s_labels_mark_its_grooves_and_only_a_drift_folder_gives_takes(
+    tmp_path: Path, kit: DrumKit
+) -> None:
+    root = tmp_path / "midi"
+    long = beat_notes(17)
+    write(root / "a" / "p" / "long.mid", long, cycle(SPREAD, len(long)))
+    write(root / "a" / "p" / "short.mid", beat_notes(4), cycle(SPREAD, 48))
+    (root / "a" / LABELS).write_text("midi_filename,beat_type\np/long.mid,beat\np/short.mid,fill\n")
+
+    found = {
+        Path(result.path).name: result
+        for result in measure(root, ["a"], lambda _: Source(kit, drift=True))
+    }
+
+    assert [g.label for g in found["long.mid"].grooves] == ["beat", "beat"]
+    assert [g.label for g in found["short.mid"].grooves] == ["fill"]
+    take = found["long.mid"].take
+    assert take is not None
+    assert (take.pack, take.far) == ("a/p", 0.0)
+    # The short file spans 3.9 bars, under the drift's 64 quarter notes.
+    assert found["short.mid"].take is None
+    # A folder not marked as played to a click gives no take.
+    assert all(result.take is None for result in measure(root, ["a"], lambda _: Source(kit)))
+
+
+def test_a_take_s_variogram_counts_every_pair_of_onsets_by_lag(
+    tmp_path: Path, kit: DrumKit
+) -> None:
+    notes = beat_notes(17)
+    path = write(tmp_path / "take.mid", notes, cycle(SPREAD, len(notes)))
+
+    take = measure_file(path, PurePosixPath("f", "take.mid"), Source(kit, drift=True)).take
+
+    assert take is not None
+    onsets = 17 * 8
+    assert sum(take.counts) == onsets * (onsets - 1) // 2
+    for low, high, count, lags in zip(
+        LAG_EDGES, LAG_EDGES[1:], take.counts, take.lags, strict=False
+    ):
+        assert count == 0 or low <= lags / count < high
+
+
+def test_a_pattern_each_bar_repeats_is_no_drift(tmp_path: Path, kit: DrumKit) -> None:
+    notes = beat_notes(17)
+    noise = cycle(SPREAD, len(notes))
+    # Each off-beat 8th 12 ticks late and each backbeat 5 early, every bar, as a swing would be.
+    pattern = [
+        offset + (12 if tick % PPQ else 0) + (-5 if pitch == SNARE else 0)
+        for offset, (tick, pitch) in zip(noise, notes, strict=True)
+    ]
+
+    plain, swung = (
+        measure_file(write(tmp_path / name, notes, offsets), PurePosixPath("f", name), source).take
+        for name, offsets, source in (
+            ("plain.mid", noise, Source(kit, drift=True)),
+            ("swung.mid", pattern, Source(kit, drift=True)),
+        )
+    )
+
+    assert plain is not None
+    assert swung is not None
+    assert sum(plain.sums) > 0
+    assert swung.counts == plain.counts
+    assert swung.sums == pytest.approx(plain.sums)
 
 
 def groove(spread: float, folder: str = "a", pack: str = "a", far: float = 0.0) -> Groove:

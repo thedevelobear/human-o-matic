@@ -176,14 +176,17 @@ def test_an_assignments_file_is_checked_when_it_is_read(tmp_path: Path) -> None:
     path = tmp_path / "folders.toml"
     assert len(Assignments.read(path)) == 0
 
-    path.write_text('schema = 1\n[folders.a]\nmap = "gm"\n[folders."a/b"]\nexclude = "why"\n')
+    path.write_text(
+        'schema = 1\n[folders.a]\nmap = "gm"\ndrift = true\nelectronic = true\n'
+        '[folders."a/b"]\nexclude = "why"\n'
+    )
     assignments = Assignments.read(path)
     found = assignments.find("a/b/c/song.mid")
     assert found is not None
-    assert (found.key, found.exclude) == ("a/b", "why")
+    assert (found.key, found.exclude, found.drift, found.electronic) == ("a/b", "why", False, False)
     found = assignments.find("a/c.mid")
     assert found is not None
-    assert ref(found.kit) == "gm/default"
+    assert (ref(found.kit), found.drift, found.electronic) == ("gm/default", True, True)
     assert assignments.find("z/song.mid") is None
 
     for text, problem in (
@@ -192,7 +195,9 @@ def test_an_assignments_file_is_checked_when_it_is_read(tmp_path: Path) -> None:
         ("schema = 1\n[folders.a]\n", "either"),
         ('schema = 2\n[folders.a]\nmap = "gm"\n', "schema"),
         ('schema = 1\n[folders."/a"]\nmap = "gm"\n', "not a path"),
-        ('schema = 1\n[folders.a]\nexclude = "why"\nleave_out = [54]\n', "goes with a `map`"),
+        ('schema = 1\n[folders.a]\nexclude = "why"\nleave_out = [54]\n', "go with a `map`"),
+        ('schema = 1\n[folders.a]\nexclude = "why"\ndrift = true\n', "go with a `map`"),
+        ('schema = 1\n[folders.a]\nexclude = "why"\nelectronic = true\n', "go with a `map`"),
         ('schema = 1\n[folders.a]\nmap = "gm"\nleave_out = [128]\n', "127"),
     ):
         path.write_text(text)

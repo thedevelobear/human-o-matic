@@ -1,6 +1,6 @@
 # 0057. The kit that reads each folder of performed MIDI is in a gitignored file under `private/data/`
 
-- **Status:** Accepted
+- **Status:** Accepted. Its rule that no tracked file names what a folder holds is amended by [ADR 0147](0147-the-groove-midi-dataset-is-credited-beside-the-styles-and-no-tracked-file-says-where-it-is-kept.md), and its entries by [ADR 0149](0149-the-timing-drift-s-spread-is-fitted-on-long-takes-played-to-a-click.md) and [ADR 0152](0152-each-note-has-the-limb-that-plays-it-and-the-kick-draws-a-noise-of-its-own-fitted-off-electronic-kits.md)
 - **Date:** 2026-11-10
 
 - `private/data/midi-folders.toml` says, for each folder of `private/midi/` or a folder inside one, the built-in kit that reads it (`map = "library/kit"`, or `"library"` for a library with one kit) or why it is left out (`exclude = "..."`). Its keys are paths under `private/midi/`, and a file follows the longest key its path starts with.

@@ -22,7 +22,7 @@ from typing import Self
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 from human_o_matic.controls import Controls, StyleName
-from human_o_matic.render.parts import LIMBS, METRIC_LEVELS, ROLES, Limb, Role
+from human_o_matic.render.parts import BODIES, LIMBS, METRIC_LEVELS, ROLES, Body, Limb, Role
 from human_o_matic.resources import data_dir
 
 _FROZEN = ConfigDict(frozen=True, extra="forbid", strict=True)
@@ -87,11 +87,20 @@ class Style(BaseModel):
     """What a note of each role adds to its center on a quarter note, an 8th, a 16th and
     elsewhere, counted from the bar. A fill note takes `fill_metric` instead."""
     noise_sd: float
-    """The spread of a note's velocity about its center, at `dynamic_range` 0.5, riders and
-    soft-typed notes aside."""
+    """The spread of a note's velocity about its center, at `dynamic_range` 0.5, the kick, riders
+    and soft-typed notes aside."""
+    kick_noise_sd: float
+    """The same for a kick hit not typed soft, either foot's, a double kick's among them (ADR
+    0152)."""
     rider_noise_sd: float
     """The same for a rider hit not typed soft, smaller so its strong and weak hits stay apart
     (ADR 0076)."""
+    beat_one: dict[Body, float]
+    """What a note not typed soft and in no fill adds on the bar's first beat, by the limb that
+    plays it (ADR 0155)."""
+    with_snare: float
+    """What a cymbal hit not typed soft, a rider or an accent, adds on a grid point with a snare
+    hit not typed soft (ADR 0154)."""
     feet: float
     """How much louder the right foot is than the center in double kick, and the left quieter."""
     rider_gap: tuple[float, float]
@@ -103,11 +112,14 @@ class Style(BaseModel):
     accent: tuple[float, float]
     """An accent-typed note is louder than its center by the first plus the second times the
     energy, scaled by 0.5 plus `groove`."""
-    soft: tuple[float, float]
-    """A soft-typed note's center is the first plus the second times a mix of the controls."""
-    soft_mix: tuple[float, float, float]
-    """The weights of `ghost_level`, the energy and `groove` in that mix."""
+    soft: float
+    """A soft-typed note's center at `ghost_level` 0, where its role's center leaves room above it.
+    It rises with `ghost_level` to its role's center less `soft_sd` at 1, and sits there where
+    that is lower (ADR 0156)."""
+    soft_groove: float
+    """How far `groove` moves that mix of `ghost_level`, either side of its 0.5."""
     soft_sd: float
+    """The spread of a soft-typed note's velocity about its center."""
     fill_metric: tuple[float, ...]
     """What a fill note adds on a quarter note, an 8th, a 16th, and elsewhere."""
     fill_hand: float
@@ -142,6 +154,8 @@ class Style(BaseModel):
         missing = [role for role in ROLES if role not in self.velocity]
         if missing:
             raise ValueError(f"the style has no velocities for {', '.join(missing)}")
+        if any(body not in self.beat_one for body in BODIES):
+            raise ValueError("beat_one has a lift for every body")
         if len(self.fill_metric) != METRIC_LEVELS:
             raise ValueError(f"fill_metric has {METRIC_LEVELS} values, one per metric level")
         for role in ROLES:
@@ -189,14 +203,17 @@ PLACEHOLDER = Style(
     },
     metric_velocity=dict.fromkeys(ROLES, (0.0, 0.0, 0.0, 0.0)),
     noise_sd=2.5,
+    kick_noise_sd=2.5,
     rider_noise_sd=2.5,
+    beat_one=dict.fromkeys(BODIES, 0.0),
+    with_snare=4,
     feet=3,
     rider_gap=(4, 14),
     rider_groove=(0.6, 0.8),
     rider_flip=0.775,
     accent=(2, 6),
-    soft=(25, 30),
-    soft_mix=(0.6, 0.2, 0.2),
+    soft=70,
+    soft_groove=0.2,
     soft_sd=2.5,
     fill_metric=(6, 5, 2, 0),
     fill_hand=2,

@@ -16,6 +16,7 @@ from grooves import (
     ACCENT,
     BAR,
     BELL,
+    CHINA,
     COWBELL,
     CRASH,
     GM,
@@ -391,7 +392,8 @@ def test_a_repeat_where_the_soft_floor_and_the_boundary_class_leave_no_velocity_
     # ADR 0109's corner. Section 1's snare has a soft note, so its other snare notes go no lower
     # than 1 below their lowest, 124: 123 to 127. Its last backbeat is next to section 2's
     # snare, so its class asks for a multiple of 4, and of 123 to 127 only 124 is one, the
-    # backbeat's before it. The guards keep the repeat and count it unmet.
+    # backbeat's before it. The guards keep the repeat and count it unmet. Seed 8's draws reach
+    # the corner on the fitted styles.
     hits: list[Hit] = [(3 * BAR, SNARE, SOFT), (7440, CRASH), (11040, CRASH)]
     for bar in range(7):
         at = bar * BAR
@@ -401,14 +403,15 @@ def test_a_repeat_where_the_soft_floor_and_the_boundary_class_leave_no_velocity_
     result = normalized(midi)
     loud = ControlVector(energy=0.875, dynamic_range=0.0)
 
-    out = rendered(midi, plan_for(midi, result, cuts=[2, 4], sections={1: loud}), result=result)
+    plan = plan_for(midi, result, cuts=[2, 4], sections={1: loud}, seed=8)
+    out = rendered(midi, plan, result=result)
 
     snares = {
         note.tick: note.note.velocity
         for note in out.notes
         if note.section == 1 and note.note.pitch == SNARE and note.hit_type == "normal"
     }
-    assert snares == {2 * BAR + PPQ: 124, 2 * BAR + 3 * PPQ: 127, 12480: 124, 14400: 124}
+    assert snares == {2 * BAR + PPQ: 124, 2 * BAR + 3 * PPQ: 125, 12480: 124, 14400: 124}
     assert out.guards.unmet == 1
     only_unmet_repeats(out)
     with pytest.raises(AssertionError):
@@ -488,12 +491,302 @@ def test_rider_hits_alternate_strong_and_weak_about_three_times_in_four(style: S
     assert np.mean(strong) > np.mean(weak)
 
 
-TURNS = 0.81
-"""The least share of turns on a quarter-note ride, over `TURN_SEEDS` takes of 256 bars at the
-defaults. Simulated over 100 seeds, one such take turns 0.77 of the time, spread 0.014, with the
-riders drawing the other roles' noise, 5.03, and 0.84, spread 0.016, with their own, 2.5 (ADRs
-0076 and 0086). The mean of four takes spreads about half as far, so this is 4 to 5 of its
-spreads from each. The styles share their velocities, so each draws the same."""
+LIMB_SEEDS = range(4)
+"""The takes the limbs' tests average over."""
+
+
+def velocities_by_place(
+    hits: list[Hit], controls: ControlVector | None = None, *, cuts: Sequence[int] = ()
+) -> dict[tuple[int, int], list[RenderedNote]]:
+    """The rendered notes of `LIMB_SEEDS` takes of the hits, by pitch and place in the bar."""
+    midi = song(hits)
+    result = normalized(midi)
+    found: dict[tuple[int, int], list[RenderedNote]] = {}
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=cuts, controls=controls, seed=seed)
+        for note in rendered(midi, plan, result=result).notes:
+            played = result.score.notes[note.position]
+            found.setdefault((played.source.pitch, played.tick % BAR), []).append(note)
+    return found
+
+
+def mean_velocity(notes: list[RenderedNote]) -> float:
+    return float(np.mean([note.note.velocity for note in notes]))
+
+
+@pytest.mark.parametrize("step", [PPQ, PPQ // 2])
+def test_a_crash_in_quarters_or_8ths_turns_louder_and_softer_on_one_arm(step: int) -> None:
+    midi = song([(tick, CRASH) for tick in range(0, 64 * BAR, step)])
+    plan = plan_for(midi, normalized(midi), cuts=range(8, 64, 8))
+    out = rendered(midi, plan)
+
+    alternating = [note for note in out.notes if note.part.rider == "alternate"]
+    pairs = [
+        (earlier.strong, later.strong)
+        for earlier, later in pairwise(alternating)
+        if earlier.section == later.section
+    ]
+    flips = sum(first != second for first, second in pairs) / len(pairs)
+    strong = [note.note.velocity for note in alternating if note.strong]
+    weak = [note.note.velocity for note in alternating if not note.strong]
+
+    assert 0.70 <= flips <= 0.85
+    assert np.mean(strong) > np.mean(weak) + 5
+
+
+@pytest.mark.parametrize(
+    "steps", [(0,), (0, 1, 2), (0, 2)], ids=["quarters", "triplets", "shuffle"]
+)
+def test_a_ride_over_a_backbeat_turns_on_the_beats_more_often_but_not_always(
+    steps: tuple[int, ...],
+) -> None:
+    hits: list[Hit] = []
+    for bar in range(256):
+        at = bar * BAR
+        hits.extend([(at, KICK), (at + 2 * PPQ, KICK), (at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend(
+            (at + beat * PPQ + step * PPQ // 3, RIDE) for beat in range(4) for step in steps
+        )
+    midi = song(hits)
+    result = normalized(midi)
+
+    flips = pairs = 0
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=range(8, 256, 8), seed=seed)
+        out = rendered(midi, plan, result=result)
+        alternating = [note for note in out.notes if note.part.rider == "alternate"]
+        assert all(note.tick % PPQ == 0 for note in alternating)
+        assert all(note.strong for note in alternating if note.part.with_snare)
+        for earlier, later in pairwise(alternating):
+            if earlier.section == later.section:
+                flips += earlier.strong != later.strong
+                pairs += 1
+
+    # The hits with the snare are never swapped, so the beats between them turn about 0.87 of
+    # the time, above a ride's 0.775 alone and under strict alternation (ADR 0153).
+    assert 0.70 <= flips / pairs <= 0.90
+
+
+@pytest.mark.parametrize(
+    ("backbeat", "ceiling"), [(False, 0.85), (True, 0.90)], ids=["alone", "over a backbeat"]
+)
+def test_16th_triplet_hats_turn_on_each_arm_s_own_hits(backbeat: bool, ceiling: float) -> None:
+    hits: list[Hit] = []
+    for bar in range(64):
+        at = bar * BAR
+        hits.extend([(at, KICK), (at + 2 * PPQ, KICK)])
+        if backbeat:
+            hits.extend([(at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend((at + step * PPQ // 6, HAT) for step in range(24))
+    midi = song(hits)
+    result = normalized(midi)
+
+    flips = pairs = 0
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=range(8, 64, 8), seed=seed)
+        out = rendered(midi, plan, result=result)
+        assert {note.part.arm for note in out.notes if note.part.rider == "alternate"} == {0, 1}
+        for arm in (0, 1):
+            alternating = [
+                note
+                for note in out.notes
+                if note.part.rider == "alternate" and note.part.arm == arm
+            ]
+            for earlier, later in pairwise(alternating):
+                if earlier.section == later.section:
+                    flips += earlier.strong != later.strong
+                    pairs += 1
+
+    # Each arm turns on its own hits, a little more often over a backbeat, whose hits with the
+    # snare are never swapped (ADR 0153).
+    assert 0.70 <= flips / pairs <= ceiling
+
+
+@pytest.mark.parametrize(
+    ("kicks", "every", "ceiling"),
+    [(3, PPQ // 2, 0.90), (6, PPQ // 2, 0.90), (3, 2 * PPQ, 0.85)],
+    ids=["8ths over an 8th-triplet kick", "8ths over a 16th-triplet kick", "half notes"],
+)
+def test_a_straight_ride_over_triplet_kicks_turns_on_its_own_grid(
+    kicks: int, every: int, ceiling: float
+) -> None:
+    hits: list[Hit] = []
+    for bar in range(64):
+        at = bar * BAR
+        hits.extend([(at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend((at + step * PPQ // kicks, KICK) for step in range(4 * kicks))
+        hits.extend((at + tick, RIDE) for tick in range(0, BAR, every))
+    midi = song(hits)
+    result = normalized(midi)
+
+    flips = pairs = 0
+    first: list[int] = []
+    second: list[int] = []
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=range(8, 64, 8), seed=seed)
+        out = rendered(midi, plan, result=result)
+        rides = [note for note in out.notes if result.score.notes[note.position].family == "ride"]
+        first += [note.note.velocity for note in rides if note.tick % BAR == 0]
+        second += [note.note.velocity for note in rides if note.tick % BAR == every]
+        alternating = [note for note in rides if note.part.rider == "alternate"]
+        for earlier, later in pairwise(alternating):
+            if earlier.section == later.section:
+                flips += earlier.strong != later.strong
+                pairs += 1
+
+    # Read by its own hits, the ride alternates on its own grid, beat 1 strong, whatever grid the
+    # kicks give its beats (ADR 0153).
+    assert 0.70 <= flips / pairs <= ceiling
+    assert np.mean(first) > np.mean(second) + 5
+
+
+@pytest.mark.parametrize(
+    ("drum", "first", "second"),
+    [
+        (RIDE, (16, PPQ // 2), (8, PPQ // 3)),
+        (HAT, (16, PPQ // 4), (8, PPQ // 3)),
+        (RIDE, (8, PPQ // 3), (16, PPQ // 2)),
+    ],
+    ids=["8ths then 8th triplets", "16ths then 8th triplets", "8th triplets then 8ths"],
+)
+def test_a_run_that_changes_feel_turns_in_each_part(
+    drum: int, first: tuple[int, int], second: tuple[int, int]
+) -> None:
+    # Each part's bars and the gap between its hits, eight times over a kick on 1 and 3.
+    hits: list[Hit] = []
+    bar = 0
+    for _ in range(8):
+        for bars, every in (first, second):
+            for _ in range(bars):
+                at = bar * BAR
+                hits.extend([(at, KICK), (at + 2 * PPQ, KICK)])
+                hits.extend((at + tick, drum) for tick in range(0, BAR, every))
+                bar += 1
+    midi = song(hits)
+    result = normalized(midi)
+
+    period = first[0] + second[0]
+    counts = {True: [0, 0], False: [0, 0]}
+    """Flips and pairs, in the first part and the second."""
+    for seed in LIMB_SEEDS:
+        plan = plan_for(midi, result, cuts=range(8, bar, 8), seed=seed)
+        out = rendered(midi, plan, result=result)
+        for arm in (0, 1):
+            alternating = [
+                note
+                for note in out.notes
+                if note.part.rider == "alternate" and note.part.arm == arm
+            ]
+            for earlier, later in pairwise(alternating):
+                if earlier.section == later.section:
+                    found = counts[earlier.tick // BAR % period < first[0]]
+                    found[0] += earlier.strong != later.strong
+                    found[1] += 1
+
+    # Each part is read by its own grid, so both turn as a run alone does (ADR 0153).
+    for flips, pairs in counts.values():
+        assert 0.70 <= flips / pairs <= 0.85
+
+
+def test_a_china_joining_the_crash_plays_both_strong() -> None:
+    hits: list[Hit] = []
+    for bar in range(32):
+        hits.extend((bar * BAR + beat * PPQ, CRASH) for beat in range(4))
+        hits.extend((bar * BAR + beat * PPQ, CHINA) for beat in (2, 3))
+    found = velocities_by_place(hits)
+
+    together = [*found[(CRASH, 3 * PPQ)], *found[(CHINA, 3 * PPQ)]]
+    weak = [note for note in found[(CRASH, PPQ)] if not note.strong]
+
+    assert all(note.strong for note in together)
+    assert mean_velocity(together) > mean_velocity(weak) + 5
+
+
+def test_a_cymbal_with_the_snare_plays_harder() -> None:
+    hats = velocities_by_place(rock(256))
+    # A crash on each bar's first beat, with the snare on every other bar's.
+    hits: list[Hit] = [(bar * BAR, CRASH) for bar in range(256)]
+    hits += [(bar * BAR + PPQ, KICK) for bar in range(256)]
+    hits += [(bar * BAR, SNARE) for bar in range(1, 256, 2)]
+    midi = song(hits)
+    result = normalized(midi)
+    crashes: dict[bool, list[int]] = {True: [], False: []}
+    for seed in LIMB_SEEDS:
+        # At the defaults an accent cymbal is already held a spread under 127, so the lift shows
+        # where there is room for it (ADR 0154).
+        plan = plan_for(midi, result, controls=ControlVector(energy=0.3), seed=seed)
+        for note in rendered(midi, plan, result=result).notes:
+            played = result.score.notes[note.position]
+            if played.source.pitch == CRASH:
+                crashes[played.tick // BAR % 2 == 1].append(note.note.velocity)
+
+    # The hats with the snare are never swapped weak and take the lift, about 5 over beat 3's.
+    assert all(note.strong for note in hats[(HAT, PPQ)])
+    assert mean_velocity(hats[(HAT, PPQ)]) > mean_velocity(hats[(HAT, 2 * PPQ)]) + 3
+    assert np.mean(crashes[True]) > np.mean(crashes[False]) + 2
+
+
+def test_the_first_beat_lifts_the_kick_and_the_riders_and_the_kick_spreads_least() -> None:
+    found = velocities_by_place(rock(256))
+    style = built_in_styles()["tight"]
+
+    kick_spread = np.std([note.note.velocity for note in found[(KICK, 2 * PPQ)]])
+
+    assert mean_velocity(found[(KICK, 0)]) > mean_velocity(found[(KICK, 2 * PPQ)]) + 3
+    assert mean_velocity(found[(HAT, 0)]) > mean_velocity(found[(HAT, 2 * PPQ)]) + 1.5
+    # The kick draws its own noise, under the other limbs' (ADR 0152).
+    assert kick_spread < (style.kick_noise_sd + style.noise_sd) / 2
+
+
+def test_every_kick_hit_either_foot_s_spreads_less_than_the_hat_pedal() -> None:
+    # A double kick on beat 3's 16ths, right, left, right, left, and the hat pedal on 2 and 4.
+    hits: list[Hit] = []
+    for bar in range(256):
+        at = bar * BAR
+        hits.extend([(at, KICK), (at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend([(at + PPQ, PEDAL), (at + 3 * PPQ, PEDAL)])
+        hits.extend((at + 2 * PPQ + step * SIXTEENTH, KICK) for step in range(4))
+    found = velocities_by_place(hits)
+    style = built_in_styles()["tight"]
+
+    def spread(pitch: int, place: int) -> float:
+        return float(np.std([note.note.velocity for note in found[(pitch, place)]]))
+
+    left = found[(KICK, 2 * PPQ + SIXTEENTH)]
+    middle = (style.kick_noise_sd + style.noise_sd) / 2
+    assert {(note.part.role, note.part.body) for note in left} == {("double_kick", "left_foot")}
+    assert spread(KICK, 2 * PPQ + SIXTEENTH) < middle
+    assert spread(KICK, 2 * PPQ) < middle
+    # The hat pedal, the left foot too, keeps the other notes' noise.
+    assert spread(PEDAL, PPQ) > middle
+
+
+@pytest.mark.parametrize(("ghost", "low", "high"), [(0.0, 68, 72), (0.5, 84, 95), (1.0, 100, 116)])
+def test_ghost_notes_play_from_70_to_just_under_the_drum_s_normal_notes(
+    ghost: float, low: float, high: float
+) -> None:
+    hits: list[Hit] = []
+    for bar in range(128):
+        at = bar * BAR
+        hits.extend([(at, KICK), (at + 2 * PPQ, KICK), (at + PPQ, SNARE), (at + 3 * PPQ, SNARE)])
+        hits.extend([(at + 3 * PPQ // 2, SNARE, SOFT), (at + 7 * PPQ // 2, SNARE, SOFT)])
+    found = velocities_by_place(hits, ControlVector(ghost_level=ghost))
+
+    soft = [*found[(SNARE, 3 * PPQ // 2)], *found[(SNARE, 7 * PPQ // 2)]]
+    normal = [*found[(SNARE, PPQ)], *found[(SNARE, 3 * PPQ)]]
+
+    assert low <= mean_velocity(soft) <= high
+    assert max(note.note.velocity for note in soft) < min(note.note.velocity for note in normal)
+
+
+TURNS = 0.87
+"""The least share of turns on a quarter-note ride over a backbeat, over `TURN_SEEDS` takes of
+256 bars at the defaults. Simulated over 24 seeds, one such take turns 0.953 of the time, spread
+0.008, with the riders drawing their own noise, 2.5, and their hits with the snare never swapped
+(ADRs 0076, 0153), and 0.788, spread 0.016, with the other roles' noise, 7.97. Over six sets of
+four takes, the means run from 0.942 up with their own noise and reach 0.794 at most with the
+other roles', so the floor sits midway. Before each limb's dynamics it was 0.81, between 0.77 and
+0.84. The styles share their velocities, so each draws the same."""
 TURN_SEEDS = range(1, 5)
 
 
@@ -553,11 +846,14 @@ TOP_GAP = 7.8
 TOP_TURNS = 0.815
 """The least rider gap and share of turns of `ride_takes` from energy 0.8 up. With the strong hits
 held a spread of their noise under 127 (ADR 0077), simulated over 30 seeds, one 256-bar take at
-energy 0.8 to 1.0 has a gap of 8.3, spread 0.29, and turns 0.84 of the time, spread 0.014, where
+energy 0.8 to 1.0 had a gap of 8.3, spread 0.29, and turned 0.84 of the time, spread 0.014, where
 letting them pass 127, to be reflected below it, gave gaps of 7.6, 4.8 and 0.5 at 0.8, 0.9 and
-1.0, and turns 0.83, 0.79 and 0.73. At 0.5 both give 9.1 and 0.84. The mean of four takes
-spreads about half as far as one, so each floor is about 3.6 of its spreads under the held gap
-and turns."""
+1.0, and turns 0.83, 0.79 and 0.73. With each limb's dynamics, the hits with the snare never
+swapped and their lift under the hold (ADRs 0153, 0154), one take over 24 seeds has a gap of 10.08
+at 0.8 and 8.36 at 0.9 and 1.0, spread 0.25, and turns 0.938 and 0.905, spread 0.01, and over six
+sets of four takes the least means are a gap of 8.24 and turns of 0.899. The floors stay where
+the held gap and turns put them, about 3.5 spreads of a four-take mean under the gap and well
+under the turns."""
 
 
 @pytest.mark.parametrize("energy", [0.8, 0.9, 1.0])
