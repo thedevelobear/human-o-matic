@@ -359,7 +359,7 @@ Besides the evals:
 Each PR is a branch from `main` after the one before it merges ([ADR 0003](../decisions/0003-branches-off-main-merged-without-squashing.md)).
 
 1. **`feat/chat-shell`.** The Next.js app in `site/`, its packages pinned, the chooser at `/`, the manual page's own files served at `/manual/` with "Change mode", `/chat/` as a placeholder; the engine started by a choice, not by the chooser; the feedback form removed; the build writing the manual page and the engine into the app; CI gaining pnpm, the type check and `next build`; the headers in `next.config.ts` and the pages' CSP in `proxy.ts`; and the ADRs for questions 1 to 5 and 15 to 18. **Exit:** every existing test passes, but the feedback form's; the manual flow works through the chooser; the browser's network panel shows no Pyodide request on the chooser.
-2. **`feat/manual-react`.** The manual page as React components of the app, at `/manual/`, with the same steps, questions, words, look and calls ([ADR 0159](../decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md)): its pure modules and their tests kept, its classes built by the app's Tailwind, and the engine's files moved out of `/manual/`, to where both modes load them. The old page, its `tailwind.css`, the standalone CLI and `build_site.py css` go. What becomes of `dist/site/`, `serve` and `check.html`, which serve the old page and its engine by themselves, while Netlify still serves `dist/site/`, is settled there. An open point, with a recommendation: the fonts through `next/font`, which serves them from the site itself, so no visitor's address reaches Google Fonts and the notices can drop that sentence. The PR writes a step-by-step browser checklist that covers everything the old page does, from the old page, before the port rewrites it: each step, request form, round, edit, dialog and message, Remap, the keyboard, a screen reader, a phone and reduced motion. **Exit:** the pure modules' tests and `flow.json`'s hash pass unchanged; the owner goes through the checklist in a browser and finds nothing changed.
+2. **`feat/manual-react`.** The manual page as React components of the app, at `/manual/`, with the same steps, questions, words, look and calls ([ADR 0159](../decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md)): its pure modules and their tests kept, its classes built by the app's Tailwind, and the engine's files moved out of `/manual/`, to where both modes load them. The old page, its `tailwind.css`, the standalone CLI and `build_site.py css` go. What becomes of `dist/site/`, `serve` and `check.html`, which serve the old page and its engine by themselves, while Netlify still serves `dist/site/`, is settled there. An open point, with a recommendation: the fonts through `next/font`, which serves them from the site itself, so no visitor's address reaches Google Fonts and the notices can drop that sentence. The browser checklist in section 16 was written from the old page before the port: each step, request form, round, edit, dialog and message, Remap, the keyboard, a screen reader, a phone and reduced motion. **Exit:** the pure modules' tests and `flow.json`'s hash pass unchanged; the owner goes through the checklist in a browser and finds nothing changed.
 3. **`feat/chat-agent`.** The route, `app/api/chat/route.ts`, running the AI SDK's `ToolLoopAgent` with the model, the tools' definitions from `build_server`, the page's `useChat` and its tool layer over the worker, approval cards, streaming, the step limit, the prompt assembled from `SKILL.md`, and the cards of section 6 in a plain look, with AI Elements' conversation, messages and composer. Each package is pinned and named in the PR. `/api/chat` answers with a redirect to `/api/chat/`, since the app's paths end in a slash, so the page calls the second. Whether the engine's worker starts under the pages' CSP, which names no `worker-src`, is checked there in a browser. Local only. **Exit:** the owner runs a song through the chat on their machine with their own key and downloads the file.
 4. **`feat/chat-guardrails`.** The rate-limit store, whether Vercel's one firewall rule and BotID's Basic level join it (section 9), the input limits, the global daily cap and kill switch, the free credit's end and how the gateway answers it, refusals, the file's name replaced, the notice. **Exit:** the route's tests; the kill switch and the cap tested by hand.
 5. **`feat/chat-evals`.** The promptfoo suite and its provider, run on the owner's machine, with no CI job; AI Gateway's current free list read, and the candidates chosen from it compared. **Exit:** the owner's run of the suite passes at the threshold with the chosen model, three repeats a case; the comparison's aggregate figures are in section 8.
@@ -427,6 +427,147 @@ Each PR is a branch from `main` after the one before it merges ([ADR 0003](../de
 19. **The eval threshold.** Where the suite runs is answered ([ADR 0144](../decisions/0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)): on the owner's machine, by hand, with no CI job or key. The threshold is open. Recommended: 0.9 of cases over 3 runs each.
 20. **A headless browser.** Answered: none for now, as [ADR 0112](../decisions/0112-node-with-no-npm-package-runs-the-pyodide-test-and-the-page-s-pure-module-tests.md) has it. The owner checks in a browser by hand, with PR 2's checklist for the port, and one can be added later.
 21. **If no free model passes.** Recommended: the agentic mode stays off the public site until one does, and the suite is run again when the free list changes; no paid model, as ADR 0144 holds.
+
+## 16. The browser checklist for PR 2
+
+What the manual page did before its port to React, written from the old page, as steps to go through by hand on the new one. Everything here should be as described. Anything else, however small, is worth writing down with its step's number. Only one thing is meant to have changed: the note "Your file" on the first step no longer speaks of Google Fonts, because the page now serves its own.
+
+**You need** a drum MIDI file you know, with a few sections that repeat, and your DAW. To open the page, run these from the repository, then go to `http://localhost:3000` and choose **Manual**:
+```sh
+uv run python tools/build_site.py build
+cd site && pnpm install --frozen-lockfile && pnpm run build && pnpm start
+```
+
+### The ten minutes that matter most
+
+1. **Loading.** The page shows the mascot, "human-o-matic", a bar that fills, and a line such as "Loading the engine: numpy loaded, 86%". Then the page itself appears on **1 File**, with "The engine is ready." above the card.
+2. **File.** Choose your MIDI file. You see "Chosen: " and its name, **Next: Kits** lights up, and **Delete my file now** appears at the bottom.
+3. **Kits.** Choose the kit the file was made for. The second list follows it. Choose the kit you will listen on in the second list, then change the first again: the second now stays as you set it. Click **Open the song**.
+4. **Check.** It says how many bars and sections it found and lists them, such as "A: bars 1 to 4". Under that it says how hard each drum was hit and which notes it takes as soft. Click **Confirm**.
+5. **Drummer.** Two questions, each a numbered list with "Your call" already chosen. Choose an answer to each. The line at the end of the card says "Not applied yet: applies when you move on." Click **Next: Sections**.
+6. **Sections.** A small box slides up at the bottom right, "Applied: The drummer", and goes away after about six seconds. The button at the top now says "Last applied: The drummer". Answer the questions for the first group, A, then click **Next group**. Give B a louder answer than A, such as "Chorus, big and open" after "Quiet intro".
+7. **The question that comes up.** When a section leads into a louder one, clicking **Next group** opens a box, "One more question came up". Click **Answer it**: the page scrolls to a question marked **New**, about building up over the last bars. Answer it, and "New" goes away. Click **Next group** again, and you move on.
+8. **Back and forth.** Click **4 Drummer** at the top, then **5 Sections**. Your answers are all still chosen, and each round says "✓ Applied".
+9. **Review.** Click **Next: Review**. You see your answers in words, a line of figures for each section, and what to listen for.
+10. **Download.** Click **Next: Download**, then **Download the file**. The file is saved as your file's name with "-humanized-1.mid", and the page says "Saved as …". Drag it onto the track of the kit you chose in step 3, and listen: it plays in time, on the right drums.
+11. **Remap.** Click the **Remap** tab. Your file is already chosen there. Choose the two kits and click **Remap**. Answer what it asks, if anything, click **Remap** again, then **Download the file**. The new file ends in "-remapped-2.mid", and in your DAW it plays as your original does, on the other kit.
+12. **Delete.** Click **Delete my file now**, then **Yes, delete it**. The loading view comes back, then step 1, empty, with "Your file is deleted: the engine that held it has ended, and starts again."
+
+### Loading, and a failed load
+
+13. Reload the page. Nothing but the loading view shows until the engine is ready. Its **Change mode** button takes you back to the chooser.
+14. Make it fail: open the page in a private window and stop the server (Ctrl+C in its terminal) while the bar is still moving. The bar goes away, and it says "The engine couldn't load: its files stopped loading, which a lost connection can cause, so check it and reload the page.", with a **Reload the page** button. Start the server and click it: the page loads.
+15. On the chooser, the engine isn't loading yet: your browser's network panel shows nothing named "pyodide" until you choose Manual.
+
+### Step 1, File
+
+16. **Next: Kits** can't be clicked until a file is chosen.
+17. Drag a MIDI file onto the dashed box: it is chosen, as with the button.
+18. Choose a file that isn't MIDI, such as a photo. In red: its name and "isn't a .mid or .midi file". The file chosen before stays.
+19. Rename a text file to end in `.mid`, choose it and open it. In red on Kits: its name and "isn't a MIDI file: it doesn't start as one does".
+20. Do the same with a file over 512 KB, such as a photo renamed. In red: its size and "the page reads MIDI files up to 512 KB".
+21. Choose a good file after one of these and open it: the red line goes away, and it opens.
+22. Choose another file once a song is open. The page goes back to step 1 with the new name, the steps after it can't be clicked, and nothing of the old song is left when you open the new one.
+
+### Step 2, Kits
+
+23. Go back to **2 Kits** with a song open and answered, change a kit and click **Open the song**. The song opens afresh: your answers are gone, the button at the top says "Nothing applied yet", and Check comes next.
+24. While it opens, the line above the card says "Opening the song", and the button can't be clicked twice.
+
+### Step 3, Check: each thing it can ask
+
+25. **How hard the drums were hit** comes with every song. Each drum has "Soft below velocity", "Accent from velocity" and "All normal". Type a number into one, or tick "All normal", and click **Confirm**: the page goes on to Drummer. A number outside 1 to 128 is refused by the browser.
+26. **The tempo:** open a MIDI clip that has no tempo in it, if you have one. It asks "What is the song's tempo in BPM?". With the box empty, **Confirm** doesn't go on. Type the tempo and press Enter.
+27. **The drum track:** open a file with several tracks, none of them called drums. It lists the tracks with notes, by name and number of notes. Choose the drums and click **Confirm**.
+28. **Notes it can't read:** open your song with **Korg volca beats** as the kit it came from. For each note the kit doesn't have it shows "Choose what it plays", with "Leave them out" at the end of the list. **Confirm** doesn't go on until each has an answer. **Read the file with another kit** takes you back to Kits.
+29. **Notes the other kit can't play:** now swap them, with **Korg volca beats** as the kit that plays it. It asks what the missing drums should play, with an answer already chosen.
+30. **Beats it isn't sure about:** a fill played loosely can bring up "Which grid is each of these beats on?", with a list for each beat, such as "16th triplet" or "32nd".
+31. After you confirm, anything your answers bring up is asked on the same page before you go on.
+32. Go back to **3 Check** later: "Nothing else to check: confirm the sections to go on."
+
+### Step 4, Drummer, and how a round works
+
+33. Choose "Set it by hand" on a question. Its sliders open under it, under a dashed line with the word MANUAL. Move one: the number and words beside it follow, such as "0.12, laid back". Choose another answer: the sliders close. Choose "Set it by hand" again: they are where you left them.
+34. Open **Fine-tune: every control of this round**. Its sliders show what your answers set. Choose another answer: the sliders you haven't touched move with it, and one you moved yourself stays.
+35. "Your call" changes nothing: the line under it says so.
+36. Click **Last applied** at the top. A box shows what each round applied, in words, with "Questions so far:" and a number. Close it with **Close**, with Escape, and with a click on the blurred page around it.
+37. Change an answer and leave by the top bar instead of the Next button: it is applied all the same. Leave without a change: nothing is applied again, and no box slides up.
+
+### Step 5, Sections
+
+38. The strip of sections shows the one you are on as pressed in. Click another: the round below changes to its group, and what you had answered is applied.
+39. Each question says what the section plays and shows its typical bar as a small grid, the accents larger and orange, the soft notes smaller.
+40. A section can be asked whether a repeat should be "the same, or bigger, as the last time", how hard a fill should hit, or how steady it should be. A group with no notes says "Nothing to ask here: no drums play."
+41. In Fine-tune, tick "Leave this section as it is": the other controls turn grey. Untick it: they come back as they were.
+42. Tick "Add notes", go to Review, and "What to listen for" says what was added. Untick it, and they are gone.
+43. Open **Change A: …** above the round:
+    - **Split** at a bar in the middle: there is one more section, and the status line says how many.
+    - **Merge** joins a section to the one before. On the first section the button can't be clicked.
+    - **Move** changes where a section starts.
+    - **Rename** gives it a name, shown on the strip, and a group's letter. A section renamed "chorus" has "as the section is named" on the matching answer.
+    - A bar outside the section is refused by the browser.
+    - **Another take** adds one to the take's number, and the status line says "Take 1 of bars …".
+    - **New take of the song** adds one to the seed.
+    - This part stays open while you do these.
+44. After an edit, the groups you didn't touch keep their answers.
+45. On the last group, **Next group** can't be clicked.
+46. On the question that comes up (step 7), press Escape or click beside the box instead: you stay on the round, with the new question at its end, and the next click on **Next group** moves on.
+
+### Steps 6 and 7, Review and Download
+
+47. A group you haven't answered says "not asked yet", with **Answer A's questions**. One you have has **Change A's answers**. Each button takes you to that group, and **Change the drummer's answers** to Drummer.
+48. Change an answer from there, go back to **6 Review**, and the words and figures have changed.
+49. Download twice: the second file's number goes up by one. Choose the same file again and go through once more: the number goes on counting.
+50. The text on Download names the kit to play it on and what to listen for.
+51. Open the same song with the same kits, give the same answers with the same takes and seed, and download: the file is the same as the first.
+
+### Remap
+
+52. With no file chosen, **Remap** can't be clicked. A file chosen on one tab is chosen on the other.
+53. The steps at the top and the button "Last applied" go away on this tab, and come back on **Re-perform**, where you left off.
+54. Remap with **Korg volca beats** as the kit it came from, then as the kit that plays it, as in steps 28 and 29. It asks on the same page, and the line above says "1 question came up: answer below, then remap."
+55. Once every note has a place, it says how many notes it moved, lists what to listen for, and the button becomes **Download the file**.
+56. Change a kit, or choose another file: the answers and the download go away, and **Remap** is back.
+57. Change a kit while it is still working: nothing from before the change appears.
+
+### Delete and Change mode
+
+58. **Delete my file now** names your file and its number of bars. **Keep my file**, Escape and a click beside the box all change nothing.
+59. After deleting, the kits you chose on Kits are still chosen, every other answer is gone, and the downloads count from 1.
+60. Delete while a song is still opening: the page starts again as usual.
+61. With no file, **Change mode** goes straight to the chooser. With one, it asks first, naming the file. **Stay here** changes nothing. **Yes, change mode** goes to the chooser, and the browser's Back button doesn't bring your file back.
+62. Reload the page with a song open: it starts from step 1 with nothing kept.
+
+### Keyboard
+
+Without the mouse, with Tab, Shift+Tab, the arrow keys, Space, Enter and Escape:
+
+63. Tab goes through everything in the order you read it, each with a clear outline: Change mode, Last applied, the tab, the steps, the card, its Next button, Delete.
+64. On the tabs, the left and right arrows, Home and End switch between Re-perform and Remap. Tab goes past the tab that isn't showing.
+65. In a question the arrows move between its answers, and never into another question. On a slider they move it one step, and Home and End go to its ends.
+66. Each step you go to starts at its heading, at the top of the card: the next Tab goes to the first thing in it.
+67. After you click a section on the strip, you are still on it. After **Next group**, you are on the group's heading.
+68. Each box that opens starts on its safe button (Close, Answer it, Keep my file, Stay here), Tab stays inside it, and Escape takes you back to the button that opened it.
+
+### Screen reader
+
+With VoiceOver (Cmd+F5), or the one you use:
+
+69. Every button, list, slider and file box says what it is. Each answer is read with its line of description, and each slider with its words, such as "laid back".
+70. The steps say which is the current one, the strip which section is pressed, and the tabs which is selected.
+71. What happens is read out without moving you: the loading line, "Opened: …", "Applied: …", "Saved as …", and the red lines at once.
+72. The mascot, the stars and the icons say nothing. The small grid is read as "Its most typical bar" and the drums' steps.
+
+### A phone, and less motion
+
+73. On a phone, or with the window as narrow as it goes: nothing is cut off and the page doesn't scroll sideways, but for the small grid, which scrolls by itself when a bar is long. The steps and the sections wrap onto more lines.
+74. A box taller than the screen scrolls inside, with its title and buttons always in view.
+75. Turn on "Reduce motion" in the system's settings and reload: the mascot and the stars are still, buttons don't slide when pressed, and the box at the bottom right appears without sliding.
+76. Zoom to 200%: everything is still there and readable.
+
+### The other browsers
+
+77. Go through steps 1 to 12 once in each browser you care about: Safari, Firefox, and the phone's own.
 
 ## Sources
 
