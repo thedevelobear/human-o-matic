@@ -1,6 +1,6 @@
 # 0147. The Groove MIDI Dataset is credited beside the styles, and no tracked file says where it is kept
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - Tracked files can name the Groove MIDI Dataset as a source of the styles and credit it. `data/styles/NOTICE.md` sits beside the styles, as `data/maps/NOTICE.md` sits beside the maps. It cites Gillick, Roberts, Engel, Eck and Bamman, "Learning to Groove with Inverse Sequence Transformations", ICML 2019, and the dataset's page, and gives its licence, Creative Commons Attribution 4.0 International. The notice ships with the styles in the site's `app.zip`.

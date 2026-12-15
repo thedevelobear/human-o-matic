@@ -1,6 +1,6 @@
 # 0155. The first beat of a bar lifts each limb by its own amount, fitted on electronic kits
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - A note on its bar's first tick has `beat_one` in its part. One not typed soft and in no fill takes the style's `beat_one` for its limb ([ADR 0152](0152-each-note-has-the-limb-that-plays-it-and-the-kick-draws-a-noise-of-its-own-fitted-off-electronic-kits.md)) above its center, held as a cymbal's lift with the snare is ([ADR 0154](0154-a-cymbal-struck-with-the-snare-is-lifted-by-a-modelled-4.md)). Fills take none: their accents come from `fill_metric`.

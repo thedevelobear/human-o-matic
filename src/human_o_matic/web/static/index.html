@@ -68,6 +68,8 @@
       </div>
       <p id="engine-status" role="status" class="font-mono text-sm text-ink/75">Loading the engine</p>
       <button type="button" id="reload" class="retro-btn iridescent-pill text-ink font-display font-bold text-base px-6 py-2.5 rounded-2xl" hidden>Reload the page</button>
+      <!-- As the one in the page's header, for while the engine loads or if it can't. -->
+      <a id="loading-mode" href="/" class="retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold" hidden>Change mode</a>
     </div>
 
     <div id="app" class="flex-1 flex flex-col" hidden inert>
@@ -85,7 +87,11 @@
                 <p class="text-xs sm:text-sm font-mono text-ink/75 mt-1">Organic groove &amp; timing engine for robotic drum tracks</p>
               </div>
             </div>
-            <button type="button" id="last-applied" class="retro-btn self-start sm:self-center bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold" hidden>Nothing applied yet</button>
+            <div class="flex flex-wrap items-center gap-3 self-start sm:self-center">
+              <!-- Shown by app.js where the mode chooser is, above this page (ADR 0158). -->
+              <a id="change-mode" href="/" class="retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold" hidden>Change mode</a>
+              <button type="button" id="last-applied" class="retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold" hidden>Nothing applied yet</button>
+            </div>
           </div>
 
           <!-- The page's two tabs (ADR 0131): re-performing, whose steps the bar below lists, and
@@ -104,7 +110,6 @@
               <li><button type="button" data-step="sections" class="step retro-btn bg-cream hover:bg-white text-ink font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-xl flex items-center gap-1.5"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true" focusable="false"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="4" height="16" rx="1"/><rect x="16" y="4" width="5" height="16" rx="1"/></svg>5 Sections</button></li>
               <li><button type="button" data-step="review" class="step retro-btn bg-cream hover:bg-white text-ink font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-xl flex items-center gap-1.5"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true" focusable="false"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>6 Review</button></li>
               <li><button type="button" data-step="download" class="step retro-btn bg-cream hover:bg-white text-ink font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-xl flex items-center gap-1.5"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>7 Download</button></li>
-              <li><button type="button" data-step="feedback" class="step retro-btn bg-cream hover:bg-white text-ink font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-xl flex items-center gap-1.5"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true" focusable="false"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>8 Feedback</button></li>
             </ol>
           </nav>
         </header>
@@ -126,9 +131,9 @@
             </div>
             <p id="chosen" class="font-mono text-sm mb-4 empty:hidden"></p>
             <div class="mt-6 pt-4 border-t-2 border-dashed border-ink/25 text-sm text-ink/75">
-              <h3 class="font-display font-bold text-lg text-ink mb-2">Your file and your feedback</h3>
-              <p class="mb-2">Your MIDI file stays on your computer: it is processed in your browser and never uploaded. If you send feedback, we keep what you write and the kits and settings you used, until we delete it; the page never sends your file, its name or its notes. Your feedback is stored by our host, Netlify, which also records your IP address with it and checks it for spam with Akismet. Our host may keep request logs, under its own policy. The page loads its fonts from Google Fonts, which sees your IP address when it sends them. Only use files you have the right to use.</p>
-              <p>This site is run by its owner, who you can reach at thedevelobear@gmail.com. To have your feedback deleted, email that address.</p>
+              <h3 class="font-display font-bold text-lg text-ink mb-2">Your file</h3>
+              <p class="mb-2">Your MIDI file stays on your computer: it is processed in your browser and never uploaded. The page never sends your file, its name or its notes. Our host may keep request logs, under its own policy. The page loads its fonts from Google Fonts, which sees your IP address when it sends them. Only use files you have the right to use.</p>
+              <p>This site is run by its owner, who you can reach at thedevelobear@gmail.com.</p>
             </div>
           </div>
           <div class="cta">
@@ -260,59 +265,12 @@
           </div>
           <div class="cta">
             <button type="button" id="get" class="next retro-btn iridescent-pill text-ink font-display font-bold text-base sm:text-lg px-6 py-2.5 rounded-2xl inline-flex items-center gap-2.5">Download the file</button>
-            <button type="button" id="to-feedback" class="secondary retro-btn bg-parchment hover:bg-white text-ink font-bold text-sm sm:text-base px-5 py-2.5 rounded-xl inline-flex items-center gap-2" hidden>Next: Feedback <svg class="w-5 h-5" aria-hidden="true" focusable="false"><use href="#next"/></svg></button>
-          </div>
-          </section>
-
-          <section id="feedback" aria-labelledby="feedback-title" hidden>
-          <div class="card bg-cream retro-box-lg rounded-2xl p-4 sm:p-6 relative">
-            <h2 id="feedback-title" tabindex="-1" class="font-display text-2xl sm:text-3xl font-bold text-ink tracking-tight mb-4">Feedback</h2>
-            <p class="mb-4">If you like, say how it sounded. What you write is sent with the settings beside it, never your file, its name or its notes.</p>
-            <div class="grid gap-6 md:grid-cols-2">
-              <!-- The form Netlify Forms finds in the built page, with the honeypot it checks; the
-                   page posts the same six fields, URL-encoded, to / (js/feedback.js, ADR 0127). -->
-              <form id="feedback-form" name="feedback" method="post" data-netlify="true" netlify-honeypot="bot-field">
-                <input type="hidden" name="form-name" value="feedback">
-                <p hidden><label>Leave this empty: <input name="bot-field" autocomplete="off"></label></p>
-                <div class="field">
-                  <fieldset class="segments">
-                    <legend>How did it sound, from 1, poor, to 5, great?</legend>
-                    <div class="options">
-                      <input type="radio" id="rating-1" name="rating" value="1" required><label for="rating-1">1</label>
-                      <input type="radio" id="rating-2" name="rating" value="2"><label for="rating-2">2</label>
-                      <input type="radio" id="rating-3" name="rating" value="3"><label for="rating-3">3</label>
-                      <input type="radio" id="rating-4" name="rating" value="4"><label for="rating-4">4</label>
-                      <input type="radio" id="rating-5" name="rating" value="5"><label for="rating-5">5</label>
-                    </div>
-                  </fieldset>
-                </div>
-                <div class="field">
-                  <label for="comment">Comment, optional</label>
-                  <textarea id="comment" name="comment" rows="5" maxlength="2000" aria-describedby="comment-hint"></textarea>
-                  <p id="comment-hint" class="hint">Up to 2,000 characters.</p>
-                </div>
-                <div class="field">
-                  <label for="contact">How to reach you, optional</label>
-                  <input id="contact" name="contact" maxlength="200" autocomplete="email" aria-describedby="contact-hint">
-                  <p id="contact-hint" class="hint">Only if you'd like an answer. Up to 200 characters.</p>
-                </div>
-                <input type="hidden" name="settings">
-              </form>
-              <div>
-                <h3 id="settings-title" class="font-display font-bold text-xl mb-2">Sent with it</h3>
-                <pre id="feedback-settings" role="region" tabindex="0" aria-labelledby="settings-title" class="settings"></pre>
-              </div>
-            </div>
-            <p id="sent" role="status" class="font-mono text-sm mt-3 empty:hidden"></p>
-          </div>
-          <div class="cta">
-            <button id="send" form="feedback-form" class="next retro-btn iridescent-pill text-ink font-display font-bold text-base sm:text-lg px-6 py-2.5 rounded-2xl inline-flex items-center gap-2.5">Send feedback</button>
           </div>
           </section>
           </div>
 
           <!-- Remap: a file, its kits, the requests that came up and the download, with no
-               sections, style or feedback (ADR 0131). -->
+               sections or style (ADR 0131). -->
           <section id="remap" role="tabpanel" aria-labelledby="remap-tab" hidden>
           <div class="card bg-cream retro-box-lg rounded-2xl p-4 sm:p-6 relative">
             <h2 id="remap-title" tabindex="-1" class="font-display text-2xl sm:text-3xl font-bold text-ink tracking-tight mb-4">Remap to another kit</h2>
@@ -415,6 +373,23 @@
           <div class="modal-foot">
             <button value="keep" class="retro-btn bg-parchment hover:bg-white text-ink font-bold text-xs sm:text-sm px-4 py-2 rounded-xl" autofocus>Keep my file</button>
             <button value="delete" class="retro-btn bg-[#E2587A] text-ink font-bold text-xs sm:text-sm px-4 py-2 rounded-xl">Yes, delete it</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="mode-dialog" aria-labelledby="mode-title" aria-describedby="mode-what" class="modal bg-cream retro-box-lg rounded-2xl max-w-md w-[calc(100%-2rem)] text-ink">
+        <form method="dialog">
+          <div class="modal-head">
+            <div class="w-11 h-11 rounded-2xl iridescent-mesh border-2 border-ink shadow-[2px_2px_0px_#141218] flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" aria-hidden="true" focusable="false"><use href="#star"/></svg>
+            </div>
+            <h2 id="mode-title" class="font-display text-xl font-bold text-ink self-center">Change mode?</h2>
+          </div>
+          <div class="modal-body">
+            <p id="mode-what" class="text-sm text-ink/80"></p>
+          </div>
+          <div class="modal-foot">
+            <button value="stay" class="retro-btn bg-parchment hover:bg-white text-ink font-bold text-xs sm:text-sm px-4 py-2 rounded-xl" autofocus>Stay here</button>
+            <button value="change" class="retro-btn iridescent-pill text-ink font-bold text-xs sm:text-sm px-4 py-2 rounded-xl">Yes, change mode</button>
           </div>
         </form>
       </dialog>

@@ -1,6 +1,6 @@
 # 0149. The timing drift's spread is fitted on long takes played to a click
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - A folder's entry in the assignments file can say `drift = true`, but only with a `map`. That marks its files as played to a click at the tempo they give. Only these folders feed the drift fit, because a take's slow drift can be told from its tempo only against a click.

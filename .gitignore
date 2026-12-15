@@ -26,3 +26,10 @@ htmlcov/
 .idea/
 .vscode/
 .DS_Store
+
+# The Next.js app in site/: its packages, its build, and the static files build_site.py writes
+node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+site/public/

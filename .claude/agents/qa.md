@@ -20,7 +20,7 @@ Run them once, on the branch's tip. Commits before it don't have to pass on thei
 4. `uv run pyright`
 5. `HYPOTHESIS_PROFILE=ci uv run pytest -m "not private"`, as CI runs it. Note the number of tests.
 6. `uv run pytest -m private` and `uv run pytest private/tests`, when `private/` exists on this machine. Say how many tests ran and how many skipped.
-7. `uv run python tools/build_site.py build`, then `node --test tests/web/`, as CI runs them ([ADR 0112](../../docs/decisions/0112-node-with-no-npm-package-runs-the-pyodide-test-and-the-page-s-pure-module-tests.md)). Note the number of tests.
+7. `uv run python tools/build_site.py build`, then in `site/` `pnpm install --frozen-lockfile`, `pnpm run typecheck` and `pnpm run build`, then `node --test tests/web/` from the root, as CI runs them ([ADR 0112](../../docs/decisions/0112-node-with-no-npm-package-runs-the-pyodide-test-and-the-page-s-pure-module-tests.md)). Note the number of tests.
 8. Anything the milestone adds to run, such as the `human-o-matic` CLI on a generated MIDI file or the MCP server's tools, once it exists. Use files built in a temporary directory, and clean up.
 
 ## The review
@@ -31,7 +31,7 @@ Read the whole diff, not only the stat, then check it against the plan:
 - **The milestone's exit criteria.** Go through each one and say whether the diff and the tests show it met. Name the criteria that only the owner can judge, such as anything a listener must hear, and don't call those passing.
 - **Correctness.** Look for bugs in the changed code, such as off-by-one errors in ticks and bars, tempo and time-signature maps handled wrongly, events dropped on a round trip, and unmapped notes lost silently. Check that each property test tests what the plan says and could fail.
 - **Types and tests.** No new `# type: ignore` or `Any` without a comment saying why, and a test for each new behaviour.
-- **Dependencies.** Each new direct dependency is exact, `uv.lock` is committed with it, and the plan names it or an ADR does.
+- **Dependencies.** Each new direct dependency is exact, `uv.lock`, or `site/pnpm-lock.yaml` for the app's, is committed with it, and the plan names it or an ADR does.
 - **Docs.** Each decision has an ADR, the plan's progress table and sections are updated, and the ADRs follow `docs/README.md`: short, impersonal, and with no PR numbers.
 - **Agents and settings.** If the process changed, `AGENTS.md`, `.claude/agents/` and the ADRs agree with each other.
 

@@ -2,9 +2,8 @@
 request kind has a form, each HTML page has `lang`, a label on every input, alt text on every image
 and no inline script or style, the page's JavaScript keeps nothing in the browser's storage, writes
 no number of the vocabulary, applies a round only as the page moves on, and keeps its drafts
-until the song is opened again; the feedback form (PR 6), the page's only request with a body,
-has exactly the website plan's six fields in the copy Netlify Forms reads; and the favicon is the
-mascot without its arm (ADR 0141)."""
+until the song is opened again, and sends nothing: every request is a GET of the site's own files;
+and the favicon is the mascot without its arm (ADR 0141)."""
 
 import gzip
 import re
@@ -227,7 +226,14 @@ def test_the_page_shows_the_loading_view_alone_until_the_engine_is_ready() -> No
     assert "app" not in page.within["engine"]
     for inside in ("steps", "status", "file", "kits", "check", "drummer", "sections", "review"):
         assert "app" in page.within[inside], inside
-    for inside in ("download", "feedback", "feedback-form", "delete-box", "toast", "delete-dialog"):
+    for inside in (
+        "download",
+        "delete-box",
+        "toast",
+        "delete-dialog",
+        "change-mode",
+        "mode-dialog",
+    ):
         assert "app" in page.within[inside], inside
     for inside in ("tabs", "reperform", "remap"):
         assert "app" in page.within[inside], inside
@@ -237,9 +243,9 @@ def test_the_page_shows_the_loading_view_alone_until_the_engine_is_ready() -> No
 
 
 def test_the_page_has_two_tabs_and_remap_s_holds_a_file_its_kits_and_the_requests_alone() -> None:
-    # Re-perform, whose panel holds the eight steps and the feedback form, and Remap, whose panel
-    # holds a file picker, the two kits and a box for the requests that came up, as the ARIA
-    # tabs pattern marks them (ADR 0131).
+    # Re-perform, whose panel holds the seven steps, and Remap, whose panel holds a file picker,
+    # the two kits and a box for the requests that came up, as the ARIA tabs pattern marks them
+    # (ADR 0131).
     page = parsed(INDEX)
     by_id = {
         attributes["id"]: attributes for tag, attributes in page.elements if "id" in attributes
@@ -263,11 +269,35 @@ def test_the_page_has_two_tabs_and_remap_s_holds_a_file_its_kits_and_the_request
         assert by_id[panel]["aria-labelledby"] == f"{panel}-tab"
     assert "hidden" in by_id["remap"]
     assert "hidden" not in by_id["reperform"]
-    steps = ("file", "kits", "check", "drummer", "sections", "review", "download", "feedback")
-    for step in (*steps, "feedback-form"):
+    steps = ["file", "kits", "check", "drummer", "sections", "review", "download"]
+    assert [each["data-step"] for _, each in page.elements if "data-step" in each] == steps
+    for step in steps:
         assert "reperform" in page.within[step], step
     assert controls == ["remap-midi", "remap-from", "remap-to"]
     assert "remap-requests" in remap
+
+
+def test_change_mode_is_a_link_to_the_chooser_that_asks_first_when_a_file_is_open() -> None:
+    # It is hidden in the HTML and shown only under /manual/, where the app serves the page and the
+    # chooser is at / (ADR 0158), so the page served at / alone holds no link to itself. The loading
+    # view has one of its own, which asks nothing: no file is open while the engine loads.
+    page = parsed(INDEX)
+    links = {
+        attributes["id"]: attributes
+        for tag, attributes in page.elements
+        if tag == "a" and attributes.get("href") == "/"
+    }
+    text = (static_dir() / "js" / "app.js").read_text(encoding="utf-8")
+    asks = text[text.index('$("#change-mode").addEventListener') :]
+
+    assert set(links) == {"change-mode", "loading-mode"}
+    assert all("hidden" in link for link in links.values())
+    assert "loading" in page.within["loading-mode"]
+    assert '[$("#change-mode"), $("#loading-mode")]' in text
+    assert 'link.hidden = !location.pathname.startsWith("/manual/");' in text
+    assert asks.index("if (page.file) {") < asks.index("event.preventDefault();")
+    assert asks.index('returnValue === "change"') < asks.index('location.replace("/")')
+    assert text.count("location.replace") == 1
 
 
 def luminance(colour: str) -> float:
@@ -372,7 +402,6 @@ STORAGE = re.compile(r"\b(localStorage|sessionStorage|indexedDB|caches)\b")
 def test_the_page_s_javascript_keeps_nothing_in_the_browser_s_storage() -> None:
     own = {
         "app.js",
-        "feedback.js",
         "fields.js",
         "forms.js",
         "loading.js",
@@ -493,65 +522,7 @@ def test_app_js_keeps_the_drafts_until_the_song_is_opened_again() -> None:
     assert 0 <= edit.index('ask("update_sections"') < edit.index("if (failed(reply))") < sent < kept
 
 
-FEEDBACK = ["form-name", "bot-field", "rating", "comment", "contact", "settings"]
-"""The feedback form's fields, the website plan's section 6, in the page and in the request."""
-
-
-def feedback_form(text: str) -> Page:
-    """The feedback form of a page's HTML, parsed on its own."""
-    found = re.search(r'<form id="feedback-form".*?</form>', text, re.DOTALL)
-    assert found is not None
-    page = Page()
-    page.feed(found.group(0))
-    page.close()
-    return page
-
-
-def test_the_feedback_form_netlify_reads_has_exactly_section_6_s_fields() -> None:
-    # The page's form is the static copy Netlify's form detection reads from the built page, with
-    # its honeypot hidden from people, and the page's request posts the same six fields
-    # (ADR 0127); the limits are those feedback.js holds the request to.
-    text = INDEX.read_text(encoding="utf-8")
-    page = feedback_form(text)
-    [(tag, form), *rest] = page.elements
-    fields = [attributes for tag, attributes in rest if tag in ("input", "textarea", "select")]
-    by_name = {attributes["name"]: attributes for attributes in fields}
-    script = (static_dir() / "js" / "feedback.js").read_text(encoding="utf-8")
-    limits = re.search(r"LIMITS = \{ comment: (\d+), contact: (\d+) \}", script)
-    named = re.search(r"FIELDS = \[([^\]]*)\]", script)
-
-    assert text.count('<form id="feedback-form"') == text.count("data-netlify") == 1
-    assert (tag, form) == (
-        "form",
-        {
-            "id": "feedback-form",
-            "name": "feedback",
-            "method": "post",
-            "data-netlify": "true",
-            "netlify-honeypot": "bot-field",
-        },
-    )
-    assert list(dict.fromkeys(attributes["name"] for attributes in fields)) == FEEDBACK
-    assert named is not None
-    assert re.findall(r'"([\w-]+)"', named.group(1)) == FEEDBACK
-    assert by_name["form-name"] == {"type": "hidden", "name": "form-name", "value": "feedback"}
-    assert by_name["settings"] == {"type": "hidden", "name": "settings"}
-    assert "value" not in by_name["bot-field"]
-    assert re.search(r'<p hidden><label>[^<]*<input name="bot-field"', text)
-    ratings = [attributes for attributes in fields if attributes["name"] == "rating"]
-    assert [(rating["type"], rating["value"]) for rating in ratings] == [
-        ("radio", str(value)) for value in range(1, 6)
-    ]
-    assert "required" in ratings[0]
-    assert limits is not None
-    assert by_name["comment"]["maxlength"] == limits.group(1) == "2000"
-    assert by_name["contact"]["maxlength"] == limits.group(2) == "200"
-    assert [tag for tag, attributes in rest if attributes.get("name") == "comment"] == ["textarea"]
-
-
-def test_the_feedback_keeps_the_controls_by_controlvector_s_names() -> None:
-    # feedback.js keeps of each layer's controls only those a group's Fine-tune holds, which are
-    # every control of the engine's `ControlVector`, by its names.
+def test_a_group_s_fine_tune_holds_every_control_of_controlvector() -> None:
     text = (static_dir() / "js" / "forms.js").read_text(encoding="utf-8")
     block = re.search(
         r"^export const GROUP_CONTROLS = \[\n(.*?)^\];", text, re.MULTILINE | re.DOTALL
@@ -561,25 +532,31 @@ def test_the_feedback_keeps_the_controls_by_controlvector_s_names() -> None:
     assert sorted(re.findall(r'"(\w+)"', block.group(1))) == sorted(ControlVector.model_fields)
 
 
-def test_the_page_s_only_request_with_a_body_is_the_feedback_form() -> None:
-    # Every other fetch of the page's code takes a URL alone, a GET of the site's own files; the
-    # feedback form's is the one POST, its body URL-encoded by feedback.js (ADR 0127). Nothing
-    # else sends: no XMLHttpRequest, beacon, socket or form submitted by script.
-    posted: list[str] = []
+def test_the_page_sends_nothing() -> None:
+    # Every fetch of the page's code takes a URL alone, a GET of the site's own files, and nothing
+    # else sends: no XMLHttpRequest, beacon, socket, or form submitted by script or to a URL.
     for path in MODULES:
         code = COMMENT.sub("", path.read_text(encoding="utf-8"))
         every = len(re.findall(r"\bfetch\(", code))
-        plain = len(re.findall(r"\bfetch\([\w.\"-]+\)", code))
-        feedback = re.findall(r'\bfetch\("/", feedbackRequest\(values, page\.settings\)\)', code)
-        posted += [path.name] * len(feedback)
 
-        assert every == plain + len(feedback), path.name
+        assert every == len(re.findall(r"\bfetch\([\w.\"-]+\)", code)), path.name
         assert not re.search(r"XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\(", code)
-        assert ("POST" in code) == (path.name == "feedback.js"), path.name
-    assert posted == ["app.js"]
-    script = (static_dir() / "js" / "feedback.js").read_text(encoding="utf-8")
-    assert '"Content-Type": "application/x-www-form-urlencoded"' in script
-    assert "body: body.toString()" in script
+        assert "POST" not in code, path.name
+    for path in PAGES:
+        forms = [attributes for tag, attributes in parsed(path).elements if tag == "form"]
+        assert all(form.get("method", "dialog") == "dialog" for form in forms), path.name
+        assert not [form for form in forms if {"action", "data-netlify"} & set(form)], path.name
+
+
+def test_the_notice_names_no_feedback_and_one_reader_of_the_address_google_fonts() -> None:
+    # The site takes no feedback (ADR 0161), so nothing of the page speaks of it or its store.
+    text = " ".join(INDEX.read_text(encoding="utf-8").split())
+
+    assert "Your MIDI file stays on your computer" in text
+    assert not re.search(r"feedback|netlify|akismet", text, re.IGNORECASE)
+    assert re.findall(r"[^.>]*\bIP\b[^.]*", text) == [
+        " The page loads its fonts from Google Fonts, which sees your IP address when it sends them"
+    ]
 
 
 def test_a_remap_shows_nothing_of_a_call_a_file_or_kit_chosen_since_has_left_behind() -> None:

@@ -1,6 +1,6 @@
 # 0153. A cymbal run is played by one arm or two, and two cymbals together, or a cymbal with the snare, are strong
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - A rider run is still one drum's hits at most a half note apart ([ADR 0047](0047-roles-come-from-canonical-families-and-the-score.md)). How it is played:

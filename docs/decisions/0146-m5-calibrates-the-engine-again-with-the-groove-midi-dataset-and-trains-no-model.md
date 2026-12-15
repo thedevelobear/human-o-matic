@@ -1,6 +1,6 @@
 # 0146. M5 calibrates the engine again with the Groove MIDI Dataset and trains no model
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - M5 trains no model. There is no PyTorch, no `render/backends/neural.py` and no `train` tool, and the parametric engine stays the only backend.

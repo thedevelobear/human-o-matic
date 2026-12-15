@@ -194,7 +194,7 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
         wheels=tuple(stand_in(pin, pin.name.encode()) for pin in pins.wheels),
         tailwind=pins.tailwind,
     )
-    return build(folder / "site", folder / "downloads", stand_ins)
+    return build(folder / "site", folder / "downloads", stand_ins, folder / "public")
 
 
 def headers_for(text: str, path: str) -> list[tuple[str, str]]:
@@ -290,21 +290,23 @@ def test_the_page_s_own_files_name_only_google_fonts(site: Path) -> None:
     assert {path: found for path, found in named.items() if found} == {}
 
 
-def test_the_built_page_holds_the_feedback_form_netlify_reads(site: Path) -> None:
-    # Netlify's form detection parses the deployed index.html, which the build copies as it is:
-    # the form is in its HTML, though its step stays hidden until a download (ADR 0127). Its post
-    # to `/` is the site's own origin, which `connect-src 'self'` allows.
-    built = (site / "index.html").read_text(encoding="utf-8")
+def test_the_app_s_copy_is_the_built_site_without_netlify_s_headers(site: Path) -> None:
+    # The Next.js app serves it at /manual/ (ADR 0164): the page's own files as the repository has
+    # them, and the engine beside them, where the page's worker looks for it.
+    def files(folder: Path) -> dict[str, bytes]:
+        return {
+            path.relative_to(folder).as_posix(): path.read_bytes()
+            for path in folder.rglob("*")
+            if path.is_file()
+        }
 
-    assert built == (static_dir() / "index.html").read_text(encoding="utf-8")
-    assert (
-        built.count(
-            '<form id="feedback-form" name="feedback" method="post" data-netlify="true" '
-            'netlify-honeypot="bot-field">'
-        )
-        == 1
-    )
-    assert "connect-src 'self';" in EVERY_PATH["Content-Security-Policy"]
+    built = files(site)
+    copied = files(site.parent / "public" / "manual")
+
+    assert [path.name for path in (site.parent / "public").iterdir()] == ["manual"]
+    assert "_headers" in built
+    assert copied == {path: data for path, data in built.items() if path != "_headers"}
+    assert files(static_dir()).items() <= copied.items()
 
 
 def test_no_page_of_the_built_site_is_left_with_a_placeholder(site: Path) -> None:

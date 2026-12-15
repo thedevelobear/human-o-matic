@@ -1,6 +1,6 @@
 # 0154. A cymbal struck with the snare is lifted by a modelled 4
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - A rider or accent cymbal hit, not typed soft, that shares its grid point with a snare hit not typed soft has `with_snare` in its part. It takes a lift of the style's `with_snare`, 4, above its center, and a rider hit with the snare is strong and never swapped ([ADR 0153](0153-a-cymbal-run-is-played-by-one-arm-or-two-and-two-cymbals-together-or-a-cymbal-with-the-snare-are-strong.md)).
