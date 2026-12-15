@@ -36,7 +36,9 @@ Agent:  Taking that as maximum energy, tight, little light and shade: kick about
 - **Repeatable.** The same session and seed always give the same file. Another seed plays another take of the song, and another take of a section leaves the other sections as they were.
 - **Creative mode, off by default.** It lets a section add ghost notes, cymbals where it has few, a fill into the next section where it has none, flams, rimshots and chokes, only on drums the section plays. The agent turns it on only when you ask for notes the song lacks. Otherwise no note is added.
 
-Not included: a DAW bridge, a web UI or a built-in LLM. The connected agent asks the questions, so the server needs no API key. There is no live preview: you listen by dragging the exported MIDI file into the DAW. No piano or guitar.
+The same engine also runs as a website, entirely in the browser: the page asks the questions itself, and your MIDI file never leaves your computer.
+
+Not included: a DAW bridge or a built-in LLM. The connected agent, or the page, asks the questions, so there is no API key. A chat for the website, with an assistant that asks them, is being built. There is no live preview: you listen by dragging the exported MIDI file into the DAW. No piano or guitar.
 
 ## Install
 Needs [uv](https://docs.astral.sh/uv/), which provides Python 3.12, and Claude Code. The commands assume the checkout is at `~/Projects/human-o-matic`.
@@ -94,5 +96,17 @@ uv run pyright                   # types
 uv run pytest                    # all tests
 uv run pytest -m "not private"   # the tests CI runs
 ```
+
+The website is a Next.js app in `site/`, which serves the page of `src/human_o_matic/web/`. It needs Node at the version in `.nvmrc`, and pnpm:
+
+```sh
+uv run python tools/build_site.py build     # the page and the engine, for the browser
+cd site
+pnpm install --frozen-lockfile
+pnpm run build
+pnpm start                                  # http://localhost:3000
+```
+
+With the app built, `node --test tests/web/`, from the repository's root, runs the website's tests.
 
 Tests marked `private` read local-only files in the gitignored `private/` folder, and skip when they are missing. The contributor guide is [`AGENTS.md`](AGENTS.md), and the design decisions are in [`docs/`](docs/README.md).
