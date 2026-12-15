@@ -195,6 +195,9 @@ test("each page has lang, a label on every input, alt text on every image and hi
   }
   const { elements } = await manual();
   assert.equal(elements.filter(({ tag, at }) => tag === "input" && at.type === "file").length, 2);
+  // The owner's mascot, on the loading view and in the top bar.
+  const mascots = elements.filter(({ tag, at }) => tag === "svg" && at.class?.includes("animate-bob"));
+  assert.deepEqual(mascots.map((each) => [isIn("loading")(each), isIn("app")(each)]), [[true, false], [false, true]]);
 });
 
 test("each page loads only the site's own files and names no other origin to load from", async () => {
