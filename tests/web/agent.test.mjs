@@ -1,0 +1,244 @@
+// The chat's tool layer and its messages (ADRs 0144, 0157 and 0169 to 0172), on the pure modules the
+// page runs them from: only the agent's tools run, with their own arguments and the page's session
+// and file, a change waits for its card, whose words come from the arguments, the file's name never
+// leaves the page, and the calls since the user last said something are counted. The tools' names
+// and arguments are held to agent.json, which `build_site.py build` writes first.
+
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { test } from "node:test";
+
+import * as tools from "../../site/lib/agentTools.ts";
+import * as chat from "../../site/lib/chat.ts";
+
+const agent = JSON.parse(await readFile(new URL("../../site/app/api/chat/agent.json", import.meta.url), "utf8"));
+const section = (start, bars, group) => ({ start, bars, group, label: "", name: "" });
+const SONG = {
+  ...tools.noSong,
+  session: "0123456789ab",
+  toKit: "gm/default",
+  sections: [section(0, 8, "A"), section(8, 16, "B"), section(24, 8, "A"), section(32, 16, "B"), section(48, 1, "C")],
+};
+const MAPS = {
+  libraries: [
+    ["superior-drummer-3", "Superior Drummer 3"],
+    ["superior-drummer-2", "Superior Drummer 2"],
+    ["ezdrummer-3", "EZdrummer 3"],
+    ["gm", "General MIDI"],
+    ["korg-volca-beats", "Korg volca beats"],
+  ].map(([id, name]) => ({ id, name, kits: [{ map: `${id}/default`, name: "Default map", articulations: 2, low_confidence: 0 }] })),
+};
+
+/** An engine that answers every call with `reply` and keeps what it was asked. */
+function engineOf(reply = {}) {
+  const asked = [];
+  return { asked, engine: async (...call) => (asked.push(call), reply) };
+}
+
+test("the page runs the tools the build gives the agent, with their arguments, and no other", async () => {
+  const given = Object.fromEntries(agent.tools.map(({ name, schema }) => [name, Object.keys(schema.properties).toSorted()]));
+  const { kit_articulations: own, ...calls } = tools.CALLS;
+
+  assert.deepEqual(own, ["map"]);
+  assert.deepEqual(Object.fromEntries(Object.entries(calls).map(([name, names]) => [name, names.toSorted()])), given);
+  for (const name of ["export", "reset", "presets", "download", "list_maps", "constructor"]) {
+    const { engine, asked } = engineOf();
+    const { output } = await tools.runTool(name, {}, { engine, song: SONG, hasFile: true });
+    assert.deepEqual([output, asked], [{ error: `there is no tool ${name}` }, []]);
+  }
+});
+
+test("the page puts in the session and the file, whatever the agent names", async () => {
+  const { engine, asked } = engineOf({ decisions: [], sections: [], session_id: "aaaaaaaaaaaa", to_kit: "gm/default" });
+  const run = (tool, input, has = { song: SONG, hasFile: true }) => tools.runTool(tool, input, { engine, ...has });
+
+  await run("get_sections", { session_id: "ffffffffffff" });
+  const opened = await run("open_session", { from_map: "gm", to_map: null, name: "x.mid", midi_path: "/etc/passwd" });
+  await run("remap", { from_map: "gm", to_map: "gm", download: true, output_path: "/x.mid" });
+  const missing = [
+    await run("open_session", { from_map: "gm" }, { song: tools.noSong, hasFile: false }),
+    await run("get_sections", {}, { song: tools.noSong, hasFile: true }),
+  ];
+
+  assert.deepEqual(asked, [
+    ["get_sections", { session_id: SONG.session }, undefined],
+    ["open_session", { from_map: "gm", name: "your file" }, true],
+    ["remap", { from_map: "gm", to_map: "gm", name: "your file" }, true],
+  ]);
+  assert.equal(opened.song.session, "aaaaaaaaaaaa");
+  assert.deepEqual(missing.map(({ output }) => /^no (MIDI file is attached|song is open)/.test(output.error)), [true, true]);
+});
+
+test("each change waits for its card, and nothing else does", () => {
+  const changes = ["open_session", "update_sections", "set_hit_types", "set_style", "set_section_controls"];
+  const free = ["find_kits", "get_sections", "render", "kit_articulations", "remap", "offer_download"];
+
+  assert.deepEqual([...changes, ...free].filter((tool) => tools.needsApproval(tool, {})), changes);
+  assert.equal(tools.needsApproval("render", { take: 0 }), true);
+});
+
+test("a card says what its arguments do, each of them", () => {
+  const says = (tool, input, song = SONG) => tools.proposal(tool, input, song, MAPS);
+
+  assert.deepEqual(
+    says("set_section_controls", { section_ids: [8, 32, 48, 5], controls: { energy: 0.95, groove: 0.2, dynamic_range: null } }),
+    [
+      "Set B, bars 9 to 24 and bars 33 to 48; C, bar 49; the section at bar 6: " +
+        "energy 0.95, groove 0.20, dynamic range taken back",
+    ],
+  );
+  assert.deepEqual(says("set_section_controls", { controls: { skip: true, creative: true, arc: "build", ramp: 2 }, note: "loud" }), [
+    "Set the whole song: left as it came in, lets it add notes, arc build, ramp 2",
+    'Keep the note "loud"',
+  ]);
+  assert.deepEqual(says("open_session", { from_map: "gm", to_map: "ezdrummer-3/default", bpm: 120, track: 2 }, tools.noSong), [
+    "Open your file, made for General MIDI, to play through EZdrummer 3, at 120 BPM, the drums on track 2",
+  ]);
+  assert.match(says("open_session", { from_map: "nothing/here" })[1], /starts the song over/);
+  assert.deepEqual(
+    says("set_hit_types", {
+      hit_types: { snare: { soft_below: 60, accent_from: 110 }, kick: {}, hat: null },
+      grids: { "4,1": "8th_triplet" },
+      unmapped: { 99: "tom.3.hit", 98: "drop" },
+      substitutions: { "splash.1.hit": "crash.1.hit" },
+    }),
+    [
+      "Snare: soft below velocity 60, accents from velocity 110",
+      "Kick: every note normal",
+      "Hat: answer taken back",
+      "Bar 5, beat 2: read as 8th triplet",
+      "Note 98: left out",
+      "Note 99: played as tom.3.hit",
+      "Splash.1.hit: played as crash.1.hit",
+    ],
+  );
+  assert.deepEqual(
+    says("update_sections", {
+      ops: [
+        { op: "split", at: 12 },
+        { op: "merge", start: 24 },
+        { op: "move", start: 8, to: 10 },
+        { op: "rename", start: 8, name: "chorus", group: "B" },
+      ],
+    }),
+    [
+      "Start a section at bar 13",
+      "Join the section at bar 25 to the one before it",
+      "Move the start of the section at bar 9 to bar 11",
+      'Name the section at bar 9: name "chorus", group "B"',
+    ],
+  );
+  assert.deepEqual(says("set_style", { style: "loose", seed: 3, tightness: 0.5 }), [
+    "Drummer: loose",
+    "Set the whole song: tightness 0.50",
+    "Play the whole song in another take, seed 3",
+  ]);
+  assert.deepEqual(says("render", { section_ids: [0], take: 2 }), ["Play A, bars 1 to 8 as take 2"]);
+});
+
+test("find_kits gives the closest kits, by a name, its spelling or its initials, and none unlike it", () => {
+  const closest = (query) => tools.closestKits(MAPS, query).map(({ map }) => map.split("/")[0]);
+
+  assert.deepEqual(closest("Superior Drummer 3").slice(0, 2), ["superior-drummer-3", "superior-drummer-2"]);
+  assert.equal(closest("ez drummer 3")[0], "ezdrummer-3");
+  assert.equal(closest("SD3")[0], "superior-drummer-3");
+  assert.equal(closest("general midi")[0], "gm");
+  assert.deepEqual(closest("my cat"), []);
+  assert.deepEqual(closest(""), []);
+});
+
+test("a download is offered once nothing is open, with what to listen for", async () => {
+  const request = { kind: "conversion", message: "", options: [], details: {} };
+  const offer = async (kind, reply, song = SONG) =>
+    (await tools.runTool("offer_download", { kind }, { engine: engineOf(reply).engine, song, hasFile: true })).output;
+  const rendered = {
+    decisions: [],
+    summary: { conversion: { changed: [] }, creative: null, guards: {} },
+    sections: [{ label: "bars 1 to 8", says: ["quiet"], stats: { many: 1 } }],
+  };
+  const remapped = (summary) => ({ ...SONG, remap: { args: {}, summary } });
+
+  assert.deepEqual(await offer("humanized", rendered), {
+    offered: "humanized",
+    to_kit: "gm/default",
+    summary: { conversion: { changed: [] }, creative: null },
+    sections: [{ label: "bars 1 to 8", says: ["quiet"] }],
+  });
+  assert.deepEqual(await offer("humanized", { decisions: [request], sections: [] }), { decisions: [request] });
+  assert.match((await offer("humanized", rendered, tools.noSong)).error, /no song is open/);
+  assert.match((await offer("remapped", {})).error, /nothing is remapped/);
+  assert.match((await offer("remapped", {}, remapped(null))).error, /waits for its requests/);
+  assert.deepEqual(await offer("remapped", {}, remapped({ notes: 1 })), { offered: "remapped", summary: { notes: 1 } });
+});
+
+test("a form answers the requests with a call of its own, and the agent is told what it set", () => {
+  const unmapped = { kind: "unmapped_notes", message: "", options: [], details: { notes: [{ pitch: 98 }] } };
+  const tempo = { kind: "tempo", message: "", options: [], details: {} };
+  const opening = tools.learned(tools.noSong, "open_session", { from_map: "gm", name: "your file" }, { decisions: [tempo] });
+  const remap = { from_map: "gm", to_map: "gm", unmapped: { 99: "drop" } };
+  const remapping = tools.learned(SONG, "remap", remap, { decisions: [unmapped] });
+  const answered = tools.formCall(remapping, { "unmapped.98": "tom.1.hit" });
+
+  assert.equal(opening.session, null);
+  assert.deepEqual(tools.formCall(opening, { bpm: "98" }), {
+    tool: "open_session",
+    input: { from_map: "gm", name: "your file", bpm: 98 },
+  });
+  assert.deepEqual(answered, { tool: "remap", input: { ...remap, unmapped: { 99: "drop", 98: "tom.1.hit" } } });
+  assert.equal(
+    tools.formMessage(tools.proposal(answered.tool, answered.input, remapping, MAPS), []),
+    "From the form: Move your file from General MIDI to General MIDI. Note 98: played as tom.1.hit. " +
+      "Note 99: left out. No request is left open.",
+  );
+  assert.deepEqual([tools.declined(""), tools.declined("softer")], ["the user declined", 'the user declined. They said: "softer"']);
+});
+
+const text = (said) => ({ type: "text", text: said });
+const call = (tool, state, more = {}) => ({ type: `tool-${tool}`, toolCallId: `${tool}-${state}`, state, input: {}, ...more });
+const user = (...parts) => ({ id: "u", role: "user", parts });
+const assistant = (...parts) => ({ id: "a", role: "assistant", parts });
+
+test("the calls are counted since the user's last message, or their last answer to a question", () => {
+  const done = call("render", "output-available");
+  const invalid = { type: "dynamic-tool", toolName: "nothing", toolCallId: "x", state: "output-error", input: {} };
+  const counted = (...parts) => chat.callsSince([user(text("a")), assistant(done, done), user(text("b")), assistant(...parts)]);
+
+  assert.equal(counted(), 0);
+  assert.equal(counted(done, text("c"), invalid, done), 3);
+  assert.equal(counted(done, done, call("ask", "output-available"), done), 1);
+  assert.equal(counted(done, call("ask", "output-error")), 2);
+  assert.equal(chat.questionsAsked([assistant(call("ask", "output-available"), call("ask", "input-available"), done)]), 2);
+});
+
+test("a call waits only in the last message, and leaves the page closed", () => {
+  const pending = call("set_style", "input-available");
+  const cut = call("render", "input-streaming");
+  const messages = [user(text("a")), assistant(pending, cut)];
+  const sent = chat.outgoing([...messages, user(text("b"))], undefined);
+
+  assert.deepEqual(chat.waiting(messages), [pending]);
+  assert.deepEqual(chat.waiting([...messages, user(text("b"))]), []);
+  assert.equal(sent[1].parts.length, 1);
+  assert.deepEqual([sent[1].parts[0].state, sent[1].parts[0].errorText], [
+    "output-error",
+    "not run: the user wrote the next message instead",
+  ]);
+});
+
+test("the file's name never leaves the page, wherever the user typed it", () => {
+  const name = "My Song (v2).mid";
+  const answer = call("ask", "output-available", { output: { answer: "it is my song (V2).MID" } });
+  const no = call("set_style", "output-available", { output: tools.declined(`not for ${name}`) });
+  const sent = JSON.stringify(chat.outgoing([user(text(`open ${name}, ${name}!`)), assistant(answer, no)], name));
+
+  assert.doesNotMatch(sent, /my song/i);
+  assert.equal(sent.split("your file").length - 1, 4);
+});
+
+test("only the last section table is sent whole", () => {
+  const table = (at) => call("get_sections", "output-available", { toolCallId: at, output: { sections: [at] } });
+  const [, first, , second] = chat.outgoing([user(text("a")), assistant(table("1")), user(text("b")), assistant(table("2"))], "x.mid");
+
+  assert.deepEqual(Object.keys(first.parts[0].output), ["note"]);
+  assert.deepEqual(second.parts[0].output, { sections: ["2"] });
+});

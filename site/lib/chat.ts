@@ -1,0 +1,110 @@
+// The chat's messages, for the page and its route alike: what leaves the page, what is left to run,
+// and how many calls a message of the user's has led to. It touches no DOM and no package, so
+// `node --test` loads it.
+
+import type { UIMessage } from "ai";
+
+/** What the model and the engine know the user's file by: its name never leaves the page. */
+export const FILE_NAME = "your file";
+
+/** A call of a tool, as a part of the assistant's message holds it. */
+export interface Call {
+  type: string;
+  /** Only on a call the route refused, such as one of a tool there isn't. */
+  toolName?: string;
+  toolCallId: string;
+  state: "input-streaming" | "input-available" | "output-available" | "output-error";
+  input?: any;
+  output?: any;
+  errorText?: string;
+}
+
+/** The most calls of the agent's one message of the user's leads to: a start, until the evals
+ * measure what the questions need (ADR 0171). */
+export const MOST_CALLS = 6;
+
+export function isCall(part: { type: string }): part is Call {
+  return part.type.startsWith("tool-") || part.type === "dynamic-tool";
+}
+
+/** The calls of a message, in order. */
+export function callsOf({ parts }: UIMessage): Call[] {
+  return (parts as { type: string }[]).filter(isCall);
+}
+
+export function toolOf(call: Call): string {
+  return call.toolName ?? call.type.slice("tool-".length);
+}
+
+/** How many calls the agent has made since the user last said something: a message, or an answer to
+ * one of its questions. */
+export function callsSince(messages: UIMessage[]): number {
+  const last = messages.findLastIndex(({ role }) => role === "user");
+  let calls = 0;
+  for (const part of messages.slice(last + 1).flatMap(({ parts }) => parts)) {
+    if (isCall(part)) {
+      calls = toolOf(part) === "ask" && part.state === "output-available" ? 0 : calls + 1;
+    }
+  }
+  return calls;
+}
+
+/** The calls waiting for an answer, which only the last message's do: once the user writes on, an
+ * earlier one is closed. */
+export function waiting(messages: UIMessage[]): Call[] {
+  const last = messages.at(-1);
+  return last?.role === "assistant" ? callsOf(last).filter(({ state }) => state === "input-available") : [];
+}
+
+/** How many questions the agent has asked with `ask`. */
+export function questionsAsked(messages: UIMessage[]): number {
+  const asked = (call: Call) => toolOf(call) === "ask" && !["input-streaming", "output-error"].includes(call.state);
+  return messages.flatMap(callsOf).filter(asked).length;
+}
+
+/** The messages with every call still unanswered closed with `why`, and one cut short as it was
+ * written left out, since the model can't be sent a call with no answer. */
+export function closed<Message extends UIMessage>(messages: Message[], why: string): Message[] {
+  return messages.map((message) => ({
+    ...message,
+    parts: message.parts
+      .filter((part) => !isCall(part) || part.state !== "input-streaming")
+      .map((part) =>
+        isCall(part) && part.state === "input-available" ? { ...part, state: "output-error", errorText: why } : part,
+      ) as Message["parts"],
+  }));
+}
+
+const OLDER = "an older reply, left out: the last get_sections has the sections as they are";
+
+/** `value` with `change` made to each text in it. */
+function texts(value: unknown, change: (text: string) => string): unknown {
+  if (typeof value === "string") {
+    return change(value);
+  }
+  if (Array.isArray(value)) {
+    return value.map((each) => texts(each, change));
+  }
+  return value && typeof value === "object"
+    ? Object.fromEntries(Object.entries(value).map(([key, each]) => [key, texts(each, change)]))
+    : value;
+}
+
+/** The messages as they leave the page: every call closed, the file's name, `name`, replaced
+ * wherever the user typed it, and of the `get_sections` replies, which are long, only the last. */
+export function outgoing(messages: UIMessage[], name: string | undefined): UIMessage[] {
+  const tables = messages.flatMap(callsOf).filter((call) => toolOf(call) === "get_sections" && call.output);
+  const last = tables.at(-1);
+  const short = messages.map((message) => ({
+    ...message,
+    parts: message.parts.map((part) =>
+      isCall(part) && part !== last && tables.includes(part) ? { ...part, output: { note: OLDER } } : part,
+    ) as UIMessage["parts"],
+  }));
+  const sent = closed(short, "not run: the user wrote the next message instead");
+  if (!name) {
+    return sent;
+  }
+  const pattern = new RegExp(name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), "gi");
+  return texts(sent, (text) => text.replace(pattern, FILE_NAME)) as UIMessage[];
+}
