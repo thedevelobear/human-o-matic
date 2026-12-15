@@ -137,9 +137,7 @@ def _app_files(root: Path) -> Iterator[Path]:
                 yield found
 
 
-def build(
-    public: Path = PUBLIC, downloads: Path = DOWNLOADS, pins: Pins | None = None
-) -> Path:
+def build(public: Path = PUBLIC, downloads: Path = DOWNLOADS, pins: Pins | None = None) -> Path:
     """Write the engine into `public`, the app's static files, replacing what it held, and return
     the engine's folder."""
     pins = pins or read_pins()
