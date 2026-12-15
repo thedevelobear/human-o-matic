@@ -477,10 +477,12 @@ body .hint {
   font-size: 0.8125rem;
 }
 
-/* A question's card, the design's fieldset with its legend. */
+/* A question's card, the design's fieldset with its legend. A browser keeps a fieldset as wide as
+   its widest part unless told otherwise, which a piano roll makes wider than a phone. */
 
 body main fieldset {
   position: relative;
+  min-width: 0;
   margin: 1.75rem 0 1.25rem;
   padding: 1rem 1.25rem;
   border: 2px solid var(--color-ink);

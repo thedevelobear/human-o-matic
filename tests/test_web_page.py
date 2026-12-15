@@ -173,6 +173,17 @@ def test_nothing_moves_unless_the_reader_allows_motion() -> None:
     assert tailwind == {"animate-bob", "animate-sparkle"}
 
 
+def test_a_question_fits_a_phone_and_its_grid_scrolls_by_itself() -> None:
+    # A fieldset is as wide as its widest part unless told otherwise, and a grid is wider than a
+    # phone. Not every browser's Tab stops on a box that scrolls and has no tabindex.
+    css = CSS.read_text(encoding="utf-8")
+    roll = (COMPONENTS / "manual" / "Roll.tsx").read_text(encoding="utf-8")
+
+    assert re.search(r"^body main fieldset \{[^}]*\bmin-width: 0;", css, re.MULTILINE)
+    assert re.search(r"^\.roll \{[^}]*\boverflow-x: auto;", css, re.MULTILINE)
+    assert "tabIndex={scrolls ? 0 : undefined}" in roll
+
+
 STORAGE = re.compile(r"\b(localStorage|sessionStorage|indexedDB|caches)\b")
 """The browser's storage, which the page never uses (the website plan's section 8)."""
 

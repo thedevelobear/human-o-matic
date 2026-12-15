@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { noteGrid } from "../../lib/questions.js";
 
@@ -11,23 +11,33 @@ const HITS: Record<string, readonly [kind: string, twelfths: number]> = {
 };
 
 /** A section's pattern, its most typical bar from `get_sections`, as a piano roll: a lane a drum,
- * a column a step, the beats' lines heavier, and a square a hit. Its colours are site.css's. */
+ * a column a step, the beats' lines heavier, and a square a hit. Its colours are site.css's.
+ * Where it is wider than its card it scrolls, and Tab stops on it, for the arrow keys. */
 export function Roll({ lines }: { lines: string[] }) {
   const accent = useId();
+  const box = useRef<HTMLDivElement>(null);
+  const [scrolls, setScrolls] = useState(false);
+  useEffect(() => {
+    const roll = box.current!;
+    const sizes = new ResizeObserver(() => setScrolls(roll.scrollWidth > roll.clientWidth));
+    sizes.observe(roll);
+    sizes.observe(roll.firstElementChild!);
+    return () => sizes.disconnect();
+  }, []);
   const { rows, perBeat }: { rows: { drum: string; cells: string[] }[]; perBeat: number } = noteGrid(lines);
   const steps = Math.max(1, ...rows.map(({ cells }) => cells.length));
   const size = Math.max(10, Math.min(20, Math.floor(480 / steps)));
   const names = 12 + 7 * Math.max(0, ...rows.map(({ drum }) => drum.length));
   const [width, height] = [names + steps * size, rows.length * size];
   return (
-    <div className="roll">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        width={width}
-        height={height}
-        role="img"
-        aria-label={`Its most typical bar: ${lines.map((line) => line.trim()).join("; ")}`}
-      >
+    <div
+      ref={box}
+      className="roll"
+      role="img"
+      aria-label={`Its most typical bar: ${lines.map((line) => line.trim()).join("; ")}`}
+      tabIndex={scrolls ? 0 : undefined}
+    >
+      <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} aria-hidden="true">
         <linearGradient id={accent} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#F28D35" />
           <stop offset="100%" stopColor="#E2587A" />
