@@ -1,6 +1,6 @@
 # 0148. The Groove MIDI Dataset's velocities join the shared fit
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - The Groove MIDI Dataset's grooves join the velocity fit the three styles share ([ADR 0065](0065-velocities-are-fitted-once-and-shared-by-the-three-styles.md)), by energy rank like the rest. The fit draws on 5,469 grooves from 7 folders and 32 packs, up from 3,321 grooves from 6 folders and 22 packs.

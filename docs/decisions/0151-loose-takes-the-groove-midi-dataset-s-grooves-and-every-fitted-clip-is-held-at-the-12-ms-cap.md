@@ -1,6 +1,6 @@
 # 0151. `loose` takes the Groove MIDI Dataset's grooves, and every fitted clip is held at the 12 ms cap
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - The Groove MIDI Dataset's grooves join the timing fits under the same rules as any other ([ADR 0060](0060-a-groove-held-to-the-grid-is-left-out-of-timing.md), [ADR 0064](0064-grooves-the-grid-does-not-fit-are-left-out-of-the-timing-fits.md)), and the bands stay cut at 3 and 6 ms ([ADR 0067](0067-the-bands-are-cut-at-3-and-6-ms.md)).

@@ -32,9 +32,9 @@ What was decided, specifically enough to check the code against.
 ### Plans
 | Plan | Status |
 |---|---|
-| [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M5 in review, its gate, the owner's second listening on their own kit, after the limb dynamics, waiting. |
+| [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, and M9, the agentic chat, in progress. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. |
-| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Planned. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change; its open choices wait for the owner. |
+| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PR 1, `feat/chat-shell`, in progress; some choices still wait for the owner. |
 
 ### Research
 | Page | Compares |
@@ -190,14 +190,14 @@ What was decided, specifically enough to check the code against.
 | [0143](decisions/0143-the-agentic-chat-is-milestone-m9-built-after-m5.md) | The agentic chat is milestone M9, built after M5: a screen to choose the manual or the agentic workflow, and a chat with an agent that changes nothing without the user's approval | Accepted |
 | [0144](decisions/0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md) | The site gains an agentic mode with an LLM agent, amending "no built-in LLM" for M9 only, on free models within AI Gateway's monthly free credit alone, with the plan's answer to each risk that ruled it out and its evals run by hand | Accepted |
 | [0145](decisions/0145-m9-is-built-in-next-js-with-the-vercel-ai-sdk.md) | M9 is built in Next.js with the Vercel AI SDK, its npm packages pinned at exact versions, amending the site's no npm package and no library; Netlify's `_headers` and Tailwind's standalone CLI wait for the host and the CSS to be chosen | Accepted |
-| [0146](decisions/0146-m5-calibrates-the-engine-again-with-the-groove-midi-dataset-and-trains-no-model.md) | M5 calibrates the engine again with the Groove MIDI Dataset and trains no model | Proposed |
-| [0147](decisions/0147-the-groove-midi-dataset-is-credited-beside-the-styles-and-no-tracked-file-says-where-it-is-kept.md) | The Groove MIDI Dataset is credited beside the styles, and no tracked file says where it is kept | Proposed |
-| [0148](decisions/0148-the-groove-midi-dataset-s-velocities-join-the-shared-fit.md) | The Groove MIDI Dataset's velocities join the shared fit | Proposed |
-| [0149](decisions/0149-the-timing-drift-s-spread-is-fitted-on-long-takes-played-to-a-click.md) | The timing drift's spread is fitted on long takes played to a click | Proposed |
-| [0150](decisions/0150-the-fills-accents-and-crescendo-are-fitted-on-files-labelled-fills-and-the-crescendo-is-held-at-17.md) | The fills' accents and crescendo are fitted on files labelled fills, and the crescendo is held at 17 | Proposed |
-| [0151](decisions/0151-loose-takes-the-groove-midi-dataset-s-grooves-and-every-fitted-clip-is-held-at-the-12-ms-cap.md) | `loose` takes the Groove MIDI Dataset's grooves, and every fitted clip is held at the 12 ms cap | Proposed |
-| [0152](decisions/0152-each-note-has-the-limb-that-plays-it-and-the-kick-draws-a-noise-of-its-own-fitted-off-electronic-kits.md) | Each note has the limb that plays it, and the kick draws a noise of its own, fitted on the folders not played on an electronic kit | Proposed |
-| [0153](decisions/0153-a-cymbal-run-is-played-by-one-arm-or-two-and-two-cymbals-together-or-a-cymbal-with-the-snare-are-strong.md) | A cymbal run is played by one arm or two, and two cymbals together, or a cymbal with the snare, are strong | Proposed |
-| [0154](decisions/0154-a-cymbal-struck-with-the-snare-is-lifted-by-a-modelled-4.md) | A cymbal struck with the snare is lifted by a modelled 4 | Proposed |
-| [0155](decisions/0155-the-first-beat-of-a-bar-lifts-each-limb-by-its-own-amount-fitted-on-electronic-kits.md) | The first beat of a bar lifts each limb by its own amount, fitted on electronic kits | Proposed |
-| [0156](decisions/0156-soft-notes-play-from-70-up-to-just-under-their-drum-s-normal-notes.md) | Soft notes play from 70 up to just under their drum's normal notes | Proposed |
+| [0146](decisions/0146-m5-calibrates-the-engine-again-with-the-groove-midi-dataset-and-trains-no-model.md) | M5 calibrates the engine again with the Groove MIDI Dataset and trains no model | Accepted |
+| [0147](decisions/0147-the-groove-midi-dataset-is-credited-beside-the-styles-and-no-tracked-file-says-where-it-is-kept.md) | The Groove MIDI Dataset is credited beside the styles, and no tracked file says where it is kept | Accepted |
+| [0148](decisions/0148-the-groove-midi-dataset-s-velocities-join-the-shared-fit.md) | The Groove MIDI Dataset's velocities join the shared fit | Accepted |
+| [0149](decisions/0149-the-timing-drift-s-spread-is-fitted-on-long-takes-played-to-a-click.md) | The timing drift's spread is fitted on long takes played to a click | Accepted |
+| [0150](decisions/0150-the-fills-accents-and-crescendo-are-fitted-on-files-labelled-fills-and-the-crescendo-is-held-at-17.md) | The fills' accents and crescendo are fitted on files labelled fills, and the crescendo is held at 17 | Accepted |
+| [0151](decisions/0151-loose-takes-the-groove-midi-dataset-s-grooves-and-every-fitted-clip-is-held-at-the-12-ms-cap.md) | `loose` takes the Groove MIDI Dataset's grooves, and every fitted clip is held at the 12 ms cap | Accepted |
+| [0152](decisions/0152-each-note-has-the-limb-that-plays-it-and-the-kick-draws-a-noise-of-its-own-fitted-off-electronic-kits.md) | Each note has the limb that plays it, and the kick draws a noise of its own, fitted on the folders not played on an electronic kit | Accepted |
+| [0153](decisions/0153-a-cymbal-run-is-played-by-one-arm-or-two-and-two-cymbals-together-or-a-cymbal-with-the-snare-are-strong.md) | A cymbal run is played by one arm or two, and two cymbals together, or a cymbal with the snare, are strong | Accepted |
+| [0154](decisions/0154-a-cymbal-struck-with-the-snare-is-lifted-by-a-modelled-4.md) | A cymbal struck with the snare is lifted by a modelled 4 | Accepted |
+| [0155](decisions/0155-the-first-beat-of-a-bar-lifts-each-limb-by-its-own-amount-fitted-on-electronic-kits.md) | The first beat of a bar lifts each limb by its own amount, fitted on electronic kits | Accepted |
+| [0156](decisions/0156-soft-notes-play-from-70-up-to-just-under-their-drum-s-normal-notes.md) | Soft notes play from 70 up to just under their drum's normal notes | Accepted |

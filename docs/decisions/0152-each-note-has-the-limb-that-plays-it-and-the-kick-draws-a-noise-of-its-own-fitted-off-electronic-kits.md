@@ -1,6 +1,6 @@
 # 0152. Each note has the limb that plays it, and the kick draws a noise of its own, fitted on the folders not played on an electronic kit
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - **Limbs.** `instruments/drums.py` gives each note's part a `body`, the limb that plays it:

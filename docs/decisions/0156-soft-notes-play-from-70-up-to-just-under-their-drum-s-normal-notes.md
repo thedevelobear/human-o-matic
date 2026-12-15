@@ -1,6 +1,6 @@
 # 0156. Soft notes play from 70 up to just under their drum's normal notes
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - A soft-typed note's center runs from `soft`, 70, up to its top, its role's normal center at the note's energy less `soft_sd`. Where the top is under 70, the center starts at the top. In `render/compiler.py`'s `soft_center`:

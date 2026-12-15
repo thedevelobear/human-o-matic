@@ -1,6 +1,6 @@
 # 0150. The fills' accents and crescendo are fitted on files labelled fills, and the crescendo is held at 17
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 
 - **Labels.** A folder of performed MIDI can hold an `info.csv` with the columns `midi_filename` and `beat_type`, as the Groove MIDI Dataset does. `tools/calibrate.py` reads it, and each groove of a file takes that file's label, `beat` or `fill`. A folder without one is read as before.
