@@ -3,7 +3,7 @@ import { CARD, HEADING, MAIN, Page, SECONDARY } from "../components/Page";
 /** The mode chooser (ADR 0158). It loads nothing of the engine. */
 export default function Chooser() {
   return (
-    <Page title="human-o-matic">
+    <Page>
       <h2 className={`${HEADING} mb-6`}>How do you want to work?</h2>
       <div className="grid gap-6 sm:grid-cols-2">
         <section aria-labelledby="manual" className={`${CARD} flex flex-col items-start gap-4`}>

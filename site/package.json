@@ -4,8 +4,8 @@
   "type": "module",
   "packageManager": "pnpm@12.15.0",
   "scripts": {
-    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev --webpack",
-    "build": "NEXT_TELEMETRY_DISABLED=1 next build --webpack",
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
     "start": "NEXT_TELEMETRY_DISABLED=1 next start",
     "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit"
   },

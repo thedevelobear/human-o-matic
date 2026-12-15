@@ -1,7 +1,7 @@
 // The Next.js app as `next start` serves it (the M9 plan's PR 1): the headers of every page and of
 // each of the manual page's and engine's files, those files being the repository's and the build's,
-// and the mode chooser loading nothing of the engine. The build and `pnpm run build` in `site/` run
-// first.
+// a nonce on every script of a page, and the mode chooser loading nothing of the engine. The build
+// and `pnpm run build` in `site/` run first.
 
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -104,25 +104,54 @@ test("the app serves the manual page and its engine as built, with the headers _
   assert.deepEqual(own.filter((file) => !files.includes(file)), []);
 });
 
-test("every page of the app gets the same headers, its script-src without 'unsafe-inline'", async () => {
-  for (const [path, found] of [["/", 200], ["/chat/", 200], ["/nothing-here/", 404]]) {
-    const { status, headers } = await served(path);
-    assert.equal(status, found, path);
-    holds(headers, expected("/index.html"), path);
-    assert.doesNotMatch(Object.fromEntries(headers)["content-security-policy"], /'unsafe-inline'|'unsafe-eval'/);
+/** The app's pages, the not-found page among them, each with the status it is sent with. */
+const PAGES = [["/", 200], ["/chat/", 200], ["/nothing-here/", 404]];
+
+test("each page of the app has the headers of _headers, its CSP with a nonce in place of the engine's needs", async () => {
+  const [, policy] = expected("/index.html").find(([name]) => name === "Content-Security-Policy");
+  const others = expected("/index.html").filter(([name]) => name !== "Content-Security-Policy");
+
+  assert.doesNotMatch(policy, /unsafe-inline/);
+  for (const [path, found] of PAGES) {
+    const nonces = [];
+    for (const { status, headers } of [await served(path), await served(path)]) {
+      const sent = Object.fromEntries(headers);
+      const csp = sent["content-security-policy"];
+      const [, nonce] = csp.match(/'nonce-([\w+/=]{22,})'/);
+      nonces.push(nonce);
+
+      assert.equal(status, found, path);
+      holds(headers, others, path);
+      assert.equal(csp, policy.replace("'wasm-unsafe-eval'", `'nonce-${nonce}'`).replace("worker-src 'self'; ", ""), path);
+      assert.match(sent["cache-control"], /no-store/, path);
+    }
+    assert.notEqual(nonces[0], nonces[1], `${path}: each request has a nonce of its own`);
   }
 });
 
-test("no page of the app holds an inline script, style or handler, which its CSP would refuse", async () => {
-  const folder = new URL(".next/server/pages/", app);
-  const pages = (await filesOf(folder)).filter((file) => file.endsWith(".html"));
+test("every script of a page carries the nonce its CSP names, and no page holds an inline style or handler", async () => {
+  for (const [path] of PAGES) {
+    const { headers, body } = await served(path);
+    const html = body.toString();
+    const [, nonce] = Object.fromEntries(headers)["content-security-policy"].match(/'nonce-([^']+)'/);
+    const scripts = [...html.matchAll(/<script\b[^>]*>/g)].map(([tag]) => tag);
 
-  assert.ok(["index.html", "chat.html", "404.html"].every((file) => pages.includes(file)), pages);
-  for (const file of ["index.html", "chat.html", "404.html"]) {
-    const html = await readFile(new URL(file, folder), "utf8");
-    const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)([^>]*)>/g)].map(([, attributes]) => attributes);
-    assert.deepEqual(inline, [' id="__NEXT_DATA__" type="application/json"'], file);
-    assert.doesNotMatch(html, /<style|\sstyle=|\son\w+=/, file);
+    assert.ok(scripts.some((tag) => !tag.includes(" src=")), `${path}: Next.js's inline scripts`);
+    assert.deepEqual(scripts.filter((tag) => !tag.includes(` nonce="${nonce}"`)), [], path);
+    assert.doesNotMatch(html.replace(/<script\b.*?<\/script>/gs, ""), /<style|\sstyle=|\son\w+=/, path);
+  }
+});
+
+test("a path under /manual/ that names no file is the 404 page, whole without its scripts and never cached", async () => {
+  // It has the files' policy, with no nonce, so its inline scripts, which start React, are refused.
+  for (const path of ["/manual/nothing-here/", "/manual/js/nothing.js", "/manual/wheels/nothing.whl"]) {
+    const { status, headers, body } = await served(path);
+    const shown = body.toString().replace(/<script\b.*?<\/script>/gs, "");
+
+    assert.equal(status, 404, path);
+    holds(headers, expected("/index.html"), path);
+    assert.match(Object.fromEntries(headers)["cache-control"], /no-store/, path);
+    assert.match(shown, /<main>.*There is no page here.*<a href="\/"/, path);
   }
 });
 

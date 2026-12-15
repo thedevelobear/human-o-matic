@@ -1,9 +1,13 @@
-import { CARD, HEADING, MAIN, Page, SECONDARY } from "../components/Page";
+import type { Metadata } from "next";
+
+import { CARD, HEADING, MAIN, Page, SECONDARY } from "../../components/Page";
+
+export const metadata: Metadata = { title: "Agentic mode, human-o-matic" };
 
 /** The agentic mode's place, until the chat is built (the M9 plan's PR 3). */
 export default function Chat() {
   return (
-    <Page title="Agentic mode, human-o-matic">
+    <Page>
       <section aria-labelledby="agentic" className={CARD}>
         <h2 id="agentic" className={`${HEADING} mb-4`}>
           The agentic mode isn&apos;t ready yet
