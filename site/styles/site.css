@@ -704,7 +704,7 @@ body main legend {
   background: linear-gradient(125deg, var(--soft-1) 0%, var(--soft-2) 52%, var(--soft-3) 100%);
 }
 
-/* A badge: "Not ready yet" on a mode, "Manual" on "Set it by hand", "New" on a question that has just come up. */
+/* A badge: "Manual" on "Set it by hand", "New" on a question that has just come up. */
 .badge {
   display: inline-block;
   padding: 0.25rem 0.625rem;
