@@ -1,6 +1,6 @@
 # 0131. The site's remap is a tab of its own beside the re-performing flow, with a short flow and no feedback
 
-- **Status:** Accepted
+- **Status:** Accepted. Its line that the Feedback form stays with the re-performing flow is amended by [ADR 0161](0161-the-site-has-no-feedback-form.md)
 - **Date:** 2026-11-16
 
 - The page has two top-level tabs: the re-performing flow, as it is, and Remap.

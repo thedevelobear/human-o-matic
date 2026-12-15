@@ -1,6 +1,6 @@
 # 0100. The site runs the engine in the browser under Pyodide, from static files
 
-- **Status:** Accepted. Its line that the site is the static files the build makes is amended by [ADR 0144](0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)
+- **Status:** Accepted. Its line that the site is the static files the build makes is amended by [ADR 0144](0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md), and its line that feedback goes to a store by [ADR 0161](0161-the-site-has-no-feedback-form.md)
 - **Date:** 2026-11-13
 
 - The page's Web Worker loads Pyodide and runs the same `Tools` over a `SessionStore` in the worker's in-memory file system. The user's file is read there and the download is made there, so the MIDI never leaves the user's machine.

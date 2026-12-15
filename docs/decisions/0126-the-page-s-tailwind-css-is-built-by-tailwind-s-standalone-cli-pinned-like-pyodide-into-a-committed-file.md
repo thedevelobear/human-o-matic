@@ -1,6 +1,6 @@
 # 0126. The page's Tailwind CSS is built by Tailwind's standalone CLI, pinned like Pyodide, into a committed file
 
-- **Status:** Accepted
+- **Status:** Accepted. Its CLI, for the app's pages, is amended by [ADR 0162](0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md), and the CLI and the committed file, once the manual page is ported, by [ADR 0159](0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md)
 - **Date:** 2026-11-15
 
 - **The committed file:** the page's CSS is `web/static/tailwind.css`, committed, which the site's build copies as it is with the page's other files. The page loads it in place of Tailwind's Play CDN, which it no longer loads, and runs no Tailwind script.
