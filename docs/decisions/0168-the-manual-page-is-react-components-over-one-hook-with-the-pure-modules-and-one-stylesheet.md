@@ -8,7 +8,7 @@
 - **The guards stay:** one call at a time; a round applies only as the page moves on; drafts last until the song is opened again; nothing is stored; no HTML is written from text. A reply about a file the user has since changed or deleted is dropped in one place, as it comes, which covers opening and downloading too.
 - **Leaving the page** ends the worker.
 - **The look** is one stylesheet for both modes, `site/styles/site.css`: Tailwind's layers, then the design's own classes outside any layer, so they win over a utility as they did. The header and the mascot are components both modes use. The favicon is `site/app/icon.svg`.
-- **What a user sees** is the same but for what ADR 0166 changes, where the page lands in its scroll when a step was empty as it opened, the section edits closing when another file is chosen, the questions fitting a phone's width, where the drum grid scrolls by itself, and the tagline of the other pages, which is 2 px lower on a wide screen.
+- **What a user sees** is the same but for what ADR 0166 changes, where the page lands in its scroll when a step was empty as it opened, the section edits closing when another file is chosen, every step fitting a phone's width, down to 320 px, where the drum grid scrolls by itself, a long file name wrapping, and the tagline of the other pages, which is 2 px lower on a wide screen.
 
 **Why:** Keeping the functions, their order and the pure modules kept the port checkable against the old page, call by call. One object of state behind a hook is enough for one page whose every step depends on the one before.
 

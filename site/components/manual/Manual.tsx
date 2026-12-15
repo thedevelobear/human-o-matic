@@ -613,7 +613,7 @@ function FilePicker(props: { prefix: string; name?: string; choose: ReturnType<t
           id={`${prefix}midi`}
           type="file"
           accept=".mid,.midi"
-          className="font-mono text-sm rounded-xl file:mr-3 file:rounded-xl file:px-3 file:py-1.5 file:font-bold file:text-ink"
+          className="max-w-full font-mono text-sm rounded-xl file:mr-3 file:rounded-xl file:px-3 file:py-1.5 file:font-bold file:text-ink"
           onChange={({ currentTarget }) => choose(currentTarget.files?.[0], currentTarget)}
         />
         <p className="font-mono text-xs text-ink/75 mt-2">Or drop it here.</p>

@@ -55,6 +55,8 @@ body {
     radial-gradient(circle at 50% 0%, rgba(255, 252, 245, 0.55), transparent 70%);
   background-size: 18px 18px, 100% 100%;
   overflow-x: hidden;
+  /* A file's name can be one long word. */
+  overflow-wrap: break-word;
 }
 
 [hidden] {
@@ -1044,5 +1046,25 @@ body .modal-body {
   .fine-tune,
   .hand {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* On the narrowest phones, what sits side by side takes a line of its own where it must. */
+@media (max-width: 24rem) {
+  .row {
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+  }
+
+  .pill {
+    padding-inline: 0.375rem;
+  }
+
+  .segments .options {
+    grid-auto-flow: row;
+  }
+
+  .btn {
+    white-space: normal;
   }
 }

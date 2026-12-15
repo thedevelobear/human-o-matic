@@ -430,11 +430,12 @@ Each PR is a branch from `main` after the one before it merges ([ADR 0003](../de
 
 ## 16. The browser checklist for PR 2
 
-What the manual page did before its port to React, written from the old page, as steps to go through by hand on the new one. Everything here should be as described. Anything else, however small, is worth writing down with its step's number. Four things are known to differ:
+What the manual page did before its port to React, written from the old page, as steps to go through by hand on the new one. Everything here should be as described. Anything else, however small, is worth writing down with its step's number. Five things are known to differ:
 - The note "Your file" on the first step no longer speaks of Google Fonts, because the page now serves its own.
 - With a second file in the same visit, the Drummer and Sections steps open at the top of the page, and the "Change A: …" box in Sections starts closed. They now do what they always did with the first file.
 - A file chosen while another is still opening is the one you get. The old page went on to the first.
-- On a phone, the questions in Sections fit the screen, and the small grid scrolls sideways by itself. They ran past the right edge before.
+- On a phone, the questions in Sections fit the screen, and the small grid scrolls sideways by itself. They ran past the right edge before. On the narrowest phones, the file box, the sliders' values, the Tight, Medium and Loose buttons and Review's buttons fit too.
+- A long file name wraps onto more lines. One without spaces pushed the page wide before.
 
 **You need** a drum MIDI file you know, with a few sections that repeat, and your DAW. To open the page, run these from the repository, then go to `http://localhost:3000` and choose **Manual**:
 ```sh
