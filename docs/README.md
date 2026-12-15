@@ -34,7 +34,7 @@ What was decided, specifically enough to check the code against.
 |---|---|
 | [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, and M9, the agentic chat, in progress. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. M9's PR 1 removes its feedback form, and PR 2 ports its page to React and removes the static version it describes. |
-| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 and 2 of 7, `feat/chat-shell` and `feat/manual-react`, are merged, and PR 3, `feat/chat-agent`, is in progress; some choices still wait for the owner. |
+| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 and 2 of 7, `feat/chat-shell` and `feat/manual-react`, are merged, and PR 3, `feat/chat-agent`, is in review; some choices still wait for the owner. |
 
 ### Research
 | Page | Compares |
@@ -213,4 +213,10 @@ What was decided, specifically enough to check the code against.
 | [0166](decisions/0166-the-fonts-come-through-next-font-from-the-site-itself.md) | The fonts come through `next/font`, from the site itself | Accepted |
 | [0167](decisions/0167-the-engine-is-served-at-engine-for-both-modes-its-worker-a-plain-file.md) | The engine is served at `/engine/` for both modes, its worker a plain file | Accepted |
 | [0168](decisions/0168-the-manual-page-is-react-components-over-one-hook-with-the-pure-modules-and-one-stylesheet.md) | The manual page is React components over one hook, with the pure modules and one stylesheet | Accepted |
+| [0169](decisions/0169-the-chat-s-prompt-is-named-sections-of-skill-md-and-the-vocabulary-assembled-by-the-build-after-a-preamble-in-site.md) | The chat's prompt is named sections of SKILL.md and the vocabulary, assembled by the build after a preamble in site/ | Proposed |
+| [0170](decisions/0170-the-agent-finds-a-kit-with-find-kits-a-page-tool-over-list-maps-that-gives-the-closest-five.md) | The agent finds a kit with find_kits, a page tool over list_maps that gives the closest five | Proposed |
+| [0171](decisions/0171-the-agent-asks-with-an-ask-tool-drawn-as-a-card-and-an-answer-counts-as-the-user-s-message-for-the-limit-of-six-calls.md) | The agent asks with an ask tool, drawn as a card, and an answer counts as the user's message for the limit of six calls | Proposed |
+| [0172](decisions/0172-each-change-the-agent-proposes-has-a-card-of-its-own-applied-or-declined-by-itself-and-there-is-no-apply-all.md) | Each change the agent proposes has a card of its own, applied or declined by itself, and there is no "Apply all" | Proposed |
+| [0173](decisions/0173-the-route-reads-its-model-from-chat-model-with-no-default-and-says-in-the-chat-when-it-or-the-key-is-missing.md) | The route reads its model from CHAT_MODEL, with no default, and says in the chat when it or the key is missing | Proposed |
+| [0174](decisions/0174-the-chat-s-log-messages-and-composer-are-the-site-s-own-components-with-no-package-for-them.md) | The chat's log, messages and composer are the site's own components, with no package for them | Proposed |
 | [0175](decisions/0175-a-hook-keeps-agents-from-reading-env-files.md) | A hook keeps Claude Code's agents from reading `.env` and `.env.local` | Proposed |
