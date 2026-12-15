@@ -33,8 +33,7 @@ export default function Chooser() {
       </div>
       <p className="mt-8 font-bold">Either way your MIDI file stays on your computer.</p>
       <p className="mt-2 text-sm text-ink/75">
-        This site loads its fonts from Google Fonts, which sees your IP address when it sends them. Our host may keep
-        request logs, under its own policy.
+        Our host may keep request logs, under its own policy.
       </p>
     </Page>
   );

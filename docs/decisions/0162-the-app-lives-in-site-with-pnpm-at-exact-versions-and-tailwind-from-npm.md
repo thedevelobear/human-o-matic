@@ -1,6 +1,6 @@
 # 0162. The app lives in `site/`, with pnpm at exact versions and Tailwind from npm
 
-- **Status:** Proposed
+- **Status:** Accepted. Its manual page's committed `tailwind.css` goes by [ADR 0165](0165-the-static-version-of-the-site-goes-and-netlify-s-stays-as-deployed-until-the-move.md)
 - **Date:** 2026-12-15
 
 - **The folder:** `site/`, at the repository's root beside `src/`, holds the Next.js app ([ADR 0145](0145-m9-is-built-in-next-js-with-the-vercel-ai-sdk.md)), in TypeScript's strict mode.

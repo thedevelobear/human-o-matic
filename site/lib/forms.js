@@ -1,5 +1,5 @@
 // The page's forms as data, and the worker call their values make. It touches no DOM, so
-// `node --test` loads it; fields.js draws the fields and reads their values back as text, or
+// `node --test` loads it; Fields.tsx draws the fields, whose values are held as text, or
 // true and false for a checkbox, by name.
 //
 // A field is `{type, name, label, ...}`: "number", "text", "select", "radio" and "segments", a

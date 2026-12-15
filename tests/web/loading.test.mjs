@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { engineState } from "../../src/human_o_matic/web/static/js/loading.js";
+import { engineState } from "../../site/lib/loading.js";
 
 test("before the first step the bar is empty, and each step shows its real share", () => {
   assert.deepEqual(engineState({}), { phase: "loading", text: "Loading the engine", value: 0 });

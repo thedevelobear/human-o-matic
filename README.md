@@ -97,10 +97,10 @@ uv run pytest                    # all tests
 uv run pytest -m "not private"   # the tests CI runs
 ```
 
-The website is a Next.js app in `site/`, which serves the page of `src/human_o_matic/web/`. It needs Node at the version in `.nvmrc`, and pnpm:
+The website is a Next.js app in `site/`, which runs the engine in the browser. It needs Node at the version in `.nvmrc`, and pnpm:
 
 ```sh
-uv run python tools/build_site.py build     # the page and the engine, for the browser
+uv run python tools/build_site.py build     # the engine, for the browser
 cd site
 pnpm install --frozen-lockfile
 pnpm run build

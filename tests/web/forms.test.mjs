@@ -25,14 +25,14 @@ import {
   sectionEdit,
   touchedControls,
   words,
-} from "../../src/human_o_matic/web/static/js/forms.js";
+} from "../../site/lib/forms.js";
 import {
   barsLabel,
   conversionLines,
   creativeLines,
   downloadName,
   remapLines,
-} from "../../src/human_o_matic/web/static/js/review.js";
+} from "../../site/lib/review.js";
 
 const REQUEST = {
   tempo: { kind: "tempo", message: "What is the song's tempo in BPM?", answer_with: ["bpm"] },

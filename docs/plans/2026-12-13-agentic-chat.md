@@ -1,8 +1,8 @@
 # human-o-matic agentic chat: a manual or an agentic workflow, on one site
 
-> **Status:** Active, PR 1, `feat/chat-shell`, in review. M9 of [the app's plan](2026-11-08-human-o-matic.md), built after M5, in the plan's order ([ADR 0143](../decisions/0143-the-agentic-chat-is-milestone-m9-built-after-m5.md)). The site gains an agentic mode with an LLM agent, which amends "no built-in LLM" for M9 only ([ADR 0144](../decisions/0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)), and M9 is built in Next.js with the Vercel AI SDK ([ADR 0145](../decisions/0145-m9-is-built-in-next-js-with-the-vercel-ai-sdk.md)), all three accepted. ADR 0144 also records that the agentic mode runs only on free models within Vercel AI Gateway's monthly free credit, whose provider may train on the conversation, and that the eval suite runs on the owner's machine by hand. Where the tools run, the routes, the manual page's port, the host, the feedback form's removal and the app's folder, packages, pages and build are decided in [ADR 0157](../decisions/0157-the-agent-s-tools-run-in-the-browser-s-engine-defined-as-the-mcp-server-defines-them.md) to [ADR 0164](../decisions/0164-the-build-copies-the-manual-page-and-the-engine-into-the-app-whose-next-config-sends-the-headers.md), proposed. Section 15 lists what is still open as questions for the owner.
+> **Status:** Active. PR 1, `feat/chat-shell`, is merged, and PR 2, `feat/manual-react`, is in review. M9 of [the app's plan](2026-11-08-human-o-matic.md), built after M5, in the plan's order ([ADR 0143](../decisions/0143-the-agentic-chat-is-milestone-m9-built-after-m5.md)). The site gains an agentic mode with an LLM agent, which amends "no built-in LLM" for M9 only ([ADR 0144](../decisions/0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)), and M9 is built in Next.js with the Vercel AI SDK ([ADR 0145](../decisions/0145-m9-is-built-in-next-js-with-the-vercel-ai-sdk.md)), all three accepted. ADR 0144 also records that the agentic mode runs only on free models within Vercel AI Gateway's monthly free credit, whose provider may train on the conversation, and that the eval suite runs on the owner's machine by hand. Where the tools run, the routes, the manual page's port, the host, the feedback form's removal and the app's folder, packages, pages and build are decided in [ADR 0157](../decisions/0157-the-agent-s-tools-run-in-the-browser-s-engine-defined-as-the-mcp-server-defines-them.md) to [ADR 0164](../decisions/0164-the-build-copies-the-manual-page-and-the-engine-into-the-app-whose-next-config-sends-the-headers.md), accepted. The port itself, with the static version's removal, the fonts and the engine's place, is in [ADR 0165](../decisions/0165-the-static-version-of-the-site-goes-and-netlify-s-stays-as-deployed-until-the-move.md) to [ADR 0168](../decisions/0168-the-manual-page-is-react-components-over-one-hook-with-the-pure-modules-and-one-stylesheet.md), proposed. Section 15 lists what is still open as questions for the owner.
 > A living document. Each PR updates the progress table and the sections its work changes. Decisions are in [`../decisions/`](../decisions/).
-> Last updated: 2026-12-15 (`feat/chat-shell` in review, ADRs 0157 to 0164 proposed: questions 1 to 5, 15 to 18 and 20 and the feedback half of 13 answered, seven PRs in place of six, the manual page's port the new PR 2, no feedback form, the App Router with a CSP nonce for each request, and the packages recommended for the chat's PRs, in every section but 11, and there in the PRs' numbers). Before: 2026-12-14 (`docs/agentic-chat` merged, so ADRs 0143 to 0145 are accepted, in the status). Before: 2026-12-14 (M9 is built after M5, in the plan's order, ADR 0143 amended while proposed and renamed, in the status and the progress section). Before: 2026-12-14 (ADR 0144 amended while proposed: the gateway's free credit only, no Claude model and nothing paid, training on prompts allowed, and the evals run locally by hand, answering questions 6 and 7 and the CI part of 19, in the progress table, sections 1, 3, 4 and 7 to 15, and Sources, where Anthropic's two pages are no longer cited). Before: 2026-12-13 (planned on `docs/agentic-chat`, ADRs 0143 to 0145 proposed).
+> Last updated: 2026-12-15 (`feat/manual-react` in review, ADRs 0165 to 0168 proposed: the manual page ported, the static version removed, the fonts from the site itself and the engine at `/engine/`, in the status, the progress table and sections 2, 3, 7, 10, 12, 13, 14, 15 and 16). Before: 2026-12-15 (`feat/chat-shell` merged, so ADRs 0157 to 0164 are accepted, and `feat/manual-react` started, in the status and the progress table). Before: 2026-12-15 (`feat/chat-shell` in review, ADRs 0157 to 0164 proposed: questions 1 to 5, 15 to 18 and 20 and the feedback half of 13 answered, seven PRs in place of six, the manual page's port the new PR 2, no feedback form, the App Router with a CSP nonce for each request, and the packages recommended for the chat's PRs, in every section but 11, and there in the PRs' numbers). Before: 2026-12-14 (`docs/agentic-chat` merged, so ADRs 0143 to 0145 are accepted, in the status). Before: 2026-12-14 (M9 is built after M5, in the plan's order, ADR 0143 amended while proposed and renamed, in the status and the progress section). Before: 2026-12-14 (ADR 0144 amended while proposed: the gateway's free credit only, no Claude model and nothing paid, training on prompts allowed, and the evals run locally by hand, answering questions 6 and 7 and the CI part of 19, in the progress table, sections 1, 3, 4 and 7 to 15, and Sources, where Anthropic's two pages are no longer cited). Before: 2026-12-13 (planned on `docs/agentic-chat`, ADRs 0143 to 0145 proposed).
 
 Handoff document for an implementing agent with no prior context. Read [`AGENTS.md`](../../AGENTS.md), [the app's plan](2026-11-08-human-o-matic.md), [the website plan](2026-11-13-website.md) and the ADRs this plan links first. Measured figures say where and how they were measured. Vendor facts come from the pages in "Sources", read on the dates given there, and anything else is marked estimated or unverified.
 
@@ -12,8 +12,8 @@ M9 starts with the owner's answers to section 15, each recorded as an ADR before
 
 | # | PR | Needs from the owner | Status |
 |---|---|---|---|
-| 1 | `feat/chat-shell`: the Next.js app, the mode-choice screen, the manual page's own files served behind it, the engine loaded only after a choice, the feedback form removed, and CI for both toolchains | Questions 1 to 5 and 15 to 18, answered | In review |
-| 2 | `feat/manual-react`: the manual page ported to React, with nothing a user sees changed | The browser check of the ported page | Not started |
+| 1 | `feat/chat-shell`: the Next.js app, the mode-choice screen, the manual page's own files served behind it, the engine loaded only after a choice, the feedback form removed, and CI for both toolchains | Questions 1 to 5 and 15 to 18, answered | Merged ([#30](https://github.com/thedevelobear/human-o-matic/pull/30)) |
+| 2 | `feat/manual-react`: the manual page ported to React, with nothing a user sees changed | The browser check of the ported page, with section 16's checklist | In review |
 | 3 | `feat/chat-agent`: the chat route, the agent's tools run by the browser's engine, approvals, streaming and the system prompt | Questions 8 to 11 answered, a gateway key for local runs | Not started |
 | 4 | `feat/chat-guardrails`: rate limits, input limits, the daily cap and kill switch, refusals, prompt injection handled in code, and the notice | Questions 12 to 14 answered, the rate-limit store's account | Not started |
 | 5 | `feat/chat-evals`: the promptfoo suite, run on the owner's machine by hand, not in CI, and the free models compared by it | Question 19's threshold answered, the owner's runs of the suite | Not started |
@@ -44,8 +44,8 @@ The PRs are described in section 13. The agentic mode reaches no public URL befo
 - **The engine in a Web Worker,** `js/engine.js` and `js/worker.js`: `startEngine` loads Pyodide, the wheels and the app in a browser or in Node alike, and the worker answers calls one at a time, in order, as the MCP server's lock does. The Pyodide test, `tests/web/engine.test.mjs`, already runs the engine in Node, which the evals can reuse (section 11).
 - **`service.Tools`,** the nine tools and `remap` as plain methods, and **`mcp_server.build_server`,** which registers them with the MCP SDK under their descriptions, argument schemas and the server's instructions: one source for what each tool takes.
 - **The skill,** [`SKILL.md`](../../skills/human-o-matic/SKILL.md), 20.2 KB: the question policy, rule 0's first question, the workflow, "Turning answers into controls", "Ramps" and "Added notes"; and [the vocabulary](../../skills/human-o-matic/references/vocabulary.md), 8.7 KB, 37 answers and 3 refinements with their ranges, which `presets.py` reads.
-- **The page's pure modules,** which touch no DOM and are tested by `node --test`: `forms.js` (every request kind's form as data, and the call its values make), `questions.js` (each round's questions from `get_sections`, a pattern as a grid, the echo), `review.js` (the download's name, conversion's lines) and `loading.js`. The chat can draw its cards from them.
-- **The build,** `tools/build_site.py build`: Pyodide and the wheels pinned by SHA-256 in `tools/build_site.toml`, `app.zip`, `engine.json`, the page's files, and `_headers` with the CSP, HSTS and caching; it fails on a file of 10 MB or more ([ADR 0119](../decisions/0119-the-build-writes-netlify-s-headers-with-hsts-for-a-year-and-fails-on-a-file-of-10-mb-or-more.md)). `serve` serves it locally with the site's headers, and `css` builds `tailwind.css` ([ADR 0126](../decisions/0126-the-page-s-tailwind-css-is-built-by-tailwind-s-standalone-cli-pinned-like-pyodide-into-a-committed-file.md)).
+- **The page's pure modules,** which touch no DOM and are tested by `node --test`: `forms.js` (every request kind's form as data, and the call its values make), `questions.js` (each round's questions from `get_sections`, a pattern as a grid, the echo), `review.js` (the download's name, conversion's lines) and `loading.js`. They are in `site/lib/` since PR 2, with `round.ts`, a round as it stands on screen ([ADR 0168](../decisions/0168-the-manual-page-is-react-components-over-one-hook-with-the-pure-modules-and-one-stylesheet.md)). The chat can draw its cards from them.
+- **The build,** `tools/build_site.py build`: Pyodide and the wheels pinned by SHA-256 in `tools/build_site.toml`, `app.zip`, `engine.json`, and the worker with its loader, written into the app's `site/public/engine/`; it fails on a file of 10 MB or more ([ADR 0167](../decisions/0167-the-engine-is-served-at-engine-for-both-modes-its-worker-a-plain-file.md)). Until PR 2 it made the whole static site, `dist/site/`, with Netlify's `_headers` ([ADR 0119](../decisions/0119-the-build-writes-netlify-s-headers-with-hsts-for-a-year-and-fails-on-a-file-of-10-mb-or-more.md)).
 
 **Measured for this plan** on the owner's M1 Pro, through the worker API natively, on the build's 304-bar check song ([ADR 0116](../decisions/0116-the-engine-check-is-check-html-running-tests-web-flow-json-served-by-build-site-py-serve.md)), opened from `gm` to `gm`, 23 sections: each reply's size in bytes of compact JSON.
 
@@ -56,7 +56,7 @@ The PRs are described in section 13. The agentic mode reaches no public URL befo
 At about 4 characters a token (estimated, not counted by a tokenizer), `get_sections` is about 7,000 tokens and the skill with the vocabulary about 7,000, so a conversation grows by thousands of tokens with each read of the sections.
 
 **Missing or in the way:**
-1. `app.js` starts the engine as the page opens (`startEngine()` at its end), so the chooser is a page of its own, which a choice leaves ([ADR 0158](../decisions/0158-the-site-opens-on-a-mode-chooser-that-loads-no-engine-with-each-mode-at-a-path-of-its-own.md)). Done in PR 1.
+1. The manual page starts the engine as it opens, so the chooser is a page of its own, which a choice leaves ([ADR 0158](../decisions/0158-the-site-opens-on-a-mode-chooser-that-loads-no-engine-with-each-mode-at-a-path-of-its-own.md)). Done in PR 1.
 2. There is no chat and no server route. The Next.js app that will hold them is in `site/` from PR 1 ([ADR 0162](../decisions/0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md)).
 3. The tools' definitions exist only in Python, at runtime, in `build_server`. The agent needs them as JSON schemas: a build step writes them from the MCP server's own definitions (section 5).
 4. `SKILL.md` is written for Claude Code: absolute paths, `export` to a file beside the input, `claude mcp add`. The chat needs a prompt of its own around the same policy (section 5).
@@ -86,9 +86,9 @@ At about 4 characters a token (estimated, not counted by a tokenizer), `get_sect
   +------------------------------------------------------------------+
 ```
 
-- **As built in PR 1,** while the chat isn't ready, the Agentic card is marked "Not ready yet", says what the plan is, and its button, "About the agentic mode", leads to `/chat/`, which says the same and links back. Under the cards, a line names Google Fonts and the host's logs. PR 3 takes the mark away once the chat works, and the words above replace it.
+- **As built in PR 1,** while the chat isn't ready, the Agentic card is marked "Not ready yet", says what the plan is, and its button, "About the agentic mode", leads to `/chat/`, which says the same and links back. Under the cards, a line names the host's logs, and named Google Fonts too until PR 2. PR 3 takes the mark away once the chat works, and the words above replace it.
 - **Routes:** `/` the chooser, `/manual/` the manual mode, `/chat/` the agentic mode, so each is linkable ([ADR 0158](../decisions/0158-the-site-opens-on-a-mode-chooser-that-loads-no-engine-with-each-mode-at-a-path-of-its-own.md)). One page with modes would have carried both modes' scripts.
-- **Manual keeps its flow:** the same steps 1 to 7 ([ADR 0121](../decisions/0121-the-page-has-seven-steps-until-the-feedback-form-opens-the-song-afresh-for-each-kit-and-takes-the-next-seed-for-a-new-take.md)), the rounds on cards ([ADR 0124](../decisions/0124-the-page-asks-each-round-on-one-card-keeps-its-answers-as-a-draft-and-applies-it-when-the-user-moves-on.md)), the Remap tab beside Re-perform, sharing the page's one file ([ADR 0131](../decisions/0131-the-site-s-remap-is-a-tab-of-its-own-beside-the-re-performing-flow-with-a-short-flow-and-no-feedback.md), [ADR 0136](../decisions/0136-the-remap-tab-shares-the-page-s-one-file-reads-the-worker-s-remap-reply-before-its-file-and-names-it-remapped.md)) and "Delete my file now". The page is ported to React in PR 2, so both modes share one framework, one stylesheet and one set of components, and until then the app serves its own files, `index.html`, `tailwind.css` and `js/*.js`, unported, at `/manual/` ([ADR 0159](../decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md)). It gains one link, "Change mode", back to `/`, in its header, which asks first when a file is open, and in its loading view.
+- **Manual keeps its flow:** the same steps 1 to 7 ([ADR 0121](../decisions/0121-the-page-has-seven-steps-until-the-feedback-form-opens-the-song-afresh-for-each-kit-and-takes-the-next-seed-for-a-new-take.md)), the rounds on cards ([ADR 0124](../decisions/0124-the-page-asks-each-round-on-one-card-keeps-its-answers-as-a-draft-and-applies-it-when-the-user-moves-on.md)), the Remap tab beside Re-perform, sharing the page's one file ([ADR 0131](../decisions/0131-the-site-s-remap-is-a-tab-of-its-own-beside-the-re-performing-flow-with-a-short-flow-and-no-feedback.md), [ADR 0136](../decisions/0136-the-remap-tab-shares-the-page-s-one-file-reads-the-worker-s-remap-reply-before-its-file-and-names-it-remapped.md)) and "Delete my file now". The page is React's since PR 2, so both modes share one framework, one stylesheet and one set of components ([ADR 0159](../decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md), [ADR 0168](../decisions/0168-the-manual-page-is-react-components-over-one-hook-with-the-pure-modules-and-one-stylesheet.md)). It gains one link, "Change mode", back to `/`, in its header, which asks first when a file is open, and in its loading view.
 - **When Pyodide loads:** the chooser loads none of it. Choosing Manual shows its loading view, as the page does today, and starts the engine. Choosing Agentic also starts the engine, but the chat opens at once: the user can read and type while it loads, and a tool call waits for it, with "The engine is still loading" in the chat. Nothing is preloaded on the chooser: 11.7 MB for a visitor who may leave.
 - **Switching mode** starts afresh: the file, the session and any conversation are dropped, as "Delete my file now" drops them. Carrying a song from one mode into the other is possible later, not in M9.
 - **Nothing is remembered:** the chooser stores no last choice, so the notice's "nothing is stored in your browser" holds ([website plan](2026-11-13-website.md), section 8).
@@ -214,14 +214,14 @@ The owner's design is an input, as M7's was ([ADR 0125](../decisions/0125-the-pa
 | JavaScript supply chain | None but Node and the pinned Pyodide ([ADR 0112](../decisions/0112-node-with-no-npm-package-runs-the-pyodide-test-and-the-page-s-pure-module-tests.md)) | Next.js, React, the AI SDK and their dependency trees, pinned exactly in a lockfile, audited and upgraded on their schedule |
 | Build | `build_site.py build` copies files | That, then `next build` |
 | CI | Python, then the Node tests | Also `pnpm install --frozen-lockfile`, a type check and `next build` |
-| Library in the page | Tailwind's built CSS alone ([ADR 0118](../decisions/0118-the-page-is-hand-rolled-es-modules-with-native-controls-and-no-library.md)) | React and Next.js's runtime, about 137 KB compressed on the chooser, and 40 KB more in old browsers, measured |
+| Library in the page | Tailwind's built CSS alone ([ADR 0118](../decisions/0118-the-page-is-hand-rolled-es-modules-with-native-controls-and-no-library.md)) | React and Next.js's runtime, about 137 KB compressed on the chooser and 159 KB on the manual page, where it was 35 KB, and 40 KB more in old browsers, measured |
 | CSP | `script-src 'self' 'wasm-unsafe-eval'`, no inline script ([ADR 0119](../decisions/0119-the-build-writes-netlify-s-headers-with-hsts-for-a-year-and-fails-on-a-file-of-10-mb-or-more.md)) | As strict, with a nonce for each request in place of the engine's needs, so every page is rendered for its request; the manual page and the engine keep today's ([ADR 0163](../decisions/0163-the-app-s-pages-are-next-js-s-app-router-with-a-csp-nonce-for-each-request.md), which compares the other ways) |
 | Server | None of ours | The chat's route and, for their nonce, the pages: serverless functions |
 | Types | No checker for JavaScript | TypeScript, checked by its compiler, for the new code |
 
-**The current build** keeps its job: `build_site.py build` downloads and checks Pyodide and the wheels, zips the app and makes `dist/site/`, then copies it, without `_headers`, into `site/public/manual/`, gitignored, before `next build` ([ADR 0164](../decisions/0164-the-build-copies-the-manual-page-and-the-engine-into-the-app-whose-next-config-sends-the-headers.md)). The engine is served beside the manual page, under `/manual/`, until PR 2 moves it to where both modes load it. `serve`, `check.html`, the Pyodide test and the 10 MB guard stay. `site/next.config.ts` sends the headers, on Vercel and under `next start` alike, but the pages' CSP, which `site/proxy.ts` sends ([ADR 0163](../decisions/0163-the-app-s-pages-are-next-js-s-app-router-with-a-csp-nonce-for-each-request.md)), and `dist/site/` keeps its `_headers` for Netlify until PR 7.
+**The current build** keeps its job: `build_site.py build` downloads and checks Pyodide and the wheels, zips the app and writes the engine into `site/public/engine/`, gitignored, before `next build`, where both modes load it ([ADR 0167](../decisions/0167-the-engine-is-served-at-engine-for-both-modes-its-worker-a-plain-file.md)). The worker and its loader, in `site/engine/`, are served as they are, unbundled. The Pyodide test and the 10 MB guard stay. `site/next.config.ts` sends the headers, on Vercel and under `next start` alike, but the pages' CSP, which `site/proxy.ts` sends ([ADR 0163](../decisions/0163-the-app-s-pages-are-next-js-s-app-router-with-a-csp-nonce-for-each-request.md)). The static version, `dist/site/` with its `_headers`, `serve` and `check.html`, went in PR 2: Netlify's site stays as deployed until PR 7, and `bb91e75` is the last commit that builds it ([ADR 0165](../decisions/0165-the-static-version-of-the-site-goes-and-netlify-s-stays-as-deployed-until-the-move.md)).
 
-**Where the app lives:** `site/`, at the repository's root beside `src/`, in strict TypeScript, with pnpm, exact versions and a committed `pnpm-lock.yaml`, and Tailwind from npm for its own pages ([ADR 0162](../decisions/0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md)). It holds `app/`, the App Router's layout, the chooser, the chat's page and the 404 page, `components/`, `styles/site.css`, `proxy.ts`, the pages' CSP, and `next.config.ts`.
+**Where the app lives:** `site/`, at the repository's root beside `src/`, in strict TypeScript, with pnpm, exact versions and a committed `pnpm-lock.yaml`, and Tailwind from npm ([ADR 0162](../decisions/0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md)). It holds `app/`, the App Router's layout with the fonts, the chooser, the two modes' pages and the 404 page, `components/`, the manual page's in `components/manual/`, `lib/`, the pure modules, `engine/`, the worker and its loader, `styles/site.css`, `proxy.ts`, the pages' CSP, and `next.config.ts`.
 
 **Hosts, as compared on 2026-12-13:**
 
@@ -295,7 +295,7 @@ The client address comes from the host's own header, trusted only behind its pro
 | The file's name | Nothing | Nothing: the page sends "your file" | Uploaded with the file |
 | What the user types | Nothing | To the route, then the gateway and the provider, which may keep it and train on it | The same |
 | Facts about the song | Nothing | The tool replies: bars, tempo, sections, their labels and facts, each section's one-bar pattern, the kits, the controls and statistics, which the provider may keep and train on | The same |
-| The address | Google Fonts, the host's logs | Also the rate-limit store, for the window | The same |
+| The address | The host's logs | Also the rate-limit store, for the window | The same |
 
 [ADR 0098](../decisions/0098-the-site-is-open-to-anyone-with-its-link-held-by-limits-and-keeps-no-user-s-midi.md) holds under (a): no user's MIDI reaches a server. Neither mode has a feedback form, so the site collects nothing else a user writes ([ADR 0161](../decisions/0161-the-site-has-no-feedback-form.md)). On the gateway's free credit, zero data retention and disallowing training aren't available: they need Pro or purchased credits [5]. So the provider serving the model may keep what users type and the song facts the tools return, and train on them, under its own terms, for as long as those say ([ADR 0144](../decisions/0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)). The MIDI file and its name never reach it.
 
@@ -349,8 +349,8 @@ Besides the evals:
 - **The page's tool layer,** pure modules tested by `node --test` or the app's runner: only the agent's tools run; the session ID put in by the page; every change waits for an approval; an approval card's words for each tool from its arguments; "your file" in place of the name in what is sent; a decline's result.
 - **The tools' definitions:** a Python test holds the JSON the build writes to `build_server()`'s names, descriptions and schemas, so a tool changed in Python changes the agent's.
 - **The prompt:** a test that every section of `SKILL.md` the chat takes exists, and that the assembled prompt holds the vocabulary whole.
-- **Manual unchanged:** the existing Python and Node tests and the fixed hash of `tests/web/flow.json`; and, until PR 2, the manual page served at `/manual/` byte for byte as the repository has it.
-- **The app,** in `tests/web/app.test.mjs`, which starts the built app with `next start`: every file under `/manual/` sent with the headers the build's `_headers` gives it, each once; every page, the 404 page too, with the same headers, never cached, and a CSP with a nonce that is on all its scripts and differs between two requests; no inline style or handler; and the chooser linking both modes and loading nothing of the engine. `tests/test_web_site.py` holds the copy the build makes for the app.
+- **Manual unchanged:** the existing Python and Node tests and the fixed hash of `tests/web/flow.json`; and, in `tests/test_web_page.py` and `tests/web/app.test.mjs`, what the static page's tests held of it, on the React page's sources and as it is served.
+- **The app,** in `tests/web/app.test.mjs`, which starts the built app with `next start`: every file under `/engine/` sent as built, with its headers, each once; every page, the manual and the 404 page too, with its headers, never cached, and a CSP with a nonce that is on all its scripts and differs between two requests; no inline style or handler; and the chooser linking both modes and loading nothing of the engine. It also holds the manual page's labels, tabs, notice and size. `tests/test_web_site.py` holds what the build writes.
 - **The bytes:** the calls an eval case makes, replayed through the worker, give the same SHA-256 as the manual page gives for the same calls, so the agent's file is the engine's.
 - **No headless browser** for now ([ADR 0112](../decisions/0112-node-with-no-npm-package-runs-the-pyodide-test-and-the-page-s-pure-module-tests.md)): what only a browser shows is checked by hand by the owner, at the gate and, for the port, against PR 2's checklist. One can be added later.
 
@@ -359,11 +359,11 @@ Besides the evals:
 Each PR is a branch from `main` after the one before it merges ([ADR 0003](../decisions/0003-branches-off-main-merged-without-squashing.md)).
 
 1. **`feat/chat-shell`.** The Next.js app in `site/`, its packages pinned, the chooser at `/`, the manual page's own files served at `/manual/` with "Change mode", `/chat/` as a placeholder; the engine started by a choice, not by the chooser; the feedback form removed; the build writing the manual page and the engine into the app; CI gaining pnpm, the type check and `next build`; the headers in `next.config.ts` and the pages' CSP in `proxy.ts`; and the ADRs for questions 1 to 5 and 15 to 18. **Exit:** every existing test passes, but the feedback form's; the manual flow works through the chooser; the browser's network panel shows no Pyodide request on the chooser.
-2. **`feat/manual-react`.** The manual page as React components of the app, at `/manual/`, with the same steps, questions, words, look and calls ([ADR 0159](../decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md)): its pure modules and their tests kept, its classes built by the app's Tailwind, and the engine's files moved out of `/manual/`, to where both modes load them. The old page, its `tailwind.css`, the standalone CLI and `build_site.py css` go. What becomes of `dist/site/`, `serve` and `check.html`, which serve the old page and its engine by themselves, while Netlify still serves `dist/site/`, is settled there. An open point, with a recommendation: the fonts through `next/font`, which serves them from the site itself, so no visitor's address reaches Google Fonts and the notices can drop that sentence. The PR writes a step-by-step browser checklist that covers everything the old page does, from the old page, before the port rewrites it: each step, request form, round, edit, dialog and message, Remap, the keyboard, a screen reader, a phone and reduced motion. **Exit:** the pure modules' tests and `flow.json`'s hash pass unchanged; the owner goes through the checklist in a browser and finds nothing changed.
+2. **`feat/manual-react`.** The manual page as React components of the app, at `/manual/`, with the same steps, questions, words, look and calls ([ADR 0159](../decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md)): its pure modules and their tests kept, its classes built by the app's Tailwind, and the engine's files moved out of `/manual/`, to where both modes load them. The static version goes: the old page, its `tailwind.css`, the standalone CLI, `dist/site/` with its `_headers`, `serve`, `css` and `check.html` ([ADR 0165](../decisions/0165-the-static-version-of-the-site-goes-and-netlify-s-stays-as-deployed-until-the-move.md)). The fonts come through `next/font`, from the site itself, so no visitor's address reaches Google Fonts and the notices drop that sentence ([ADR 0166](../decisions/0166-the-fonts-come-through-next-font-from-the-site-itself.md)). The browser checklist in section 16 was written from the old page before the port: each step, request form, round, edit, dialog and message, Remap, the keyboard, a screen reader, a phone and reduced motion. **Exit:** the pure modules' tests and `flow.json`'s hash pass unchanged; the owner goes through the checklist in a browser and finds nothing changed but what it lists.
 3. **`feat/chat-agent`.** The route, `app/api/chat/route.ts`, running the AI SDK's `ToolLoopAgent` with the model, the tools' definitions from `build_server`, the page's `useChat` and its tool layer over the worker, approval cards, streaming, the step limit, the prompt assembled from `SKILL.md`, and the cards of section 6 in a plain look, with AI Elements' conversation, messages and composer. Each package is pinned and named in the PR. `/api/chat` answers with a redirect to `/api/chat/`, since the app's paths end in a slash, so the page calls the second. Whether the engine's worker starts under the pages' CSP, which names no `worker-src`, is checked there in a browser. Local only. **Exit:** the owner runs a song through the chat on their machine with their own key and downloads the file.
 4. **`feat/chat-guardrails`.** The rate-limit store, whether Vercel's one firewall rule and BotID's Basic level join it (section 9), the input limits, the global daily cap and kill switch, the free credit's end and how the gateway answers it, refusals, the file's name replaced, the notice. **Exit:** the route's tests; the kill switch and the cap tested by hand.
 5. **`feat/chat-evals`.** The promptfoo suite and its provider, run on the owner's machine, with no CI job; AI Gateway's current free list read, and the candidates chosen from it compared. **Exit:** the owner's run of the suite passes at the threshold with the chosen model, three repeats a case; the comparison's aggregate figures are in section 8.
-6. **`feat/chat-design`.** The owner's design of the chooser and the chat, over AI Elements' components, phones and accessibility. **Exit:** the owner's look in a browser, as in M7.
+6. **`feat/chat-design`.** The owner's design of the chooser and the chat, over AI Elements' components, phones and accessibility. On the manual page, the "Applied" box covers the Next buttons on a phone for about six seconds after a round, which the design settles. **Exit:** the owner's look in a browser, as in M7.
 7. **`feat/chat-deploy`.** The site on Vercel, the domain, the headers checked with `curl -I`, what becomes of the Netlify site and the feedback it holds, and the owner's runbook as a section of this plan. Open until then: how the engine reaches Vercel's build, since `build_site.py` needs `uv` and Python 3.12 before `next build`. Vercel's build could install them, or the app could be built outside it and uploaded; a deploy from the command line uploads at most 100 MB of source on Hobby [17], and the built page and engine are about 19 MB. **Exit:** the site deployed.
 
 **The gate** is the owner's end-to-end check of the agentic mode on their own machine and a phone: a real song through the chat from the first question to the download, every change approved or declined, the file dragged onto their kit in the DAW and heard. Proposed beside it:
@@ -383,8 +383,8 @@ Each PR is a branch from `main` after the one before it merges ([ADR 0003](../de
 - **Injection through the song:** a name, a track or a marker written to steer the agent. Handled in code (section 9) and held by the suite's guardrail cases.
 - **Context growth:** `get_sections` at 28 KB a read, measured, makes long songs spend more of the credit and run slower. Trimming the history and `find_kits` keep it down; the suite measures it.
 - **Latency:** the model's reply, then Pyodide's call, then the model again; on a phone, slower. Unmeasured; the gate's phone check.
-- **Every page view runs a function:** the pages' nonce needs each rendered for its request, with no CDN cache, so a flood of views spends Hobby's invocations and CPU time, where static files would spend bandwidth alone. The manual page's files and the engine stay static until PR 2, which makes `/manual/` a page too ([ADR 0163](../decisions/0163-the-app-s-pages-are-next-js-s-app-router-with-a-csp-nonce-for-each-request.md)).
-- **The port changing the manual page:** no test holds what the page does in a browser. Its pure modules, its calls and the engine's bytes are held, and the rest is the owner's check in a browser, against PR 2's checklist.
+- **Every page view runs a function:** the pages' nonce needs each rendered for its request, with no CDN cache, so a flood of views spends Hobby's invocations and CPU time, where static files would spend bandwidth alone. The engine's files are static, and the manual page is rendered too since PR 2 ([ADR 0163](../decisions/0163-the-app-s-pages-are-next-js-s-app-router-with-a-csp-nonce-for-each-request.md)).
+- **The port changing the manual page:** no test holds what the page does in a browser. Its pure modules, its guards and the engine's bytes are held, and the rest is the owner's check in a browser, against section 16's checklist. While it was ported, the old and the new page were walked through the same steps in Chromium by a throwaway script, and showed the same texts, made the same calls and saved the same files, which says nothing of Safari, Firefox or a phone's browser.
 - **Hobby's limits are the team's:** a busy month here can pause the account's other project, and the other way round, until the owner asks for it back [9].
 - **The supply chain:** the repository's first npm tree, and a framework with frequent releases, which a pinned lockfile and its audits hold.
 - **Two modes, two privacy stories:** a user who thinks the agentic mode keeps everything local. The chooser's card and the notice say which mode sends what.
@@ -408,7 +408,7 @@ Each PR is a branch from `main` after the one before it merges ([ADR 0003](../de
 **Open questions,** each with a recommendation, or its answer:
 1. **Where the tools run.** Answered ([ADR 0157](../decisions/0157-the-agent-s-tools-run-in-the-browser-s-engine-defined-as-the-mcp-server-defines-them.md)): in the browser's engine, option (a), with the tools' definitions from the MCP server's.
 2. **Routes or one page.** Answered ([ADR 0158](../decisions/0158-the-site-opens-on-a-mode-chooser-that-loads-no-engine-with-each-mode-at-a-path-of-its-own.md)): `/`, `/manual/` and `/chat/`.
-3. **The manual page under Next.js.** Answered ([ADR 0159](../decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md)): ported to React, in PR 2, and its own files served until then.
+3. **The manual page under Next.js.** Answered ([ADR 0159](../decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md)): ported to React, in PR 2.
 4. **Pyodide on the chooser.** Answered ([ADR 0158](../decisions/0158-the-site-opens-on-a-mode-chooser-that-loads-no-engine-with-each-mode-at-a-path-of-its-own.md)): not loaded until a mode is chosen; the chat usable while it loads.
 5. **The host.** Answered ([ADR 0160](../decisions/0160-the-whole-site-moves-to-vercel-s-hobby-plan.md)): Vercel Hobby for the whole site, moved in PR 7.
 6. **The provider and the gateway.** Answered ([ADR 0144](../decisions/0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)): Vercel AI Gateway's monthly free credit alone, with no Claude model, no Anthropic API, no credits bought and no paid fallback; its provider may train on the conversation.
@@ -423,10 +423,160 @@ Each PR is a branch from `main` after the one before it merges ([ADR 0003](../de
 15. **Feedback in the agentic mode.** Answered ([ADR 0161](../decisions/0161-the-site-has-no-feedback-form.md)): none, in either mode; the form is removed from the site.
 16. **The app's folder.** Answered ([ADR 0162](../decisions/0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md)): `site/` at the repository's root.
 17. **The package manager.** Answered ([ADR 0162](../decisions/0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md)): pnpm, with exact versions and a committed `pnpm-lock.yaml`.
-18. **Tailwind under Next.js.** Answered ([ADR 0162](../decisions/0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md)): from npm for the app's pages; the manual page keeps its committed `tailwind.css` until it is ported.
+18. **Tailwind under Next.js.** Answered ([ADR 0162](../decisions/0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md)): from npm, for every page since the port.
 19. **The eval threshold.** Where the suite runs is answered ([ADR 0144](../decisions/0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)): on the owner's machine, by hand, with no CI job or key. The threshold is open. Recommended: 0.9 of cases over 3 runs each.
 20. **A headless browser.** Answered: none for now, as [ADR 0112](../decisions/0112-node-with-no-npm-package-runs-the-pyodide-test-and-the-page-s-pure-module-tests.md) has it. The owner checks in a browser by hand, with PR 2's checklist for the port, and one can be added later.
 21. **If no free model passes.** Recommended: the agentic mode stays off the public site until one does, and the suite is run again when the free list changes; no paid model, as ADR 0144 holds.
+
+## 16. The browser checklist for PR 2
+
+What the manual page did before its port to React, written from the old page, as steps to go through by hand on the new one. Everything here should be as described. Anything else, however small, is worth writing down with its step's number. Five things are known to differ:
+- The note "Your file" on the first step no longer speaks of Google Fonts, because the page now serves its own.
+- With a second file in the same visit, the Drummer and Sections steps open at the top of the page, and the "Change A: …" box in Sections starts closed. They now do what they always did with the first file.
+- A file chosen while another is still opening is the one you get. The old page went on to the first.
+- On a phone, the questions in Sections fit the screen, and the small grid scrolls sideways by itself. They ran past the right edge before. On the narrowest phones, the file box, the sliders' values, the Tight, Medium and Loose buttons and Review's buttons fit too.
+- A long file name wraps onto more lines. One without spaces pushed the page wide before.
+
+**You need** a drum MIDI file you know, with a few sections that repeat, and your DAW. To open the page, run these from the repository, then go to `http://localhost:3000` and choose **Manual**:
+```sh
+uv run python tools/build_site.py build
+cd site && pnpm install --frozen-lockfile && pnpm run build && pnpm start
+```
+
+### The ten minutes that matter most
+
+1. **Loading.** The page shows the mascot, "human-o-matic", a bar that fills, and a line such as "Loading the engine: numpy loaded, 86%". Then the page itself appears on **1 File**, with "The engine is ready." above the card.
+2. **File.** Choose your MIDI file. You see "Chosen: " and its name, **Next: Kits** lights up, and **Delete my file now** appears at the bottom.
+3. **Kits.** Choose the kit the file was made for. The second list follows it. Choose the kit you will listen on in the second list, then change the first again: the second now stays as you set it. Click **Open the song**.
+4. **Check.** It says how many bars and sections it found and lists them, such as "A: bars 1 to 4". Under that it says how hard each drum was hit and which notes it takes as soft. Click **Confirm**.
+5. **Drummer.** Two questions, each a numbered list with "Your call" already chosen. Choose an answer to each. The line at the end of the card says "Not applied yet: applies when you move on." Click **Next: Sections**.
+6. **Sections.** A small box slides up at the bottom right, "Applied: The drummer", and goes away after about six seconds. The button at the top now says "Last applied: The drummer". Answer the questions for the first group, A, then click **Next group**. Give B a louder answer than A, such as "Chorus, big and open" after "Quiet intro".
+7. **The question that comes up.** When a section leads into a louder one, clicking **Next group** opens a box, "One more question came up". Click **Answer it**: the page scrolls to a question marked **New**, about building up over the last bars. Answer it, and "New" goes away. Click **Next group** again, and you move on.
+8. **Back and forth.** Click **4 Drummer** at the top, then **5 Sections**. Your answers are all still chosen, and each round says "✓ Applied".
+9. **Review.** Click **Next: Review**. You see your answers in words, a line of figures for each section, and what to listen for.
+10. **Download.** Click **Next: Download**, then **Download the file**. The file is saved as your file's name with "-humanized-1.mid", and the page says "Saved as …". Drag it onto the track of the kit you chose in step 3, and listen: it plays in time, on the right drums.
+11. **Remap.** Click the **Remap** tab. Your file is already chosen there. Choose the two kits and click **Remap**. Answer what it asks, if anything, click **Remap** again, then **Download the file**. The new file ends in "-remapped-2.mid", and in your DAW it plays as your original does, on the other kit.
+12. **Delete.** Click **Delete my file now**, then **Yes, delete it**. The loading view comes back, then step 1, empty, with "Your file is deleted: the engine that held it has ended, and starts again."
+
+### Loading, and a failed load
+
+13. Reload the page. Nothing but the loading view shows until the engine is ready. Its **Change mode** button takes you back to the chooser.
+14. Make it fail: open the page in a private window and stop the server (Ctrl+C in its terminal) while the bar is still moving. The bar goes away, and it says "The engine couldn't load: its files stopped loading, which a lost connection can cause, so check it and reload the page.", with a **Reload the page** button. Start the server and click it: the page loads.
+15. On the chooser, the engine isn't loading yet: your browser's network panel shows nothing named "pyodide" until you choose Manual.
+
+### Step 1, File
+
+16. **Next: Kits** can't be clicked until a file is chosen.
+17. Drag a MIDI file onto the dashed box: it is chosen, as with the button.
+18. Choose a file that isn't MIDI, such as a photo. In red: its name and "isn't a .mid or .midi file". The file chosen before stays.
+19. Rename a text file to end in `.mid`, choose it and open it. In red on Kits: its name and "isn't a MIDI file: it doesn't start as one does".
+20. Do the same with a file over 512 KB, such as a photo renamed. In red: its size and "the page reads MIDI files up to 512 KB".
+21. Choose a good file after one of these and open it: the red line goes away, and it opens.
+22. Choose another file once a song is open. The page goes back to step 1 with the new name, the steps after it can't be clicked, and nothing of the old song is left when you open the new one.
+
+### Step 2, Kits
+
+23. Go back to **2 Kits** with a song open and answered, change a kit and click **Open the song**. The song opens afresh: your answers are gone, the button at the top says "Nothing applied yet", and Check comes next.
+24. While it opens, the line above the card says "Opening the song", and the button can't be clicked twice.
+
+### Step 3, Check: each thing it can ask
+
+25. **How hard the drums were hit** comes with every song. Each drum has "Soft below velocity", "Accent from velocity" and "All normal". Type a number into one, or tick "All normal", and click **Confirm**: the page goes on to Drummer. A number outside 1 to 128 is refused by the browser.
+26. **The tempo:** open a MIDI clip that has no tempo in it, if you have one. It asks "What is the song's tempo in BPM?". With the box empty, **Confirm** doesn't go on. Type the tempo and press Enter.
+27. **The drum track:** open a file with several tracks, none of them called drums. It lists the tracks with notes, by name and number of notes. Choose the drums and click **Confirm**.
+28. **Notes it can't read:** open your song with **Korg volca beats** as the kit it came from. For each note the kit doesn't have it shows "Choose what it plays", with "Leave them out" at the end of the list. **Confirm** doesn't go on until each has an answer. **Read the file with another kit** takes you back to Kits.
+29. **Notes the other kit can't play:** now swap them, with **Korg volca beats** as the kit that plays it. It asks what the missing drums should play, with an answer already chosen.
+30. **Beats it isn't sure about:** a fill played loosely can bring up "Which grid is each of these beats on?", with a list for each beat, such as "16th triplet" or "32nd".
+31. After you confirm, anything your answers bring up is asked on the same page before you go on.
+32. Go back to **3 Check** later: "Nothing else to check: confirm the sections to go on."
+
+### Step 4, Drummer, and how a round works
+
+33. Choose "Set it by hand" on a question. Its sliders open under it, under a dashed line with the word MANUAL. Move one: the number and words beside it follow, such as "0.12, laid back". Choose another answer: the sliders close. Choose "Set it by hand" again: they are where you left them.
+34. Open **Fine-tune: every control of this round**. Its sliders show what your answers set. Choose another answer: the sliders you haven't touched move with it, and one you moved yourself stays.
+35. "Your call" changes nothing: the line under it says so.
+36. Click **Last applied** at the top. A box shows what each round applied, in words, with "Questions so far:" and a number. Close it with **Close**, with Escape, and with a click on the blurred page around it.
+37. Change an answer and leave by the top bar instead of the Next button: it is applied all the same. Leave without a change: nothing is applied again, and no box slides up.
+
+### Step 5, Sections
+
+38. The strip of sections shows the one you are on as pressed in. Click another: the round below changes to its group, and what you had answered is applied.
+39. Each question says what the section plays and shows its typical bar as a small grid, the accents larger and orange, the soft notes smaller.
+40. A section can be asked whether a repeat should be "the same, or bigger, as the last time", how hard a fill should hit, or how steady it should be. A group with no notes says "Nothing to ask here: no drums play."
+41. In Fine-tune, tick "Leave this section as it is": the other controls turn grey. Untick it: they come back as they were.
+42. Tick "Add notes", go to Review, and "What to listen for" says what was added. Untick it, and they are gone.
+43. Open **Change A: …** above the round:
+    - **Split** at a bar in the middle: there is one more section, and the status line says how many.
+    - **Merge** joins a section to the one before. On the first section the button can't be clicked.
+    - **Move** changes where a section starts.
+    - **Rename** gives it a name, shown on the strip, and a group's letter. A section renamed "chorus" has "as the section is named" on the matching answer.
+    - A bar outside the section is refused by the browser.
+    - **Another take** adds one to the take's number, and the status line says "Take 1 of bars …".
+    - **New take of the song** adds one to the seed.
+    - This part stays open while you do these.
+44. After an edit, the groups you didn't touch keep their answers.
+45. On the last group, **Next group** can't be clicked.
+46. On the question that comes up (step 7), press Escape or click beside the box instead: you stay on the round, with the new question at its end, and the next click on **Next group** moves on.
+
+### Steps 6 and 7, Review and Download
+
+47. A group you haven't answered says "not asked yet", with **Answer A's questions**. One you have has **Change A's answers**. Each button takes you to that group, and **Change the drummer's answers** to Drummer.
+48. Change an answer from there, go back to **6 Review**, and the words and figures have changed.
+49. Download twice: the second file's number goes up by one. Choose the same file again and go through once more: the number goes on counting.
+50. The text on Download names the kit to play it on and what to listen for.
+51. Open the same song with the same kits, give the same answers with the same takes and seed, and download: the file is the same as the first.
+
+### Remap
+
+52. With no file chosen, **Remap** can't be clicked. A file chosen on one tab is chosen on the other.
+53. The steps at the top and the button "Last applied" go away on this tab, and come back on **Re-perform**, where you left off.
+54. Remap with **Korg volca beats** as the kit it came from, then as the kit that plays it, as in steps 28 and 29. It asks on the same page, and the line above says "1 question came up: answer below, then remap."
+55. Once every note has a place, it says how many notes it moved, lists what to listen for, and the button becomes **Download the file**.
+56. Change a kit, or choose another file: the answers and the download go away, and **Remap** is back.
+57. Change a kit while it is still working: nothing from before the change appears.
+
+### Delete and Change mode
+
+58. **Delete my file now** names your file and its number of bars. **Keep my file**, Escape and a click beside the box all change nothing.
+59. After deleting, the kits you chose on Kits are still chosen, every other answer is gone, and the downloads count from 1.
+60. Delete while a song is still opening: the page starts again as usual.
+61. With no file, **Change mode** goes straight to the chooser. With one, it asks first, naming the file. **Stay here** changes nothing. **Yes, change mode** goes to the chooser, and the browser's Back button doesn't bring your file back.
+62. Reload the page with a song open: it starts from step 1 with nothing kept.
+
+### Keyboard
+
+Without the mouse, with Tab, Shift+Tab, the arrow keys, Space, Enter and Escape:
+
+63. Tab goes through everything in the order you read it, each with a clear outline: Change mode, Last applied, the tab, the steps, the card, its Next button, Delete.
+64. On the tabs, the left and right arrows, Home and End switch between Re-perform and Remap. Tab goes past the tab that isn't showing.
+65. In a question the arrows move between its answers, and never into another question. On a slider they move it one step, and Home and End go to its ends.
+66. Each step you go to starts at its heading, at the top of the card: the next Tab goes to the first thing in it.
+67. After you click a section on the strip, you are still on it. After **Next group**, you are on the group's heading.
+68. Each box that opens starts on its safe button (Close, Answer it, Keep my file, Stay here), Tab stays inside it, and Escape takes you back to the button that opened it.
+
+### Screen reader
+
+With VoiceOver (Cmd+F5), or the one you use:
+
+69. Every button, list, slider and file box says what it is. Each answer is read with its line of description, and each slider with its words, such as "laid back".
+70. The steps say which is the current one, the strip which section is pressed, and the tabs which is selected.
+71. What happens is read out without moving you: the loading line, "Opened: …", "Applied: …", "Saved as …", and the red lines at once.
+72. The mascot, the stars and the icons say nothing. The small grid is read as "Its most typical bar" and the drums' steps.
+
+### A phone, and less motion
+
+73. On a phone, or with the window as narrow as it goes: the steps and the sections wrap onto more lines, nothing is cut off, and the page doesn't scroll sideways. In **5 Sections** the small grid scrolls by itself, with a finger, or with Tab to it and then the left and right arrows. For about six seconds after a round is applied, the box at the bottom covers what is under it, the Next buttons too.
+74. A box taller than the screen scrolls inside, with its title and buttons always in view.
+75. Turn on "Reduce motion" in the system's settings and reload: the mascot and the stars are still, buttons don't slide when pressed, and the box at the bottom right appears without sliding.
+76. Zoom to 200%: everything is still there and readable.
+
+### The other browsers
+
+77. Go through steps 1 to 12 once in each browser you care about: Safari, Firefox, and the phone's own.
+
+### File names
+
+78. Make a copy of your song with a long and odd name, such as `My very long song name (final) #3 & friends 🥁 v1.2.mid`, and take it to the download. "Chosen:" shows the whole name, on more lines if it needs them, and the boxes of **Delete my file now** and **Change mode** name it too. The download keeps the name's letters, digits, spaces, `-`, `_` and round brackets, up to 80 characters, and leaves out the rest: `My very long song name (final) 3  friends  v12-humanized-1.mid`. On a Mac, an accent can be left out too.
 
 ## Sources
 

@@ -1,6 +1,6 @@
 # 0160. The whole site moves to Vercel's Hobby plan
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - Both modes are one Next.js app on Vercel's Hobby plan, on the owner's existing account, which holds another project. The move is M9's last PR. Until then the static site on Netlify stays as it is.

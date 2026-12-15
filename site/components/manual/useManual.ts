@@ -1,0 +1,1001 @@
+import { type SubmitEvent, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+
+import {
+  GROUP_CONTROLS,
+  SONG_CONTROLS,
+  batch,
+  capital,
+  count,
+  fineTune,
+  form,
+  kitOptions,
+  mostRamp,
+  remapAnswers,
+  sectionEdit,
+} from "../../lib/forms.js";
+import { engineState } from "../../lib/loading.js";
+import {
+  answerLines,
+  applyRound,
+  cameUp,
+  echo,
+  groupCalls,
+  groupControls,
+  groupTabs,
+  keptAfterEdit,
+  membersOf,
+  rampTabs,
+  resolvedOf,
+  roundsAfterEdit,
+  shownGroup,
+  shownSong,
+  signature,
+  songCalls,
+  songControls,
+  songTabs,
+} from "../../lib/questions.js";
+import { downloadName } from "../../lib/review.js";
+import { type Round, draftOf, followed, joined, startRound, startValues } from "../../lib/round";
+import type { Controls, Draft, Field, Option, Section, Tab, Values } from "../../lib/types";
+
+export const STEPS = ["file", "kits", "check", "drummer", "sections", "review", "download"] as const;
+export type Step = (typeof STEPS)[number];
+export const TABS = ["reperform", "remap"] as const;
+export type TabName = (typeof TABS)[number];
+
+// How long a download's Blob URL lives after the download starts, and the toast stays.
+const REVOKE_MS = 10_000;
+const TOAST_MS = 6_000;
+
+/** A reply of the engine, its own JSON, whose shape depends on the call. */
+type Reply = any;
+
+/** A round's answers, and once applied, its signature, its echo's lines, its answers in words for
+ * the review, when it was applied, by `applies`, and its names, short and whole. */
+interface Kept {
+  draft?: Draft;
+  applied?: string;
+  said?: string[];
+  lines?: string[];
+  at?: number;
+  name?: string;
+  title?: string;
+}
+
+/** The forms of the engine's open requests, and what their inputs hold. */
+export interface Asked {
+  /** Counts the times they were drawn, each afresh. */
+  at: number;
+  forms: { message: string; fields: Field[] }[];
+  values: Values;
+}
+
+/** A round drawn, and how many times one was, so that each time starts afresh. */
+export interface Drawn {
+  at: number;
+  round: Round;
+}
+
+/** A remap's answers so far, which each call sends again, its open requests and its summary once
+ * every note is placed (ADR 0133). It is new for a file or kits chosen afresh. */
+const remapAfresh = () => ({
+  // Told apart by this, since what it holds changes.
+  id: Symbol("remap"),
+  answers: {} as Reply,
+  decisions: [] as Reply[],
+  asked: null as Asked | null,
+  summary: null as Reply | null,
+  done: false,
+  saved: "",
+});
+
+/** What the page holds of one file, from choosing it to deleting it. */
+const fresh = () => ({
+  file: null as { name: string; bytes: Uint8Array } | null,
+  /** The tempo and track given, for opening it. */
+  open: {} as Record<string, number>,
+  session: null as string | null,
+  bars: 0,
+  toKit: null as string | null,
+  decisions: [] as Reply[],
+  check: null as Asked | null,
+  table: [] as Section[],
+  /** The last `get_sections`, and how many times the sections were drawn, each afresh. */
+  sections: null as Reply | null,
+  sectionsDrawn: 0,
+  defaults: {} as Controls,
+  song: {} as Controls,
+  /** The session's style, which the Drummer step's "your call" keeps. */
+  drummer: "",
+  seed: 0,
+  /** Each round's answers, "song" or a group's. */
+  rounds: {} as Record<string, Kept>,
+  applies: 0,
+  /** The round each step shows, and the one on screen, which moving on applies. */
+  drawn: {} as { song?: Drawn; group?: Drawn },
+  round: null as "song" | "group" | null,
+  /** The controls each round's answers set at its last send, by section. */
+  sent: {} as Reply,
+  /** The groups whose rounds were sent, all of the song as opened. */
+  groupsAsked: new Set<string>(),
+  /** The questions asked. */
+  asked: new Set<string>(),
+  selected: 0,
+  /** The last `render`, and its sections and summary as the review shows them. */
+  said: [] as Reply[],
+  summary: null as Reply | null,
+  reviewed: false,
+  downloads: 0,
+  url: null as string | null,
+  reached: "file" as Step,
+  remap: remapAfresh(),
+});
+
+const started = () => ({
+  ...fresh(),
+  engine: engineState({}),
+  tab: "reperform" as TabName,
+  step: "file" as Step,
+  // What the page says, each line with a count, so the same words twice are read twice.
+  status: { text: "", at: 0 },
+  problem: { text: "", at: 0 },
+  deleted: "",
+  saved: "",
+  lastApplied: "Nothing applied yet",
+  toast: { title: "", body: "", shown: false },
+  /** The Ramp questions a round just applied brought up. */
+  cameUp: [] as Tab[],
+  opening: false,
+  kits: { from: [] as Option[], to: [] as Option[] },
+  /** The kits chosen on each tab, and whether the one to play it was, no longer following the
+   * other. */
+  chosen: {
+    reperform: { from: "", to: "", apart: false },
+    remap: { from: "", to: "", apart: false },
+  },
+  /** The vocabulary's rows at their starting points, from the worker's `presets` call. */
+  presets: null as Reply | null,
+});
+
+export type Page = ReturnType<typeof started>;
+
+const WAITING = "Some notes still wait for an answer: see step 3, Check.";
+
+const focus = (selector: string) => document.querySelector<HTMLElement>(selector)?.focus();
+
+export function groupsOf(sections: Section[]): string[] {
+  return [...new Set(sections.map((section) => section.group))];
+}
+
+/** A group's name, by its first section: its letter, bars and what it plays. */
+export function groupTitle(sections: Reply, group: string): string {
+  const [first] = membersOf(sections, group);
+  return `${group}: ${first.label}, ${first.plays}`;
+}
+
+/** The page's flow, from choosing a file to the download, over the engine in a Web Worker (ADR
+ * 0100), called one call at a time (ADR 0114). The engine starts loading as the page opens. The
+ * page never sees a note and stores nothing: the chosen file's bytes stay in this page's memory and
+ * the worker's until "Delete my file now" ends the worker, or the page is left. Each round's
+ * answers stay a draft in this page's memory until the song is opened again, and a round is
+ * applied when the user moves on from it (ADR 0124). Its second tab, Remap, moves the file to
+ * another kit through the same worker, with no session (ADR 0131). */
+export function useManual() {
+  const [page, setPage] = useState(started);
+  // What the page holds now, for a function that has waited on the engine since it was drawn.
+  const now = useRef(page);
+  const worker = useRef<Worker>(undefined);
+  const waiting = useRef(new Map<number, (reply: { out?: string | Uint8Array; error?: string }) => void>());
+  const calls = useRef(0);
+  const draws = useRef(0);
+  // Whether the page is moving on, so a second click can't apply a round twice.
+  const moving = useRef(false);
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const applied = useRef<HTMLDialogElement>(null);
+  const more = useRef<HTMLDialogElement>(null);
+  const deleting = useRef<HTMLDialogElement>(null);
+  const mode = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    startEngine();
+    loadKits();
+    return () => worker.current?.terminate();
+  }, []);
+
+  function set(changes: Partial<Page>) {
+    now.current = { ...now.current, ...changes };
+    setPage(now.current);
+  }
+
+  /** `set`, with the page drawn before it returns, for what then scrolls or moves focus in it. */
+  function draw(changes: Partial<Page>) {
+    flushSync(() => set(changes));
+  }
+
+  // The engine.
+
+  /** Start the engine afresh, ending one that runs, and forgetting every call it hasn't answered. */
+  function startEngine() {
+    worker.current?.terminate();
+    waiting.current = new Map();
+    worker.current = new Worker("/engine/worker.js", { type: "module" });
+    worker.current.onerror = () => loading(engineState({ failed: "this browser couldn't start it" }));
+    worker.current.onmessage = ({ data }) => {
+      if ("progress" in data || "failed" in data) {
+        loading(engineState(data));
+      } else {
+        waiting.current.get(data.id)?.(data);
+        waiting.current.delete(data.id);
+      }
+    };
+  }
+
+  /** The loading view alone while the engine loads, with its real progress, and the page in its
+   * place once it is ready (ADR 0125). */
+  function loading(engine: Page["engine"]) {
+    draw({ engine });
+    if (engine.phase === "ready") {
+      say(engine.text);
+      focus("#file-title");
+    }
+  }
+
+  /** One call of the worker API: its reply, a download's bytes, or `{error}`. A reply about a file
+   * the user has since changed or deleted is dropped, with whatever waited for it. */
+  function ask(call: string, args: object = {}, bytes?: Uint8Array): Promise<Reply> {
+    const { file } = now.current;
+    return new Promise((resolve) => {
+      const id = calls.current++;
+      waiting.current.set(id, ({ out, error }) => {
+        if (call === "list_maps" || now.current.file === file) {
+          resolve(error ? { error } : out instanceof Uint8Array ? out : JSON.parse(out!));
+        }
+      });
+      worker.current!.postMessage({ id, request: { call, args }, file: bytes });
+    });
+  }
+
+  /** Whether `reply` is an error, which it shows. */
+  function failed(reply: Reply): boolean {
+    if (reply.error) {
+      problem(reply.error);
+    }
+    return Boolean(reply.error);
+  }
+
+  /** Whether `reply` holds requests still open, so nothing rendered, which it shows. */
+  function waits(reply: Reply): boolean {
+    const open = Boolean(reply.decisions?.length);
+    if (open) {
+      problem(WAITING);
+    }
+    return open;
+  }
+
+  function say(text: string) {
+    set({ status: { text, at: now.current.status.at + 1 } });
+  }
+
+  function problem(text: string) {
+    set({ problem: { text, at: now.current.problem.at + 1 } });
+  }
+
+  /** What the page has just applied, in the toast for a while and in the status line. */
+  function toast(title: string, body: string) {
+    say(`${title}. ${body}`);
+    set({ toast: { title, body, shown: true } });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => set({ toast: { ...now.current.toast, shown: false } }), TOAST_MS);
+  }
+
+  /** "Last applied", in the top bar: the round applied last, by a short name. */
+  function nameApplied() {
+    const [last] = Object.values(now.current.rounds)
+      .filter(({ said }) => said)
+      .sort((a, b) => b.at! - a.at!);
+    set({ lastApplied: last ? `Last applied: ${capital(last.name!)}` : "Nothing applied yet" });
+  }
+
+  /** Open `dialog` at the top of what its body holds, with no choice made in it yet. */
+  function openDialog(dialog: HTMLDialogElement | null) {
+    dialog!.returnValue = "";
+    dialog!.showModal();
+    dialog!.querySelector(".modal-body")!.scrollTop = 0;
+  }
+
+  /** A round's names: short, for "Last applied" and the toast, and whole, for its dialog. */
+  function namesOf(key: string) {
+    if (key === "song") {
+      return { name: "the drummer", title: "The drummer" };
+    }
+    const [first] = membersOf(now.current.sections, key);
+    return { name: `${first.label} (${key})`, title: groupTitle(now.current.sections, key) };
+  }
+
+  // The tabs.
+
+  /** Show one of the page's two tabs, the status and alert lines the two share emptied of what the
+   * other said. */
+  function showTab(tab: TabName, focusing = false) {
+    draw({ tab });
+    nameApplied();
+    say("");
+    problem("");
+    if (focusing) {
+      focus(`#${tab}-tab`);
+    }
+  }
+
+  // The steps.
+
+  /** Show `step` alone, scroll to the top of it, its status and alert lines included, and move focus
+   * to its heading. */
+  function show(step: Step) {
+    draw({ step });
+    document.querySelector("main")!.scrollIntoView({ block: "start" });
+    document.querySelector<HTMLElement>(`#${step}-title`)!.focus({ preventScroll: true });
+  }
+
+  const ENTER: Partial<Record<Step, () => Promise<void>>> = {
+    check: drawCheck,
+    drummer: drawDrummer,
+    sections: drawSections,
+    review: drawReview,
+  };
+
+  async function go(step: Step) {
+    if (STEPS.indexOf(step) > STEPS.indexOf(now.current.reached)) {
+      set({ reached: step });
+    }
+    problem("");
+    set({ round: null });
+    show(step);
+    await ENTER[step]?.();
+  }
+
+  /** Leave the round on screen, applying it, then `then()` if the page may move on: a round that
+   * fails to apply, or that `stay` keeps for a Ramp question it brought up, stays. */
+  async function moveOn(stay: boolean, then: () => Promise<void>) {
+    if (moving.current) {
+      return;
+    }
+    moving.current = true;
+    try {
+      if (await leave(stay)) {
+        await then();
+      }
+    } finally {
+      moving.current = false;
+    }
+  }
+
+  /** The round on screen, or null. */
+  function shown(): Round | null {
+    const { round, drawn } = now.current;
+    return (round && drawn[round]?.round) ?? null;
+  }
+
+  /** Apply the round on screen if it was never applied or has changed since (ADR 0124), and say
+   * whether the page may move on from it. */
+  async function leave(stay: boolean): Promise<boolean> {
+    const round = shown();
+    const kept = round && now.current.rounds[round.key];
+    // A round an edit has just forgotten, still on screen until it is drawn again, has no draft.
+    if (!kept) {
+      return true;
+    }
+    const { key, tabs } = round;
+    const send = (given: Tab[], draft: Draft) => {
+      sayRound("Applying your answers");
+      return key === "song" ? sendSong(given, draft) : sendGroup(key, given, draft);
+    };
+    // applyRound's types take it from its default, none.
+    const due = (key === "song" ? () => [] : dueRamps) as () => never[];
+    const done = await applyRound({ tabs, draft: kept.draft, applied: kept.applied, send, due, stay });
+    if (done.error !== undefined) {
+      sayRound(`Not applied: ${done.error}. Your answers are kept, to apply when you move on.`);
+      return false;
+    }
+    if (done.said !== undefined) {
+      const applies = now.current.applies + 1;
+      const lines = answerLines(tabs, now.current.rounds[key]?.draft);
+      const names = namesOf(key);
+      keep(key, { applied: done.applied, said: done.said, lines, at: applies, ...names });
+      set({ applies });
+      nameApplied();
+      if (done.move) {
+        toast(`Applied: ${capital(names.name)}`, "What it set is under “Last applied”, at the top.");
+      }
+    }
+    if (done.move) {
+      return true;
+    }
+    // A Ramp question both of whose groups are now asked about joins this round (ADR 0108), which
+    // stays for it, and is applied with it when the user moves on again; a dialog says so.
+    const came = done.joined as Tab[];
+    update(joined(shown()!, came));
+    sayRound(`✓ Applied. ${cameUp(came).title}, below: it applies when you move on.`);
+    draw({ cameUp: came });
+    openDialog(more.current);
+    return false;
+  }
+
+  /** Scroll to the first question that came up and move focus to its answer. */
+  function answerCameUp() {
+    const box = document.querySelector(`#group-round [data-tab="${now.current.cameUp[0]!.id}"]`)!;
+    box.scrollIntoView({ block: "center" });
+    box.querySelector<HTMLElement>(":scope > .choice > input:checked")!.focus({ preventScroll: true });
+  }
+
+  function keep(key: string, changes: Kept) {
+    const { rounds } = now.current;
+    set({ rounds: { ...rounds, [key]: { ...rounds[key], ...changes } } });
+  }
+
+  /** The line the round on screen shows in place of whether it is applied. */
+  function sayRound(said: string) {
+    const round = shown();
+    if (round) {
+      place({ ...round, said });
+    }
+  }
+
+  function place(round: Round) {
+    const { drawn } = now.current;
+    const where = round.key === "song" ? "song" : "group";
+    set({ drawn: { ...drawn, [where]: { at: drawn[where]?.at ?? 0, round } } });
+  }
+
+  /** Keep a round as the user changed it: its draft, and Fine-tune's controls not moved yet
+   * showing what its answers now give. */
+  function update(round: Round) {
+    const draft = draftOf(round);
+    const values =
+      round.key === "song"
+        ? shownSong(round.tabs, draft, songContext())
+        : shownGroup(round.tabs, draft, groupContext(round.key));
+    place(followed(round, values));
+    keep(round.key, { draft });
+  }
+
+  /** Draw the round of `key` from its draft, as the round on screen. */
+  function drawRound(round: Pick<Round, "key" | "id" | "tabs" | "fineTune">) {
+    const where = round.key === "song" ? "song" : "group";
+    const drawn = { at: ++draws.current, round: startRound(round, now.current.rounds[round.key]?.draft) };
+    set({ drawn: { ...now.current.drawn, [where]: drawn }, round: where });
+    update(drawn.round);
+  }
+
+  // 1. Choose a file.
+
+  /** Take `file` as the page's one file, from `picker`, or dropped, so the other picker lets go of
+   * the file it showed. */
+  async function choose(file: File | undefined, picker?: HTMLInputElement) {
+    if (!file) {
+      return;
+    }
+    if (!/\.midi?$/i.test(file.name)) {
+      problem(`${file.name} isn't a .mid or .midi file`);
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (now.current.opening) {
+      say("");
+    }
+    // The downloads count this visit's, so another file, or the same again, never takes a name
+    // given before; only "Delete my file now" starts the count again.
+    startOver({ downloads: now.current.downloads, file: { name: file.name, bytes } });
+    problem("");
+    set({ deleted: "" });
+    letGo(picker);
+    nameApplied();
+  }
+
+  /** Hold nothing of the file before, whose calls never come back to open the kits or move on. */
+  function startOver(changes: Partial<Page>) {
+    moving.current = false;
+    set({ ...fresh(), opening: false, step: "file", ...changes });
+  }
+
+  /** Empty every file picker but `picker`. */
+  function letGo(picker?: HTMLInputElement) {
+    for (const other of document.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
+      if (other !== picker) {
+        other.value = "";
+      }
+    }
+  }
+
+  // 2. Kits.
+
+  async function loadKits() {
+    const maps = await ask("list_maps");
+    if (failed(maps)) {
+      return;
+    }
+    const kits = { from: kitOptions(maps, true), to: kitOptions(maps, false) };
+    const first = { from: kits.from[0]!.value, to: kits.to[0]!.value, apart: false };
+    set({ kits, chosen: { reperform: first, remap: first } });
+  }
+
+  /** Choose a kit of `tab`: the kit to play the file follows the one it came from until it is
+   * chosen itself. A remap's answers are for the kits they were given with, so it starts afresh. */
+  function chooseKit(tab: TabName, side: "from" | "to", kit: string) {
+    const { chosen } = now.current;
+    const { apart } = chosen[tab];
+    const kits = side === "to" ? { to: kit, apart: true } : apart ? { from: kit } : { from: kit, to: kit };
+    set({ chosen: { ...chosen, [tab]: { ...chosen[tab], ...kits } } });
+    if (tab === "remap") {
+      set({ remap: remapAfresh() });
+    }
+  }
+
+  function kitsOf(tab: TabName) {
+    const { from, to } = now.current.chosen[tab];
+    return { from_map: from, to_map: to };
+  }
+
+  function kitName(kit: string | null): string | null {
+    return now.current.kits.to.find(({ value }) => value === kit)?.label ?? kit;
+  }
+
+  /** Open the chosen file in a new session, with the kits chosen and any tempo or track given. */
+  async function openSong() {
+    // One opening at a time, so two clicks can't interleave their reset and open_session.
+    if (now.current.opening) {
+      return;
+    }
+    const { file, open } = now.current;
+    set({ opening: true });
+    say("Opening the song");
+    const kits = kitsOf("reperform");
+    await ask("reset");
+    const reply = await ask("open_session", { name: file!.name, ...kits, ...open }, file!.bytes);
+    set({ opening: false });
+    if (failed(reply)) {
+      say("");
+      return;
+    }
+    const session: string | null = reply.session_id ?? null;
+    const table: Section[] = reply.sections ?? [];
+    set({
+      session,
+      table,
+      bars: reply.summary?.bars ?? 0,
+      toKit: reply.to_kit ?? null,
+      rounds: {},
+      sent: {},
+      groupsAsked: new Set(),
+      decisions: reply.decisions,
+      reached: "kits",
+    });
+    if (session) {
+      countAsked("kits");
+    }
+    nameApplied();
+    say(session ? `Opened: ${reply.summary.bars} bars in ${table.length} sections.` : "");
+    await go("check");
+  }
+
+  /** Count questions as asked, each once. */
+  function countAsked(...questions: string[]) {
+    set({ asked: new Set([...now.current.asked, ...questions]) });
+  }
+
+  // 3. Check, one batch.
+
+  /** Each open request's form, an unmapped note's choices the articulations of the kit that read
+   * it. */
+  async function requestForms(decisions: Reply[]): Promise<Asked> {
+    const forms: Asked["forms"] = [];
+    for (const request of decisions) {
+      const unmapped = request.kind === "unmapped_notes";
+      const extra = unmapped ? await ask("kit_articulations", { map: request.details.kit }) : {};
+      forms.push({ message: request.message, fields: form(request, extra.error ? {} : extra) });
+    }
+    return { at: ++draws.current, forms, values: startValues(forms.flatMap(({ fields }) => fields)) };
+  }
+
+  async function drawCheck() {
+    set({ check: await requestForms(now.current.decisions) });
+  }
+
+  function answerCheck(name: string, value: string | boolean) {
+    const { check } = now.current;
+    set({ check: { ...check!, values: { ...check!.values, [name]: value } } });
+  }
+
+  async function confirmCheck(event: SubmitEvent) {
+    event.preventDefault();
+    const { check, decisions, open, session } = now.current;
+    if (!decisions.length) {
+      countAsked("check");
+      await go("drummer");
+      return;
+    }
+    const { call, args } = batch(decisions, check!.values);
+    if (call === "open_session") {
+      set({ open: { ...open, ...args } });
+      await openSong();
+      return;
+    }
+    const reply = await ask(call, { session_id: session, ...args });
+    if (failed(reply)) {
+      return;
+    }
+    set({ decisions: reply.decisions });
+    if (reply.decisions.length) {
+      await drawCheck();
+      return;
+    }
+    countAsked("check");
+    await go("drummer");
+  }
+
+  // 4. Drummer, the song-wide round.
+
+  function remember(styled: Reply) {
+    set({ defaults: styled.defaults, drummer: styled.style, song: styled.controls, seed: styled.seed });
+  }
+
+  /** The vocabulary's rows, asked of the worker once. */
+  async function vocabulary(): Promise<Reply | null> {
+    if (!now.current.presets) {
+      const reply = await ask("presets");
+      set({ presets: failed(reply) ? null : reply });
+    }
+    return now.current.presets;
+  }
+
+  function songContext() {
+    const { presets, song, defaults, drummer, sent } = now.current;
+    return { presets, song, defaults, style: drummer, before: sent.song ?? [] };
+  }
+
+  async function drawDrummer() {
+    const styled = await ask("set_style", { session_id: now.current.session });
+    if (failed(styled)) {
+      return;
+    }
+    const presets = await vocabulary();
+    if (!presets) {
+      return;
+    }
+    remember(styled);
+    const resolved = { ...styled.defaults, ...styled.controls, style: styled.style };
+    drawRound({
+      key: "song",
+      id: "song",
+      tabs: songTabs(presets, resolved) as Tab[],
+      fineTune: fineTune(SONG_CONTROLS, resolved) as Field[],
+    });
+  }
+
+  /** Send the song-wide round's draft: its style as it stands, its answers, and of Fine-tune the
+   * controls moved. Gives the echo, or the failed reply. */
+  async function sendSong(tabs: Tab[], draft: Draft) {
+    const { controls, set: names } = songControls(tabs, draft, songContext());
+    const replies: Reply[] = [];
+    for (const { call, args } of songCalls(controls as Reply, now.current.drummer)) {
+      const reply = await ask(call, { session_id: now.current.session, ...args });
+      if (failed(reply)) {
+        return reply;
+      }
+      replies.push(reply);
+    }
+    const [styled, tuned] = replies;
+    remember({ ...styled, controls: tuned.song.controls });
+    // shortcut: groups applied before keep the rows they took over the song's tightness and feel
+    // then; apply them again here if they should follow a later song-wide answer.
+    set({ sent: { ...now.current.sent, song: names } });
+    countAsked(...tabs.map((tab) => tab.id));
+    const { table } = now.current;
+    const firsts = groupsOf(table).map((group) => table.find((section) => section.group === group)!.start);
+    return echo(replies, firsts as Reply);
+  }
+
+  // 5. Sections, their edits and each repeat group's round.
+
+  /** Draw the sections, with the one that starts at `start` selected, or the first if none does. */
+  async function drawSections(start = now.current.selected) {
+    const reply = await ask("get_sections", { session_id: now.current.session });
+    if (failed(reply) || !(await vocabulary())) {
+      return;
+    }
+    const sections: Section[] = reply.sections;
+    const selected = sections.some((section) => section.start === start) ? start : sections[0]!.start;
+    set({ sections: reply, sectionsDrawn: ++draws.current, table: sections, selected, seed: reply.seed });
+    drawGroup();
+  }
+
+  function selectedSection(): Section {
+    const { sections, selected } = now.current;
+    return sections.sections.find((section: Section) => section.start === selected);
+  }
+
+  function groupContext(group: string) {
+    const { presets, sections, defaults, sent } = now.current;
+    const members = membersOf(sections, group);
+    return { presets, song: sections.controls, defaults, members, before: sent[group] ?? {} };
+  }
+
+  function drawGroup() {
+    const { sections, presets, defaults, rounds, drawn } = now.current;
+    const { group } = selectedSection();
+    const members: Section[] = membersOf(sections, group);
+    const questions = groupTabs(sections, group, presets, defaults) as Tab[];
+    if (!questions.length) {
+      // A group whose sections ask nothing has no round: they play no notes.
+      set({ round: null, drawn: { ...drawn, group: undefined } });
+      return;
+    }
+    const resolved = resolvedOf(members[0], sections.controls, defaults);
+    const most = Math.max(...members.map((section) => mostRamp(section.bars)));
+    // Its Ramp tabs, kept in its draft, then any Ramp question due that no round shows yet.
+    const ramps = rounds[group]?.draft?.ramps ?? [];
+    drawRound({
+      key: group,
+      id: `group-${groupsOf(sections.sections).indexOf(group)}`,
+      tabs: [...questions, ...ramps, ...dueRamps()],
+      fineTune: fineTune(GROUP_CONTROLS, resolved, most) as Field[],
+    });
+  }
+
+  /** The Ramp tabs due, both of whose groups are asked about (ADR 0108), that no round's draft
+   * holds yet. */
+  function dueRamps(): Tab[] {
+    const { rounds, sections, groupsAsked, presets, defaults } = now.current;
+    const held = new Set(Object.values(rounds).flatMap(({ draft }) => (draft?.ramps ?? []).map((tab) => tab.id)));
+    const due = rampTabs(sections, groupsAsked, presets, defaults) as Tab[];
+    return due.filter((tab) => !held.has(tab.id));
+  }
+
+  /** Send a group's round's draft. Gives the echo, or the failed reply. */
+  async function sendGroup(group: string, tabs: Tab[], draft: Draft) {
+    const { controls, set: names } = groupControls(tabs, draft, groupContext(group));
+    const replies: Reply[] = [];
+    for (const { call, args } of groupCalls(controls)) {
+      const reply = await ask(call, { session_id: now.current.session, ...args });
+      if (failed(reply)) {
+        return reply;
+      }
+      replies.push(reply);
+    }
+    const { sent, groupsAsked } = now.current;
+    set({ sent: { ...sent, [group]: names }, groupsAsked: new Set([...groupsAsked, group]) });
+    countAsked(...tabs.map((tab) => tab.id));
+    // The sections as they now are, which say what ramp questions are due.
+    const reply = await ask("get_sections", { session_id: now.current.session });
+    if (!failed(reply)) {
+      set({ sections: reply });
+    }
+    return echo(replies);
+  }
+
+  /** Draw the sections afresh with the one that starts at `start` selected, then move focus. */
+  async function pick(start: number, selector: string) {
+    await drawSections(start);
+    draw({});
+    focus(selector);
+  }
+
+  async function edit(op: "split" | "merge" | "move" | "rename", event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const section = selectedSection();
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const change = sectionEdit(op, section, values);
+    const reply = await ask("update_sections", { session_id: now.current.session, ops: [change] });
+    if (failed(reply)) {
+      return;
+    }
+    const { sections } = now.current.sections;
+    set({
+      sent: keptAfterEdit(now.current.sent, sections, reply.sections),
+      rounds: roundsAfterEdit(now.current.rounds, sections, reply.sections),
+    });
+    const before = sections[sections.findIndex(({ start }: Section) => start === section.start) - 1];
+    const start = { merge: before?.start, move: change.to }[op as string] ?? section.start;
+    say(`The sections are changed: ${reply.sections.length} sections.`);
+    await pick(start, '#section-strip [aria-pressed="true"]');
+  }
+
+  async function anotherTake() {
+    const { start, label, take } = selectedSection();
+    const reply = await ask("render", { session_id: now.current.session, section_ids: [start], take: take + 1 });
+    if (failed(reply) || waits(reply)) {
+      return;
+    }
+    say(`Take ${take + 1} of ${label}.`);
+    await pick(start, "#another-take");
+  }
+
+  async function songTake() {
+    const styled = await ask("set_style", { session_id: now.current.session, seed: now.current.seed + 1 });
+    if (failed(styled)) {
+      return;
+    }
+    remember(styled);
+    say(`A new take of the song, seed ${styled.seed}.`);
+  }
+
+  function nextGroup() {
+    const { sections } = now.current.sections;
+    const groups = groupsOf(sections);
+    const next = groups[groups.indexOf(selectedSection().group) + 1];
+    return pick(sections.find((section: Section) => section.group === next).start, "#group-title");
+  }
+
+  // 6. Review.
+
+  async function drawReview() {
+    set({ said: [], reviewed: false });
+    const reply = await ask("render", { session_id: now.current.session });
+    if (failed(reply) || waits(reply)) {
+      return;
+    }
+    set({ said: reply.sections, summary: reply.summary, reviewed: true });
+  }
+
+  /** Go back to the round of `key` to change its answers. */
+  function changeAnswers(key: string) {
+    if (key === "song") {
+      return moveOn(false, () => go("drummer"));
+    }
+    set({ selected: membersOf(now.current.sections, key)[0].start });
+    return moveOn(false, () => go("sections"));
+  }
+
+  // 7. Download.
+
+  async function download() {
+    const out = await ask("download", { session_id: now.current.session });
+    if (!(out instanceof Uint8Array)) {
+      if (!failed(out) && !waits(out)) {
+        problem("The engine gave no file; start over.");
+      }
+      return;
+    }
+    set({ saved: `Saved as ${save(out, "humanized")}.` });
+  }
+
+  /** Give the browser `bytes` to save, named after the chosen file, what was `made` of it and this
+   * visit's count, by a Blob URL revoked 10 seconds after the download starts (ADR 0121). Gives the
+   * name. */
+  function save(bytes: Uint8Array, made: "humanized" | "remapped"): string {
+    const downloads = now.current.downloads + 1;
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "audio/midi" }));
+    link.download = downloadName(now.current.file!.name, downloads, made);
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), REVOKE_MS);
+    set({ downloads, url: link.href });
+    return link.download;
+  }
+
+  // Remap, the second tab: a file, its kits, the requests that came up and the download. It keeps no
+  // session, so each call sends the file with every answer so far (ADRs 0131 and 0133).
+
+  /** The remap's arguments: the file's name, its kits and every answer so far. */
+  function remapArgs() {
+    const { file, remap } = now.current;
+    return { name: file!.name, ...kitsOf("remap"), ...remap.answers };
+  }
+
+  function changeRemap(changes: Partial<Page["remap"]>) {
+    set({ remap: { ...now.current.remap, ...changes } });
+  }
+
+  function answerRemap(name: string, value: string | boolean) {
+    const { asked } = now.current.remap;
+    changeRemap({ asked: { ...asked!, values: { ...asked!.values, [name]: value } } });
+  }
+
+  /** Remap the file with the answers given so far, and show the requests still open, or what to
+   * listen for and the download. */
+  async function remapSong(event: SubmitEvent) {
+    event.preventDefault();
+    const { file, remap } = now.current;
+    changeRemap({ answers: remapAnswers(remap.answers, remap.decisions, remap.asked?.values ?? {}) });
+    say("Remapping the file");
+    const reply = await ask("remap", remapArgs(), file!.bytes);
+    // A kit chosen while the engine worked, after either call, has started the remap afresh, and
+    // what came back is of what came before, so none of it is shown. A file chosen since drops it.
+    if (now.current.remap.id !== remap.id) {
+      return;
+    }
+    if (failed(reply)) {
+      say("");
+      return;
+    }
+    const asked = await requestForms(reply.decisions);
+    if (now.current.remap.id !== remap.id) {
+      return;
+    }
+    const open: number = reply.decisions.length;
+    draw({
+      remap: { ...now.current.remap, decisions: reply.decisions, summary: reply.summary ?? null, asked, done: !open },
+    });
+    if (open) {
+      say(`${count(open, "question")} came up: answer below, then remap.`);
+      return;
+    }
+    const { written, dropped, to_kit: toKit } = reply.summary;
+    const left = dropped ? `, ${count(dropped, "note")} left out` : "";
+    say(`Remapped: ${count(written, "note")} in ${kitName(toKit)}${left}.`);
+    focus("#remap-get");
+  }
+
+  async function downloadRemap() {
+    const { file, remap } = now.current;
+    const out = await ask("remap", { ...remapArgs(), download: true }, file!.bytes);
+    if (now.current.remap.id !== remap.id) {
+      return;
+    }
+    if (!(out instanceof Uint8Array)) {
+      if (!failed(out)) {
+        problem("The engine gave no file; start over.");
+      }
+      return;
+    }
+    changeRemap({ saved: `Saved as ${save(out, "remapped")}.` });
+  }
+
+  // Delete my file now.
+
+  function deleteFile() {
+    if (now.current.url) {
+      URL.revokeObjectURL(now.current.url);
+    }
+    const { reperform, remap } = now.current.chosen;
+    startOver({
+      engine: engineState({}),
+      saved: "",
+      chosen: { reperform: { ...reperform, apart: false }, remap: { ...remap, apart: false } },
+    });
+    letGo();
+    startEngine();
+    // Starting again from step 1, as the dialog says, on the first tab.
+    showTab("reperform");
+    show("file");
+    // Apart from the status, which the new engine's progress takes over, until a file is chosen.
+    set({ deleted: "Your file is deleted: the engine that held it has ended, and starts again." });
+  }
+
+  return {
+    page,
+    dialogs: { applied, more, deleting, mode },
+    openDialog,
+    showTab,
+    moveOn,
+    go,
+    update,
+    answerCameUp,
+    choose,
+    chooseKit,
+    kitName,
+    openSong,
+    answerCheck,
+    confirmCheck,
+    pick,
+    edit,
+    anotherTake,
+    songTake,
+    nextGroup,
+    changeAnswers,
+    download,
+    answerRemap,
+    remapSong,
+    downloadRemap,
+    deleteFile,
+  };
+}
+
+/** The line a round shows: applied or not yet; what it applied is behind "Last applied". */
+export function stateOf(kept: Kept | undefined, round: Round): string {
+  return kept?.applied === signature(round.tabs, kept?.draft)
+    ? "✓ Applied"
+    : "Not applied yet: applies when you move on.";
+}

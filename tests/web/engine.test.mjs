@@ -1,8 +1,8 @@
-// The engine under Pyodide in Node: the calls of flow.json on the built site's test song give
+// The engine under Pyodide in Node: the calls of flow.json on the build's test song give
 // the download whose SHA-256 the flow holds, as they do natively, and its remap's calls the file
 // the remap tool writes (ADRs 0100, 0112 and 0131), and the
-// page's forms, as it serves them, make calls the engine takes. It loads what
-// `uv run python tools/build_site.py build` wrote into dist/site/, so the build runs first.
+// page's forms make calls the engine takes. It loads what `uv run python tools/build_site.py build`
+// wrote into site/public/engine/, so the build runs first.
 
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -13,21 +13,22 @@ import { fileURLToPath } from "node:url";
 import { fourGroups } from "./song.mjs";
 import { vocabulary } from "./vocabulary.mjs";
 
-const site = new URL("../../dist/site/", import.meta.url);
+const site = new URL("../../site/public/engine/", import.meta.url);
+const song = new URL("../../build/", import.meta.url);
 const flow = JSON.parse(await readFile(new URL("flow.json", import.meta.url), "utf8"));
 
 /** The engine, loaded afresh. A failure to load it says why, with its stack, on stderr and in
- * the error, so a test that fails at once can be read: a build empties dist/site before it
- * writes it again, so one running beside `node --test` fails every test here. */
+ * the error, so a test that fails at once can be read: a build empties site/public before
+ * it writes it again, so one running beside `node --test` fails every test here. */
 async function engine() {
   try {
     await access(new URL("engine.json", site)).catch(() => {
       throw new Error(
-        "no built site: run `uv run python tools/build_site.py build` first, and not while " +
-          "`node --test` runs, since a build empties dist/site before it writes it again",
+        "no built engine: run `uv run python tools/build_site.py build` first, and not while " +
+          "`node --test` runs, since a build empties site/public before it writes it again",
       );
     });
-    const { startEngine } = await import(new URL("js/engine.js", site).href);
+    const { startEngine } = await import(new URL("engine.js", site).href);
     const steps = [];
     const started = await startEngine({
       base: site,
@@ -47,7 +48,7 @@ async function engine() {
  * error: the song's bytes go with an `open_session` or a `remap`, and `$session` is the session
  * the first opened. */
 async function downloaded(call, calls) {
-  const data = new Uint8Array(await readFile(fileURLToPath(new URL(flow.song, site))));
+  const data = new Uint8Array(await readFile(fileURLToPath(new URL(flow.song, song))));
   let session = null;
   let digest = null;
   for (const { call: name, args } of calls) {
@@ -95,9 +96,9 @@ function startingValues(fields, values = {}) {
 
 test("the page's forms make calls the engine takes, from opening the song to its download", async () => {
   const { call } = await engine();
-  const forms = await import(new URL("js/forms.js", site).href);
-  const { downloadName } = await import(new URL("js/review.js", site).href);
-  const data = new Uint8Array(await readFile(fileURLToPath(new URL(flow.song, site))));
+  const forms = await import("../../site/lib/forms.js");
+  const { downloadName } = await import("../../site/lib/review.js");
+  const data = new Uint8Array(await readFile(fileURLToPath(new URL(flow.song, song))));
   const ask = (name, args, file) => {
     const out = call({ call: name, args }, file);
     return out instanceof Uint8Array ? out : JSON.parse(out);
@@ -161,8 +162,8 @@ const RAMP = "build into it over 2 bars";
 
 test("on a four-group song the flow asks each question get_sections gives, once, counted", async () => {
   const { call } = await engine();
-  const forms = await import(new URL("js/forms.js", site).href);
-  const questions = await import(new URL("js/questions.js", site).href);
+  const forms = await import("../../site/lib/forms.js");
+  const questions = await import("../../site/lib/questions.js");
   const ask = (name, args, file) => {
     const reply = JSON.parse(call({ call: name, args }, file));
     assert.equal(reply.error, undefined, `${name}: ${reply.error}`);

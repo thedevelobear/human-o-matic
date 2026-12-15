@@ -1,12 +1,4 @@
-"""The site: a static page whose Web Worker runs the engine under Pyodide (ADR 0100).
+"""The engine in the browser: `worker` is what the site's Web Worker calls under Pyodide (ADR 0100).
 
-`worker` is what the page's worker calls, and `static/` holds the page's own files, which
-`tools/build_site.py` copies into the site with Pyodide, the wheels and the app's source.
+The site itself is the Next.js app in `site/`, and `tools/build_site.py` writes the engine there.
 """
-
-from pathlib import Path
-
-
-def static_dir() -> Path:
-    """The page's own files: HTML, CSS and the JavaScript modules."""
-    return Path(__file__).resolve().parent / "static"

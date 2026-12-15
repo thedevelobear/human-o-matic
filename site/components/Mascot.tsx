@@ -1,8 +1,12 @@
-/** The owner's mascot (ADR 0125), as the manual page draws it. */
+import { useId } from "react";
+
+/** The owner's mascot (ADR 0125). Its gradient's id is its own, since a gradient of a mascot that
+ * is hidden may not paint another. */
 export function Mascot({ className }: { className: string }) {
+  const screen = useId();
   return (
     <svg className={className} viewBox="0 0 64 68" fill="none" aria-hidden="true" focusable="false">
-      <linearGradient id="crt-screen" x1="15" y1="29" x2="41" y2="46" gradientUnits="userSpaceOnUse">
+      <linearGradient id={screen} x1="15" y1="29" x2="41" y2="46" gradientUnits="userSpaceOnUse">
         <stop offset="0%" stopColor="#F28D35" />
         <stop offset="55%" stopColor="#E2587A" />
         <stop offset="100%" stopColor="#76C893" />
@@ -13,7 +17,7 @@ export function Mascot({ className }: { className: string }) {
       <rect x="44" y="14" width="10" height="7" rx="1" fill="#E8E2D5" stroke="#141218" strokeWidth="1.2" />
       <circle cx="48" cy="22" r="3.5" fill="#FFFFFF" stroke="#141218" strokeWidth="1.8" />
       <rect x="11" y="25" width="34" height="27" rx="6" fill="#FFFFFF" stroke="#141218" strokeWidth="2.3" />
-      <rect x="15" y="29" width="26" height="16" rx="3.5" fill="url(#crt-screen)" stroke="#141218" strokeWidth="2" />
+      <rect x="15" y="29" width="26" height="16" rx="3.5" fill={`url(#${screen})`} stroke="#141218" strokeWidth="2" />
       <ellipse cx="24" cy="36.5" rx="2.6" ry="4.2" fill="#141218" />
       <path d="M24.8 34.2L26.5 35.5L24.8 36.8Z" fill="#FFFFFF" />
       <ellipse cx="32" cy="36.5" rx="2.6" ry="4.2" fill="#141218" />

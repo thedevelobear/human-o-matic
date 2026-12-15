@@ -11,10 +11,11 @@ export function proxy(request: NextRequest) {
   const csp = [
     "default-src 'none'",
     `script-src 'self' 'nonce-${nonce}'${development ? " 'unsafe-eval'" : ""}`,
+    "worker-src 'self'",
     "connect-src 'self'",
-    `style-src 'self' https://fonts.googleapis.com${development ? " 'unsafe-inline'" : ""}`,
+    `style-src 'self'${development ? " 'unsafe-inline'" : ""}`,
     "img-src 'self'",
-    "font-src 'self' https://fonts.gstatic.com",
+    "font-src 'self'",
     "form-action 'self'",
     "base-uri 'none'",
     "frame-ancestors 'none'",
@@ -28,4 +29,4 @@ export function proxy(request: NextRequest) {
 }
 
 /** Every path but the files served as they are. */
-export const config = { matcher: "/((?!_next/static/|manual/|manual$).*)" };
+export const config = { matcher: "/((?!_next/static/|engine/).*)" };

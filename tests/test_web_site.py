@@ -1,12 +1,12 @@
-"""The site's build without the network, its `_headers`, its page's origins and its file sizes,
-and the fixed hashes: the calls of `tests/web/flow.json` on the check song, built in code,
-download the file whose SHA-256 the flow holds, and its remap's calls the file the remap tool
-writes, as they must under Pyodide in Node (ADRs 0100 and 0131)."""
+"""The engine's build without the network and its file sizes, and the fixed hashes: the calls of
+`tests/web/flow.json` on the check song, built in code, download the file whose SHA-256 the flow
+holds, and its remap's calls the file the remap tool writes, as they must under Pyodide in Node
+(ADRs 0100 and 0131). The headers each file is served with are tested by
+`tests/web/app.test.mjs`."""
 
 import hashlib
 import io
 import json
-import re
 import tarfile
 import tomllib
 import zipfile
@@ -16,7 +16,6 @@ from typing import Any
 import pytest
 
 from build_site import (
-    DOWNLOADS,
     FLOW,
     MAX_FILE_BYTES,
     ROOT,
@@ -26,7 +25,6 @@ from build_site import (
     Pins,
     app_zip,
     build,
-    built_css,
     built_song,
     check_sizes,
     fetched,
@@ -35,7 +33,6 @@ from build_site import (
 from human_o_matic.midi.io import parse_midi
 from human_o_matic.service import Tools
 from human_o_matic.session import SessionStore
-from human_o_matic.web import static_dir
 from human_o_matic.web.worker import Worker
 
 
@@ -68,7 +65,7 @@ def test_the_remap_flow_downloads_the_remap_tool_s_file_of_the_fixed_sha256(
     remap = json.loads(FLOW.read_text(encoding="utf-8"))["remap"]
     *_, last = remap["calls"]
     args = {key: value for key, value in last["args"].items() if key not in ("name", "download")}
-    song = tmp_path / SONG
+    song = tmp_path / SONG.name
     song.write_bytes(built_song())
     output = tmp_path / "remapped.mid"
 
@@ -153,7 +150,7 @@ def test_the_app_zip_holds_the_source_data_and_vocabulary_at_their_paths() -> No
 def test_the_app_zip_takes_only_python_from_the_source_tree(tmp_path: Path) -> None:
     # A page, a design file or any other file left beside the source never ships in the zip.
     package = tmp_path / "src" / "human_o_matic"
-    for name in ("service.py", "web/worker.py", "web/example.html", "web/static/index.html"):
+    for name in ("service.py", "web/worker.py", "web/example.html", "web/pages/page.html"):
         (package / name).parent.mkdir(parents=True, exist_ok=True)
         (package / name).write_text("", encoding="utf-8")
     (tmp_path / "data").mkdir()
@@ -169,8 +166,8 @@ def test_the_app_zip_takes_only_python_from_the_source_tree(tmp_path: Path) -> N
 
 
 @pytest.fixture(scope="module")
-def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """The site built without the network, from small stand-ins of the pinned downloads under
+def engine(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The engine built without the network, from small stand-ins of the pinned downloads under
     their own names."""
     folder = tmp_path_factory.mktemp("build")
     (folder / "sources").mkdir()
@@ -192,146 +189,47 @@ def site(tmp_path_factory: pytest.TempPathFactory) -> Path:
         pyodide=stand_in(pins.pyodide, release.getvalue()),
         packages=tuple(stand_in(pin, pin.name.encode()) for pin in pins.packages),
         wheels=tuple(stand_in(pin, pin.name.encode()) for pin in pins.wheels),
-        tailwind=pins.tailwind,
     )
-    return build(folder / "site", folder / "downloads", stand_ins, folder / "public")
+    old = folder / "public" / "manual" / "index.html"
+    old.parent.mkdir(parents=True)
+    old.write_text("what an earlier build wrote", encoding="utf-8")
+    return build(folder / "public", folder / "downloads", stand_ins)
 
 
-def headers_for(text: str, path: str) -> list[tuple[str, str]]:
-    """Every header a `_headers` file gives `path`, from each rule that matches it: its own path,
-    or a folder's `/*`, which matches every path under it."""
-    rules: list[tuple[str, list[tuple[str, str]]]] = []
-    for line in text.splitlines():
-        if line.startswith("  "):
-            name, value = line.strip().split(": ", 1)
-            rules[-1][1].append((name, value))
-        elif line:
-            rules.append((line, []))
-    return [
-        header
-        for rule, headers in rules
-        if rule == path or (rule.endswith("/*") and path.startswith(rule[:-1]))
-        for header in headers
-    ]
+def test_the_build_writes_the_engine_alone_where_the_app_serves_it(engine: Path) -> None:
+    # `site/public/` holds nothing else, whatever it held before, and the worker and its loader are
+    # the repository's own, unbundled (ADR 0167).
+    built = {path.relative_to(engine).as_posix() for path in engine.rglob("*") if path.is_file()}
+    pins = read_pins()
+    runtime = f"pyodide/{pins.pyodide.version}"
+
+    assert [path.name for path in engine.parent.iterdir()] == ["engine"]
+    assert built == {
+        "app.zip",
+        "engine.js",
+        "engine.json",
+        "worker.js",
+        *(f"{runtime}/{name}" for name in pins.pyodide.files),
+        *(f"{runtime}/{pin.file_name}" for pin in pins.packages),
+        *(f"wheels/{pin.file_name}" for pin in pins.wheels),
+    }
+    for name in ("engine.js", "worker.js"):
+        assert (engine / name).read_bytes() == (ROOT / "site" / "engine" / name).read_bytes()
 
 
-EVERY_PATH = {
-    "Content-Security-Policy": (
-        "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; "
-        "connect-src 'self'; style-src 'self' https://fonts.googleapis.com; img-src 'self'; "
-        "font-src 'self' https://fonts.gstatic.com; form-action 'self'; base-uri 'none'; "
-        "frame-ancestors 'none'"
-    ),
-    "X-Content-Type-Options": "nosniff",
-    "Referrer-Policy": "no-referrer",
-    "Cross-Origin-Opener-Policy": "same-origin",
-    "Cross-Origin-Resource-Policy": "same-origin",
-    "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-    "Strict-Transport-Security": "max-age=31536000",
-}
-"""The headers of the website plan's section 7 on every path, written out, not imported, so a
-change to the build's shows here."""
+def test_engine_json_names_each_file_the_worker_loads_and_their_sizes(engine: Path) -> None:
+    manifest = json.loads((engine / "engine.json").read_text(encoding="utf-8"))
+    pins = read_pins()
+    runtime = engine / manifest["pyodide"]
 
-
-def test_every_path_of_the_built_site_gets_the_csp_and_headers_and_its_type_and_caching(
-    site: Path,
-) -> None:
-    text = (site / "_headers").read_text(encoding="utf-8")
-    paths = ["/" + path.relative_to(site).as_posix() for path in site.rglob("*") if path.is_file()]
-
-    assert "/pyodide/314.0.7/pyodide.asm.wasm" in paths
-    for path in paths:
-        found = headers_for(text, path)
-        headers = dict(found)
-        assert len(headers) == len(found), path
-        assert headers.items() >= EVERY_PATH.items(), path
-        wasm = headers.get("Content-Type") == "application/wasm"
-        assert wasm == path.endswith(".wasm"), path
-        immutable = headers.get("Cache-Control") == "public, max-age=31536000, immutable"
-        assert immutable == path.startswith(("/pyodide/314.0.7/", "/wheels/")), path
-
-
-URL = re.compile(rb"([a-z][a-z0-9+.-]*://[^/\s\"'();*]*)|[\"'(=]\s*(//\w)", re.IGNORECASE)
-"""A URL's origin, with a scheme, or the start of one that starts `//`, which names another host."""
-GOOGLE_FONTS = {b"https://fonts.googleapis.com", b"https://fonts.gstatic.com"}
-"""The only other origins the page loads from (ADR 0126)."""
-
-
-def origins(data: bytes) -> set[bytes]:
-    return {found.group(1) or found.group(2) for found in URL.finditer(data)}
-
-
-def test_the_page_s_own_files_name_only_google_fonts(site: Path) -> None:
-    # Pyodide's files, the wheels and the app's zip may hold URLs of their own, which the CSP
-    # keeps from being fetched (the website plan's section 12). Of the page's own, the page names
-    # Google Fonts' stylesheet, the headers the two hosts the CSP allows, Tailwind's CSS its
-    # project in the licence it keeps, and the three SVG files and round.js the SVG namespace, none
-    # fetched, and nothing else another origin.
-    own = [
-        path
-        for path in site.rglob("*")
-        if path.is_file()
-        and path.relative_to(site).parts[0] not in ("pyodide", "wheels", "app.zip", SONG)
-    ]
-    named = {path.relative_to(site).as_posix(): origins(path.read_bytes()) for path in own}
-
-    page = {path.relative_to(static_dir()).as_posix() for path in static_dir().rglob("*.*")}
-    assert {"index.html", "tailwind.css", "check.html", "js/app.js", "js/round.js"} <= page
-    assert page | {"_headers", "engine.json", "check-flow.json"} == set(named)
-    assert named.pop("index.html") == {b"https://fonts.googleapis.com"}
-    assert named.pop("_headers") == GOOGLE_FONTS
-    assert named.pop("tailwind.css") == {b"https://tailwindcss.com"}
-    # An SVG file names its namespace, which is never fetched, as round.js does to draw a
-    # section's pattern.
-    assert named.pop("chevron.svg") == {b"http://www.w3.org"}
-    assert named.pop("check.svg") == {b"http://www.w3.org"}
-    assert named.pop("favicon.svg") == {b"http://www.w3.org"}
-    assert named.pop("js/round.js") == {b"http://www.w3.org"}
-    assert {path: found for path, found in named.items() if found} == {}
-
-
-def test_the_app_s_copy_is_the_built_site_without_netlify_s_headers(site: Path) -> None:
-    # The Next.js app serves it at /manual/ (ADR 0164): the page's own files as the repository has
-    # them, and the engine beside them, where the page's worker looks for it.
-    def files(folder: Path) -> dict[str, bytes]:
-        return {
-            path.relative_to(folder).as_posix(): path.read_bytes()
-            for path in folder.rglob("*")
-            if path.is_file()
-        }
-
-    built = files(site)
-    copied = files(site.parent / "public" / "manual")
-
-    assert [path.name for path in (site.parent / "public").iterdir()] == ["manual"]
-    assert "_headers" in built
-    assert copied == {path: data for path, data in built.items() if path != "_headers"}
-    assert files(static_dir()).items() <= copied.items()
-
-
-def test_no_page_of_the_built_site_is_left_with_a_placeholder(site: Path) -> None:
-    # The notice's last two sentences were once "[TO FILL IN: ...]", and a site that still says
-    # so isn't one to deploy.
-    pages = {path.relative_to(site).as_posix(): path for path in site.rglob("*.html")}
-
-    assert {"index.html", "check.html"} <= set(pages)
-    assert [name for name, path in pages.items() if "[TO FILL IN" in path.read_text("utf-8")] == []
-
-
-CLI = DOWNLOADS / read_pins().tailwind.file_name
-
-
-@pytest.mark.skipif(
-    not CLI.is_file(),
-    reason="Tailwind's CLI isn't in build/site-downloads/: `uv run python tools/build_site.py css` "
-    "downloads it, on macOS on Apple silicon",
-)
-def test_the_css_command_gives_the_committed_tailwind_css_byte_for_byte(tmp_path: Path) -> None:
-    out = tmp_path / "tailwind.css"
-
-    built_css(out)
-
-    assert out.read_bytes() == (static_dir() / "tailwind.css").read_bytes()
+    assert manifest["packages"] == ["numpy"]
+    assert all((engine / path).is_file() for path in [*manifest["wheels"], manifest["app"]])
+    assert manifest["bytes"] == {
+        "runtime": sum((runtime / name).stat().st_size for name in pins.pyodide.files),
+        "packages": sum((runtime / pin.file_name).stat().st_size for pin in pins.packages),
+        "wheels": sum((engine / path).stat().st_size for path in manifest["wheels"]),
+        "app": (engine / "app.zip").stat().st_size,
+    }
 
 
 def test_the_build_fails_on_a_file_of_10_mb_or_more(tmp_path: Path) -> None:
