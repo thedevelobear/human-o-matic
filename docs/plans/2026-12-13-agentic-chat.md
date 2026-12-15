@@ -563,7 +563,7 @@ With VoiceOver (Cmd+F5), or the one you use:
 
 ### A phone, and less motion
 
-73. On a phone, or with the window as narrow as it goes: nothing is cut off and the page doesn't scroll sideways, but for the small grid, which scrolls by itself when a bar is long. The steps and the sections wrap onto more lines.
+73. On a phone, or with the window as narrow as it goes: the steps and the sections wrap onto more lines, and nothing is cut off but in **5 Sections**. There the small grid makes the questions wider than a phone, so they run past the card's right edge, as they did on the old page. For about six seconds after a round is applied, the box at the bottom covers what is under it, the Next buttons too.
 74. A box taller than the screen scrolls inside, with its title and buttons always in view.
 75. Turn on "Reduce motion" in the system's settings and reload: the mascot and the stars are still, buttons don't slide when pressed, and the box at the bottom right appears without sliding.
 76. Zoom to 200%: everything is still there and readable.
