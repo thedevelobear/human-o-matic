@@ -17,7 +17,9 @@ list gives. It then writes `dist/site/`:
   and `check-flow.json`, the calls it makes on it and the SHA-256 of the file they give
   natively, copied from `tests/web/flow.json`;
 - `_headers`, the headers Netlify sends for each path (`headers_file`).
-The build fails when a file is 10 MB or more (`check_sizes`).
+The build fails when a file is 10 MB or more (`check_sizes`). It then copies all of it but
+`_headers` into the Next.js app, as `site/public/manual/`, gitignored, so the app serves the page
+and its engine at `/manual/`, with the headers of `site/next.config.ts` (ADR 0164).
 
 `serve` serves `dist/site/` on this machine with the headers the site will send, its CSP among
 them, for the owner's check in a browser and on a phone on the same network.
@@ -60,6 +62,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PINS = ROOT / "tools" / "build_site.toml"
 DOWNLOADS = ROOT / "build" / "site-downloads"
 SITE = ROOT / "dist" / "site"
+PUBLIC = ROOT / "site" / "public"
+"""The Next.js app's static files, all written by the build: `next build` runs after it."""
 SOURCE = "src/human_o_matic"
 APP = (SOURCE, "data", "skills/human-o-matic/references/vocabulary.md")
 """What the app's zip holds, at these repository paths: of `SOURCE`, its Python modules alone, so
@@ -210,8 +214,14 @@ def _app_files(root: Path) -> Iterator[Path]:
                 yield found
 
 
-def build(site: Path = SITE, downloads: Path = DOWNLOADS, pins: Pins | None = None) -> Path:
-    """Write the site into `site`, replacing what it held, and return it."""
+def build(
+    site: Path = SITE,
+    downloads: Path = DOWNLOADS,
+    pins: Pins | None = None,
+    public: Path = PUBLIC,
+) -> Path:
+    """Write the site into `site`, and its copy for the app into `public`, replacing what they
+    held, and return `site`."""
     pins = pins or read_pins()
     shutil.rmtree(site, ignore_errors=True)
     shutil.copytree(static_dir(), site)
@@ -247,6 +257,8 @@ def build(site: Path = SITE, downloads: Path = DOWNLOADS, pins: Pins | None = No
     (site / "engine.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (site / "_headers").write_text(headers_file(site, pins), encoding="utf-8")
     check_sizes(site)
+    shutil.rmtree(public, ignore_errors=True)
+    shutil.copytree(site, public / "manual", ignore=shutil.ignore_patterns("_headers"))
     return site
 
 
