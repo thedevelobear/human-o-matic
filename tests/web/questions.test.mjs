@@ -35,7 +35,7 @@ import {
   songCalls,
   songControls,
   songTabs,
-} from "../../src/human_o_matic/web/static/js/questions.js";
+} from "../../site/lib/questions.js";
 import { vocabulary } from "./vocabulary.mjs";
 
 const presets = await vocabulary();
