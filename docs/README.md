@@ -34,7 +34,7 @@ What was decided, specifically enough to check the code against.
 |---|---|
 | [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, and M9, the agentic chat, in progress. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. M9's PR 1 removes its feedback form. |
-| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PR 1 of 7, `feat/chat-shell`, in review; some choices still wait for the owner. |
+| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PR 1 of 7, `feat/chat-shell`, is merged, and PR 2, `feat/manual-react`, is in progress; some choices still wait for the owner. |
 
 ### Research
 | Page | Compares |
@@ -201,11 +201,11 @@ What was decided, specifically enough to check the code against.
 | [0154](decisions/0154-a-cymbal-struck-with-the-snare-is-lifted-by-a-modelled-4.md) | A cymbal struck with the snare is lifted by a modelled 4 | Accepted |
 | [0155](decisions/0155-the-first-beat-of-a-bar-lifts-each-limb-by-its-own-amount-fitted-on-electronic-kits.md) | The first beat of a bar lifts each limb by its own amount, fitted on electronic kits | Accepted |
 | [0156](decisions/0156-soft-notes-play-from-70-up-to-just-under-their-drum-s-normal-notes.md) | Soft notes play from 70 up to just under their drum's normal notes | Accepted |
-| [0157](decisions/0157-the-agent-s-tools-run-in-the-browser-s-engine-defined-as-the-mcp-server-defines-them.md) | The agent's tools run in the browser's engine, defined as the MCP server defines them | Proposed |
-| [0158](decisions/0158-the-site-opens-on-a-mode-chooser-that-loads-no-engine-with-each-mode-at-a-path-of-its-own.md) | The site opens on a mode chooser that loads no engine, with each mode at a path of its own | Proposed |
-| [0159](decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md) | The manual page is ported to React in a PR of its own, and served as it is until then | Proposed |
-| [0160](decisions/0160-the-whole-site-moves-to-vercel-s-hobby-plan.md) | The whole site moves to Vercel's Hobby plan | Proposed |
-| [0161](decisions/0161-the-site-has-no-feedback-form.md) | The site has no feedback form | Proposed |
-| [0162](decisions/0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md) | The app lives in `site/`, with pnpm at exact versions and Tailwind from npm | Proposed |
-| [0163](decisions/0163-the-app-s-pages-are-next-js-s-app-router-with-a-csp-nonce-for-each-request.md) | The app's pages are Next.js's App Router, with a CSP nonce for each request | Proposed |
-| [0164](decisions/0164-the-build-copies-the-manual-page-and-the-engine-into-the-app-whose-next-config-sends-the-headers.md) | The build copies the manual page and the engine into the app, whose `next.config` sends the headers | Proposed |
+| [0157](decisions/0157-the-agent-s-tools-run-in-the-browser-s-engine-defined-as-the-mcp-server-defines-them.md) | The agent's tools run in the browser's engine, defined as the MCP server defines them | Accepted |
+| [0158](decisions/0158-the-site-opens-on-a-mode-chooser-that-loads-no-engine-with-each-mode-at-a-path-of-its-own.md) | The site opens on a mode chooser that loads no engine, with each mode at a path of its own | Accepted |
+| [0159](decisions/0159-the-manual-page-is-ported-to-react-in-a-pr-of-its-own-and-served-as-it-is-until-then.md) | The manual page is ported to React in a PR of its own, and served as it is until then | Accepted |
+| [0160](decisions/0160-the-whole-site-moves-to-vercel-s-hobby-plan.md) | The whole site moves to Vercel's Hobby plan | Accepted |
+| [0161](decisions/0161-the-site-has-no-feedback-form.md) | The site has no feedback form | Accepted |
+| [0162](decisions/0162-the-app-lives-in-site-with-pnpm-at-exact-versions-and-tailwind-from-npm.md) | The app lives in `site/`, with pnpm at exact versions and Tailwind from npm | Accepted |
+| [0163](decisions/0163-the-app-s-pages-are-next-js-s-app-router-with-a-csp-nonce-for-each-request.md) | The app's pages are Next.js's App Router, with a CSP nonce for each request | Accepted |
+| [0164](decisions/0164-the-build-copies-the-manual-page-and-the-engine-into-the-app-whose-next-config-sends-the-headers.md) | The build copies the manual page and the engine into the app, whose `next.config` sends the headers | Accepted |

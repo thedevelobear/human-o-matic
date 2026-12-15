@@ -1,6 +1,6 @@
 # 0158. The site opens on a mode chooser that loads no engine, with each mode at a path of its own
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - `/` is the mode chooser, `/manual/` the manual mode and `/chat/` the agentic mode. `/manual` and `/chat` redirect to them.

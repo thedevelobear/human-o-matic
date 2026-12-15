@@ -1,6 +1,6 @@
 # 0157. The agent's tools run in the browser's engine, defined as the MCP server defines them
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - A tool call of M9's agent ([ADR 0144](0144-the-site-gains-an-agentic-mode-with-an-llm-agent-amending-no-built-in-llm-for-m9-only.md)) runs on the page's own Pyodide worker, as the manual mode's calls do ([ADR 0100](0100-the-site-runs-the-engine-in-the-browser-under-pyodide-from-static-files.md)), after the user's approval where it changes something. Its reply, compact JSON, goes back to the chat's route and on to the model.

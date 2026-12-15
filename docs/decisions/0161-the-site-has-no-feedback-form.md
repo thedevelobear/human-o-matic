@@ -1,6 +1,6 @@
 # 0161. The site has no feedback form
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - The feedback form is removed from the site, in both modes, with nothing in its place: the form, step 8, its request, the settings it sent, and the notice's sentences about it. The manual flow ends at step 7, Download.

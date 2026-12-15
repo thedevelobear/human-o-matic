@@ -1,6 +1,6 @@
 # 0162. The app lives in `site/`, with pnpm at exact versions and Tailwind from npm
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - **The folder:** `site/`, at the repository's root beside `src/`, holds the Next.js app ([ADR 0145](0145-m9-is-built-in-next-js-with-the-vercel-ai-sdk.md)), in TypeScript's strict mode.

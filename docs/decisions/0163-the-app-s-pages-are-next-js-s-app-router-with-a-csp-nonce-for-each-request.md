@@ -1,6 +1,6 @@
 # 0163. The app's pages are Next.js's App Router, with a CSP nonce for each request
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - The app's pages are in `site/app/`, Next.js's App Router, built by Turbopack, its default. The chat's route will be a route handler there, `app/api/chat/route.ts`.

@@ -1,6 +1,6 @@
 # 0164. The build copies the manual page and the engine into the app, whose `next.config` sends the headers
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - `tools/build_site.py build` still makes `dist/site/`, with each download checked by its SHA-256 and no file of 10 MB or more, and then copies all of it but `_headers` into `site/public/manual/`, gitignored, before `next build`. The engine sits beside the page, where the page's worker looks for it, so the page's files are served byte for byte as the repository has them.

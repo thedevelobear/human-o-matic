@@ -1,6 +1,6 @@
 # 0159. The manual page is ported to React in a PR of its own, and served as it is until then
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - The manual mode becomes React components of the Next.js app, in `feat/manual-react`, M9's PR 2. It keeps its steps, questions, words, look and calls, and so the same bytes for the same answers. Its pure modules, which touch no DOM, stay modules tested by `node --test`.
