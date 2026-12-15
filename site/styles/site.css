@@ -1,0 +1,132 @@
+/* The app's pages in the site's look (ADR 0125), built by Tailwind's PostCSS plugin (ADR 0162). The
+   classes after the theme are the manual page's own, from src/human_o_matic/web/tailwind/input.css,
+   only those these pages use. Every animation and transition is inside
+   `prefers-reduced-motion: no-preference`. */
+
+@import "tailwindcss";
+
+@theme {
+  --color-parchment: #e8e2d5;
+  --color-cream: #f7f3eb;
+  --color-ink: #141218;
+  --font-display: "Fredoka", sans-serif;
+  --font-sans: "Space Grotesk", sans-serif;
+  --font-mono: "Space Mono", monospace;
+}
+
+:root {
+  --sunset-orange: #f28d35;
+  --vibrant-magenta: #e2587a;
+  --pill-start: #f6b96b;
+  --pill-end: #9878d0;
+  --focus-violet: #5b2bd1;
+  color-scheme: light;
+}
+
+body {
+  min-height: 100vh;
+  background-color: var(--color-parchment);
+  color: var(--color-ink);
+  /* Subtle vintage paper grain and a warm vignette */
+  background-image: radial-gradient(rgba(20, 18, 24, 0.045) 1px, transparent 0),
+    radial-gradient(circle at 50% 0%, rgba(255, 252, 245, 0.55), transparent 70%);
+  background-size: 18px 18px, 100% 100%;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus-violet);
+  outline-offset: -2px;
+}
+
+.retro-box-lg {
+  border: 2.5px solid var(--color-ink);
+  box-shadow: 6px 6px 0px var(--color-ink);
+}
+
+.retro-btn {
+  border: 2px solid var(--color-ink);
+  box-shadow: 3px 3px 0px var(--color-ink);
+}
+
+.retro-btn:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0px var(--color-ink);
+}
+
+.retro-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px var(--color-ink);
+}
+
+.iridescent-mesh {
+  background: radial-gradient(circle at 18% 25%, #f28d35 0%, transparent 52%),
+    radial-gradient(circle at 82% 20%, #e2587a 0%, transparent 55%),
+    radial-gradient(circle at 55% 85%, #f6c270 0%, transparent 50%),
+    linear-gradient(135deg, #1c2340 0%, #4a2c5e 48%, #e2587a 100%);
+}
+
+.iridescent-pill {
+  background: linear-gradient(95deg, var(--pill-start) 0%, var(--sunset-orange) 35%, var(--vibrant-magenta) 72%, var(--pill-end) 100%);
+}
+
+.wordmark {
+  text-shadow: 2px 2px 0px rgba(242, 141, 53, 0.45);
+}
+
+/* A card's halftone corner. */
+.card::before {
+  content: "";
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.5rem;
+  background-image: radial-gradient(rgba(20, 18, 24, 0.16) 1px, transparent 1px);
+  background-size: 7px 7px;
+  opacity: 0.6;
+  pointer-events: none;
+}
+
+.badge {
+  display: inline-block;
+  padding: 0.25rem 0.625rem;
+  border-radius: 0.5rem;
+  background: var(--color-ink);
+  color: var(--color-cream);
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  vertical-align: 0.125em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes floatBob {
+    0%,
+    100% {
+      transform: translateY(0px) rotate(0deg);
+    }
+
+    50% {
+      transform: translateY(-3px) rotate(3.5deg);
+    }
+  }
+
+  .animate-bob {
+    animation: floatBob 3.6s ease-in-out infinite;
+  }
+
+  .retro-btn {
+    transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 0.15s ease;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .card::before {
+    background-image: none;
+  }
+}
