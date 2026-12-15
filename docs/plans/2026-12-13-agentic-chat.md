@@ -379,7 +379,7 @@ Each PR is a branch from `main` after the one before it merges ([ADR 0003](../de
 - **Injection through the song:** a name, a track or a marker written to steer the agent. Handled in code (section 9) and held by the suite's guardrail cases.
 - **Context growth:** `get_sections` at 28 KB a read, measured, makes long songs spend more of the credit and run slower. Trimming the history and `find_kits` keep it down; the suite measures it.
 - **Latency:** the model's reply, then Pyodide's call, then the model again; on a phone, slower. Unmeasured; the gate's phone check.
-- **The CSP rests on a less-travelled path:** the Pages Router built by webpack, neither of which Next.js recommends for a new app. If either goes, a test fails, and the choice is a nonce or hashes ([ADR 0163](../decisions/0163-the-app-s-pages-are-next-js-s-pages-router-built-by-webpack-so-the-csp-allows-no-inline-script.md)).
+- **The CSP rests on a less-travelled path:** the Pages Router built by webpack, neither of them Next.js's default. If either goes, a test fails, and the choice is a nonce or hashes ([ADR 0163](../decisions/0163-the-app-s-pages-are-next-js-s-pages-router-built-by-webpack-so-the-csp-allows-no-inline-script.md)).
 - **The port changing the manual page:** no test holds what the page does in a browser. Its pure modules, its calls and the engine's bytes are held, and the rest is the owner's browser check (open question 20).
 - **Hobby's limits are the team's:** a busy month here can pause the account's other project, and the other way round, until the owner asks for it back [9].
 - **The supply chain:** the repository's first npm tree, and a framework with frequent releases, which a pinned lockfile and its audits hold.
