@@ -33,6 +33,7 @@ const immutable = { "Cache-Control": "public, max-age=31536000, immutable" };
 const config: NextConfig = {
   // The manual page's own files name each other relative to /manual/, so its path ends in a slash.
   trailingSlash: true,
+  poweredByHeader: false,
   // `next dev` would write an AGENTS.md of its own here.
   agentRules: false,
   headers: async () =>
