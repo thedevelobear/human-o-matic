@@ -1,6 +1,6 @@
 # 0168. The manual page is React components over one hook, with the pure modules and one stylesheet
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - **The pure modules** `forms.js`, `questions.js`, `review.js` and `loading.js` are in `site/lib/` as they were, with their tests. What a round's card held in its inputs is `site/lib/round.ts`, pure too: the answer chosen of each question, what each control holds and which were moved. `node --test` loads it as it is, since Node runs TypeScript's types away.

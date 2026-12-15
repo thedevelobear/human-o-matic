@@ -1,6 +1,6 @@
 # 0165. The static version of the site goes, and Netlify's stays as deployed until the move
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - The repository builds one site, the Next.js app in `site/`. What made the site as static files of its own is removed: `dist/site/`, its `_headers` and the rules behind it, `build_site.py serve` and `css`, Tailwind's standalone CLI with its pin, the page's files in `src/human_o_matic/web/static/` with the committed `tailwind.css`, and `check.html`.

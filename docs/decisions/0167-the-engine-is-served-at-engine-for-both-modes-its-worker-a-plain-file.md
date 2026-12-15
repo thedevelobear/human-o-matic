@@ -1,6 +1,6 @@
 # 0167. The engine is served at `/engine/` for both modes, its worker a plain file
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - `tools/build_site.py build` writes the engine, and nothing else, into `site/public/engine/`, gitignored, before `next build`: Pyodide, the wheels, `app.zip`, `engine.json`, and the worker with its loader. It keeps the SHA-256 of each download and the 10 MB limit a file. It empties `site/public/` first.

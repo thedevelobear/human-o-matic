@@ -1,6 +1,6 @@
 # 0166. The fonts come through `next/font`, from the site itself
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - Fredoka, Space Grotesk and Space Mono come through `next/font/google`, in `site/app/layout.tsx`, in the weights the design uses. `next build` downloads them and the app serves them as files of its own, so a visitor's browser asks Google for nothing.
