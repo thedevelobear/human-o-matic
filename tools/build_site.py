@@ -13,27 +13,37 @@ headers of `site/next.config.ts`:
 - `worker.js` and `engine.js`, from `site/engine/`, as they are;
 - `engine.json`, which tells the worker where each of these is and how big.
 The build fails when a file is 10 MB or more (`check_sizes`). It also writes the song of
-`tests/web/flow.json`, built in code by `built_song`, to `build/check-song.mid` for the Node tests.
+`tests/web/flow.json`, built in code by `built_song`, to `build/check-song.mid` for the Node tests,
+and the chat's agent, `site/app/api/chat/agent.json`, gitignored, which its route imports: the
+agent's instructions, from `preamble.md` beside it, `SKILL.md` and the vocabulary (ADR 0169), and
+its tools' definitions, from the MCP server's own (ADR 0157).
 
 Run from the repository root, before `pnpm run build` in `site/`:
     uv run python tools/build_site.py build
 """
 
 import argparse
+import asyncio
 import hashlib
 import io
 import json
+import re
 import shutil
 import sys
 import tarfile
+import tempfile
 import tomllib
 import urllib.request
 import zipfile
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import mido
 from pydantic import BaseModel, ConfigDict
+
+from human_o_matic.mcp_server import build_server
+from human_o_matic.session import SessionStore
 
 ROOT = Path(__file__).resolve().parents[1]
 PINS = ROOT / "tools" / "build_site.toml"
@@ -48,6 +58,38 @@ APP = (SOURCE, "data", "skills/human-o-matic/references/vocabulary.md")
 no other file left in the source tree ships inside it."""
 FLOW = ROOT / "tests" / "web" / "flow.json"
 SONG = ROOT / "build" / "check-song.mid"
+SKILL = ROOT / "skills" / "human-o-matic" / "SKILL.md"
+VOCABULARY = ROOT / "skills" / "human-o-matic" / "references" / "vocabulary.md"
+CHAT = ROOT / "site" / "app" / "api" / "chat"
+PREAMBLE = CHAT / "preamble.md"
+AGENT = CHAT / "agent.json"
+"""The chat's agent, written by the build: what its route gives the model."""
+SKILL_SECTIONS = (
+    "Always",
+    "Question policy",
+    "Workflow",
+    "Remap only",
+    "Turning answers into controls",
+    "Ramps",
+    "Added notes",
+)
+"""The sections of `SKILL.md` the chat's agent takes, by their headings: all but the server's
+registration, above the first, and the table of tools, which the agent gets as its tools."""
+AGENT_TOOLS = (
+    "open_session",
+    "get_sections",
+    "update_sections",
+    "set_hit_types",
+    "set_style",
+    "set_section_controls",
+    "render",
+    "remap",
+)
+"""The MCP server's tools the agent gets. `export` is never its own, and `find_kits` stands for
+`list_maps` (ADR 0170)."""
+PAGE_ARGUMENTS = ("session_id", "midi_path", "output_path", "overwrite", "instrument")
+"""The arguments the agent never sees: the page puts in the session and the file itself, writes no
+file, and opens every song as drums."""
 ZIP_TIME = (1980, 1, 1, 0, 0, 0)
 """Every entry of the app's zip is dated the same, so the same source gives the same zip."""
 MAX_FILE_BYTES = 10_000_000
@@ -190,6 +232,42 @@ def check_sizes(engine: Path) -> None:
         )
 
 
+def agent_instructions(preamble: str, skill: str, vocabulary: str) -> str:
+    """What the chat's agent is told: the chat's own preamble, the named sections of the skill and
+    the whole vocabulary. Raises `ValueError` for a section the skill no longer has."""
+    _, *parts = re.split(r"^## (.+)\n", skill, flags=re.MULTILINE)
+    sections = dict(zip(parts[::2], parts[1::2], strict=True))
+    missing = [title for title in SKILL_SECTIONS if title not in sections]
+    if missing:
+        raise ValueError(f"SKILL.md has no section {', '.join(missing)}, which the chat takes")
+    taken = [f"## {title}\n{sections[title]}" for title in SKILL_SECTIONS]
+    return "\n\n".join(text.strip() for text in (preamble, *taken, vocabulary)) + "\n"
+
+
+def agent_tools() -> list[dict[str, Any]]:
+    """The definitions of the agent's tools that are the MCP server's, as it gives them but for the
+    arguments the page puts in itself."""
+    with tempfile.TemporaryDirectory() as folder:
+        served = asyncio.run(build_server(SessionStore(Path(folder))).list_tools())
+    tools = {tool.name: tool for tool in served}
+    found: list[dict[str, Any]] = []
+    for name in AGENT_TOOLS:
+        schema = json.loads(json.dumps(tools[name].input_schema))
+        for argument in PAGE_ARGUMENTS:
+            schema["properties"].pop(argument, None)
+        schema["required"] = [
+            argument for argument in schema.get("required", []) if argument in schema["properties"]
+        ]
+        found.append({"name": name, "description": tools[name].description, "schema": schema})
+    return found
+
+
+def agent() -> dict[str, Any]:
+    """`agent.json`: the agent's instructions and its tools' definitions."""
+    texts = [path.read_text(encoding="utf-8") for path in (PREAMBLE, SKILL, VOCABULARY)]
+    return {"instructions": agent_instructions(*texts), "tools": agent_tools()}
+
+
 # The check's song: General MIDI, 4/4 at 140 BPM and 480 PPQ, a form of intro, verse, chorus, verse,
 # chorus and breakdown, 76 bars, repeated. Its timing is pushed off the grid by a fixed pattern,
 # so it needs no randomness and every build writes the same bytes.
@@ -267,11 +345,14 @@ def built_song(repeats: int = 4) -> bytes:
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Build the engine the site's app serves.")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("build", help="download and check Pyodide and the wheels, write the engine")
+    commands.add_parser(
+        "build", help="download and check Pyodide and the wheels, write the engine and the agent"
+    )
     parser.parse_args(argv)
     try:
         engine = build()
         SONG.write_bytes(built_song())
+        AGENT.write_text(json.dumps(agent(), indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

@@ -27,12 +27,14 @@ htmlcov/
 .vscode/
 .DS_Store
 
-# The Next.js app in site/: its packages, its build, and the static files build_site.py writes
+# The Next.js app in site/: its packages, its build, and what build_site.py writes: the static files
+# and the chat's agent
 node_modules/
 .next/
 next-env.d.ts
 *.tsbuildinfo
 site/public/
+site/app/api/chat/agent.json
 
 # Keys and other local settings, such as the chat's in site/.env.local
 .env*
