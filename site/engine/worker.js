@@ -1,12 +1,12 @@
-// The page's Web Worker: it loads the engine from the site and answers the page's calls one at a
-// time, in the order they came, as the MCP server's lock does. A message is `{id, request, file}`,
+// The engine's Web Worker: it loads the engine from its own folder and answers the page's calls one
+// at a time, in the order they came, as the MCP server's lock does. A message is `{id, request, file}`,
 // and its answer `{id, out}`, compact JSON text or a file's bytes, or `{id, error}`. While the
 // engine loads it posts `{progress, step}`, and `{failed}` if it can't.
 
 import { startEngine } from "./engine.js";
 
 const ready = startEngine({
-  base: new URL("../", import.meta.url),
+  base: new URL("./", import.meta.url),
   read: async (url) => {
     const response = await fetch(url);
     if (!response.ok) {

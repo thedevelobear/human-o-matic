@@ -1,5 +1,5 @@
-// The engine as the page's Web Worker and the Pyodide test in Node both load it: Pyodide, the
-// wheels and the app's source, read from the site by `engine.json`, then the worker API's one
+// The engine as its Web Worker and the Pyodide test in Node both load it: Pyodide, the
+// wheels and the app's source, read from its folder by `engine.json`, then the worker API's one
 // entry, `human_o_matic.web.worker.handle` (ADRs 0100 and 0112). It touches no DOM, and reads
 // files only through `read`, so the same code runs in a browser and in Node.
 
@@ -7,10 +7,10 @@
  * Load the engine and return its `call`.
  *
  * @param {object} options
- * @param {URL} options.base The site's root.
- * @param {(url: URL) => Promise<Uint8Array>} options.read Reads one of the site's files.
- * @param {(url: URL) => string} options.place What Pyodide's `indexURL` is for a folder of the
- *   site: its URL in a browser, its path in Node.
+ * @param {URL} options.base The engine's folder.
+ * @param {(url: URL) => Promise<Uint8Array>} options.read Reads one of its files.
+ * @param {(url: URL) => string} options.place What Pyodide's `indexURL` is for a folder in
+ *   it: its URL in a browser, its path in Node.
  * @param {(done: number, step: string) => void} [options.progress] Called after each step with
  *   the share of the engine's bytes loaded so far, from 0 to 1.
  */
