@@ -85,7 +85,11 @@
                 <p class="text-xs sm:text-sm font-mono text-ink/75 mt-1">Organic groove &amp; timing engine for robotic drum tracks</p>
               </div>
             </div>
-            <button type="button" id="last-applied" class="retro-btn self-start sm:self-center bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold" hidden>Nothing applied yet</button>
+            <div class="flex flex-wrap items-center gap-3 self-start sm:self-center">
+              <!-- Shown by app.js where the mode chooser is, above this page (ADR 0158). -->
+              <a id="change-mode" href="/" class="retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold" hidden>Change mode</a>
+              <button type="button" id="last-applied" class="retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold" hidden>Nothing applied yet</button>
+            </div>
           </div>
 
           <!-- The page's two tabs (ADR 0131): re-performing, whose steps the bar below lists, and
@@ -367,6 +371,23 @@
           <div class="modal-foot">
             <button value="keep" class="retro-btn bg-parchment hover:bg-white text-ink font-bold text-xs sm:text-sm px-4 py-2 rounded-xl" autofocus>Keep my file</button>
             <button value="delete" class="retro-btn bg-[#E2587A] text-ink font-bold text-xs sm:text-sm px-4 py-2 rounded-xl">Yes, delete it</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="mode-dialog" aria-labelledby="mode-title" aria-describedby="mode-what" class="modal bg-cream retro-box-lg rounded-2xl max-w-md w-[calc(100%-2rem)] text-ink">
+        <form method="dialog">
+          <div class="modal-head">
+            <div class="w-11 h-11 rounded-2xl iridescent-mesh border-2 border-ink shadow-[2px_2px_0px_#141218] flex items-center justify-center shrink-0">
+              <svg class="w-5 h-5" aria-hidden="true" focusable="false"><use href="#star"/></svg>
+            </div>
+            <h2 id="mode-title" class="font-display text-xl font-bold text-ink self-center">Change mode?</h2>
+          </div>
+          <div class="modal-body">
+            <p id="mode-what" class="text-sm text-ink/80"></p>
+          </div>
+          <div class="modal-foot">
+            <button value="stay" class="retro-btn bg-parchment hover:bg-white text-ink font-bold text-xs sm:text-sm px-4 py-2 rounded-xl" autofocus>Stay here</button>
+            <button value="change" class="retro-btn iridescent-pill text-ink font-bold text-xs sm:text-sm px-4 py-2 rounded-xl">Yes, change mode</button>
           </div>
         </form>
       </dialog>

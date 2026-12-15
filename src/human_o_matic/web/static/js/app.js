@@ -1120,6 +1120,25 @@ $("#delete-dialog").addEventListener("close", () => {
     deleteFile();
   }
 });
+// The app serves this page under /manual/, with the mode chooser at / (ADR 0158). Served at / by
+// itself, as `build_site.py serve` does, the page has no chooser to link to.
+$("#change-mode").hidden = !location.pathname.startsWith("/manual/");
+$("#change-mode").addEventListener("click", (event) => {
+  if (page.file) {
+    event.preventDefault();
+    $("#mode-what").textContent =
+      `This page drops your file, ${page.file.name}, and everything made from it, and the mode ` +
+      "you choose next starts afresh.";
+    $("#mode-dialog").returnValue = "";
+    openDialog($("#mode-dialog"));
+  }
+});
+$("#mode-dialog").addEventListener("close", () => {
+  if ($("#mode-dialog").returnValue === "change") {
+    // In place of this page in the history, so Back can't bring the file's page back.
+    location.replace("/");
+  }
+});
 $("#reload").addEventListener("click", () => location.reload());
 $("#last-applied").addEventListener("click", showApplied);
 $("#steps").addEventListener("click", (event) => {

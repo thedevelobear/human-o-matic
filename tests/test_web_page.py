@@ -226,7 +226,14 @@ def test_the_page_shows_the_loading_view_alone_until_the_engine_is_ready() -> No
     assert "app" not in page.within["engine"]
     for inside in ("steps", "status", "file", "kits", "check", "drummer", "sections", "review"):
         assert "app" in page.within[inside], inside
-    for inside in ("download", "delete-box", "toast", "delete-dialog"):
+    for inside in (
+        "download",
+        "delete-box",
+        "toast",
+        "delete-dialog",
+        "change-mode",
+        "mode-dialog",
+    ):
         assert "app" in page.within[inside], inside
     for inside in ("tabs", "reperform", "remap"):
         assert "app" in page.within[inside], inside
@@ -268,6 +275,24 @@ def test_the_page_has_two_tabs_and_remap_s_holds_a_file_its_kits_and_the_request
         assert "reperform" in page.within[step], step
     assert controls == ["remap-midi", "remap-from", "remap-to"]
     assert "remap-requests" in remap
+
+
+def test_change_mode_is_a_link_to_the_chooser_that_asks_first_when_a_file_is_open() -> None:
+    # It is hidden in the HTML and shown only under /manual/, where the app serves the page and the
+    # chooser is at / (ADR 0158), so the page served at / alone holds no link to itself.
+    page = parsed(INDEX)
+    [link] = [
+        attributes for _, attributes in page.elements if attributes.get("id") == "change-mode"
+    ]
+    text = (static_dir() / "js" / "app.js").read_text(encoding="utf-8")
+    asks = text[text.index('$("#change-mode").addEventListener') :]
+
+    assert link["href"] == "/"
+    assert "hidden" in link
+    assert '$("#change-mode").hidden = !location.pathname.startsWith("/manual/");' in text
+    assert asks.index("if (page.file) {") < asks.index("event.preventDefault();")
+    assert asks.index('returnValue === "change"') < asks.index('location.replace("/")')
+    assert text.count("location.replace") == 1
 
 
 def luminance(colour: str) -> float:
