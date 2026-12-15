@@ -303,6 +303,87 @@ body .secondary:disabled {
   font-size: 0.8125rem;
 }
 
+/* The chat. A button of it that a finger hits is at least 44 px tall. */
+
+body .tall {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  white-space: normal;
+}
+
+body .tall:disabled {
+  background: var(--color-parchment);
+  border-style: dashed;
+  box-shadow: none;
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* The composer, at the bottom of the window, above a phone's home bar, over what scrolls by. */
+.composer {
+  position: sticky;
+  bottom: 0;
+  margin: auto -0.25rem 0;
+  padding: 1rem 0.25rem max(1rem, env(safe-area-inset-bottom));
+  background: var(--color-parchment);
+}
+
+.composer textarea {
+  display: block;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 2px solid var(--color-ink);
+  border-radius: 0.75rem;
+  background-color: var(--color-cream);
+  resize: vertical;
+}
+
+/* The file picker's input is inside its label, which shows the focus for it. */
+.attach {
+  cursor: pointer;
+}
+
+.attach:has(:focus-visible) {
+  outline: 2px solid var(--focus-violet);
+}
+
+.attach:has(:disabled) {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* "Change mode" and "Delete my file now": a popover on a phone, and in the header where it is
+   wide enough, whatever the browser's own rules for a closed popover. */
+#chat-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: auto;
+  padding: 1.25rem;
+  border: 2.5px solid var(--color-ink);
+  border-radius: 1rem;
+  background: var(--color-cream);
+}
+
+@media (min-width: 40rem) {
+  body .menu {
+    display: none;
+  }
+
+  body #chat-menu {
+    display: flex;
+    position: static;
+    flex-direction: row;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow: visible;
+  }
+}
+
 /* The forms' fields. */
 
 .field,

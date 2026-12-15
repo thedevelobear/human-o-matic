@@ -289,6 +289,24 @@ test("the mode chooser links both modes and loads nothing of the engine", async 
   }
 });
 
+test("the agentic mode says where what is typed goes, and its log is announced by a line of its own", async () => {
+  // The log is silent, so a reply isn't read out word by word: the polite line has it once it is whole.
+  const html = (await served("/chat/")).body.toString();
+  const elements = elementsOf(html);
+  const log = elements.find(({ at }) => at.role === "log");
+  const files = elements.filter(({ tag, at }) => tag === "input" && at.type === "file");
+
+  assert.deepEqual([log.at["aria-live"], log.at["aria-busy"], log.at["aria-label"]], ["off", "false", "The conversation"]);
+  assert.ok(elements.some(({ at }) => at["aria-live"] === "polite" && at.class === "sr-only"));
+  assert.equal(files.length, 1);
+  for (const path of ["/", "/chat/"]) {
+    const text = (await served(path)).body.toString();
+    assert.match(text, /What you type goes to an AI provider, which may train on it/);
+    assert.match(text, /MIDI file stays on your computer/);
+    assert.doesNotMatch(text, /ready yet/i);
+  }
+});
+
 test("/manual and /chat lead to the pages of their modes", async () => {
   for (const path of ["/manual", "/chat"]) {
     const { status, headers } = await served(path);

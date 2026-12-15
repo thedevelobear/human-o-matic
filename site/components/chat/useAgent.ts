@@ -1,0 +1,352 @@
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
+import { type SubmitEvent, useEffect, useRef, useState } from "react";
+
+import {
+  type Song,
+  declined,
+  formCall,
+  formMessage,
+  needsApproval,
+  noSong,
+  proposal,
+  runTool,
+  waitsForUser,
+} from "../../lib/agentTools.ts";
+import { type Call, closed, outgoing, toolOf, waiting } from "../../lib/chat.ts";
+import { form } from "../../lib/forms.js";
+import { engineState } from "../../lib/loading.js";
+import { downloadName } from "../../lib/review.js";
+import { startValues } from "../../lib/round.ts";
+import type { Asked } from "../manual/useManual";
+
+// How long a download's Blob URL lives after the download starts.
+const REVOKE_MS = 10_000;
+const ATTACHED = "I attached my MIDI file.";
+
+/** A reply of the engine, its own JSON, whose shape depends on the call. */
+type Reply = any;
+
+const started = () => ({
+  engine: engineState({}),
+  /** The kits, from `list_maps`, whose names the cards show. */
+  maps: null as Reply | null,
+  file: null as { name: string; bytes: Uint8Array } | null,
+  /** Whether the file was attached since the user's last message, which the next one then says. */
+  attached: false,
+  /** The names of every file of this conversation, none of which leaves the page. */
+  names: [] as string[],
+  song: noSong as Song,
+  /** The forms of the requests open, and what is wrong with their last answers. */
+  asked: null as Asked | null,
+  wrong: "",
+  /** Every call the page has run, declined or closed, with its card's words as they then were, since
+   * they name the sections of the time. One not here the route refused, so its arguments were never
+   * checked and nothing is drawn from them. */
+  settled: {} as Record<string, string[]>,
+  /** Whether a call runs on the engine. */
+  busy: false,
+  problem: "",
+  /** What the page has just done: a file saved, or deleted. */
+  said: "",
+  downloads: 0,
+});
+
+/** The agentic mode's flow (ADR 0144): the chat with the route, and the agent's calls, run here on
+ * the engine in a Web Worker, a change only once the user applies it. The file's bytes and name
+ * stay in this page's memory and the worker's, and nothing is stored: "Delete my file now" ends
+ * the worker and clears the conversation. */
+export function useAgent() {
+  const [page, setPage] = useState(started);
+  // What the page holds now, for a function that has waited on the engine since it was drawn.
+  const now = useRef(page);
+  const worker = useRef<Worker>(undefined);
+  const unanswered = useRef(new Map<number, (reply: Reply) => void>());
+  const calls = useRef(0);
+  const draws = useRef(0);
+  const seen = useRef(new Set<string>());
+  // The calls run one after another, each on what the page learned from the one before.
+  const last = useRef<Promise<void>>(Promise.resolve());
+
+  const chat = useChat({
+    transport: new DefaultChatTransport({
+      api: "/api/chat/",
+      prepareSendMessagesRequest: ({ messages }) => ({ body: { messages: outgoing(messages, now.current.names) } }),
+    }),
+    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+  });
+  const { messages, status } = chat;
+  const replying = status === "submitted" || status === "streaming";
+
+  useEffect(() => {
+    startEngine();
+    return () => worker.current?.terminate();
+  }, []);
+
+  // A call that waits for no one runs as its turn comes, after those before it in the reply.
+  const [first] = waiting(messages);
+  const due = status === "ready" && first && !waitsForUser(toolOf(first), first.input) ? first : null;
+  useEffect(() => {
+    if (due) {
+      run(due);
+    }
+  }, [due?.toolCallId]);
+
+  function set(changes: Partial<typeof page>) {
+    now.current = { ...now.current, ...changes };
+    setPage(now.current);
+  }
+
+  // The engine.
+
+  /** Start the engine afresh, ending one that runs, with every call it hasn't answered. */
+  function startEngine() {
+    worker.current?.terminate();
+    endCalls("the engine was ended");
+    worker.current = new Worker("/engine/worker.js", { type: "module" });
+    worker.current.onerror = () => fail("this browser couldn't start it");
+    worker.current.onmessage = ({ data }) => {
+      if ("failed" in data) {
+        fail(data.failed);
+      } else if ("progress" in data) {
+        set({ engine: engineState(data) });
+      } else {
+        unanswered.current.get(data.id)?.(data);
+        unanswered.current.delete(data.id);
+      }
+    };
+    engine("list_maps", {}).then((maps) => maps.error || set({ maps }));
+  }
+
+  function fail(why: string) {
+    set({ engine: engineState({ failed: why }) });
+    endCalls(`the engine couldn't load: ${why}`);
+  }
+
+  function endCalls(error: string) {
+    unanswered.current.forEach((answer) => answer({ error }));
+    unanswered.current.clear();
+  }
+
+  /** One call of the worker API, with the file's bytes beside it when `file` says so: its reply, a
+   * download's bytes, or `{error}`. It waits while the engine loads. */
+  function engine(call: string, args: object, file = false): Promise<Reply> {
+    return new Promise((resolve) => {
+      if (now.current.engine.phase === "failed") {
+        resolve({ error: "the engine couldn't load" });
+        return;
+      }
+      const id = calls.current++;
+      unanswered.current.set(id, ({ out, error }) =>
+        resolve(error ? { error } : out instanceof Uint8Array ? out : JSON.parse(out)),
+      );
+      const bytes = file ? now.current.file?.bytes : undefined;
+      worker.current!.postMessage({ id, request: { call, args }, file: bytes });
+    });
+  }
+
+  /** `work` once the work before it is done. */
+  function inTurn(work: () => Promise<void>) {
+    last.current = last.current
+      .then(() => {
+        set({ busy: true });
+        return work();
+      })
+      .catch(() => set({ problem: "Something went wrong on this page. Say it again, or reload the page." }))
+      .then(() => set({ busy: false }));
+  }
+
+  // The agent's calls.
+
+  /** Run a tool, and keep what the page learns from it, unless the file has changed meanwhile. */
+  async function runHere(tool: string, input: Reply): Promise<Reply> {
+    const { file, song } = now.current;
+    const done = await runTool(tool, input, { engine, song, hasFile: Boolean(file) });
+    if (now.current.file !== file) {
+      return { error: "the user has changed the file since" };
+    }
+    if (done.song.decisions !== song.decisions) {
+      set({ asked: done.song.decisions.length ? await requestForms(done.song.decisions) : null, wrong: "" });
+    }
+    set({ song: done.song });
+    return done.output;
+  }
+
+  /** Run a call of the agent's, once, and give it the reply, which goes back to the model when
+   * every call of its message has one. */
+  function run(call: Call) {
+    if (seen.current.has(call.toolCallId)) {
+      return;
+    }
+    seen.current.add(call.toolCallId);
+    settle(call);
+    inTurn(async () => answer(call, await runHere(toolOf(call), call.input)));
+  }
+
+  function answer(call: Call, output: Reply) {
+    const { toolCallId } = call;
+    const tool = toolOf(call);
+    if (output.error) {
+      chat.addToolOutput({ tool, toolCallId, state: "output-error", errorText: output.error });
+    } else {
+      chat.addToolOutput({ tool, toolCallId, output });
+    }
+  }
+
+  /** Keep a call's words, a change's with what the user said of it. */
+  function settle(call: Call, said = "") {
+    const { song, maps, settled } = now.current;
+    const tool = toolOf(call);
+    const lines = needsApproval(tool, call.input) ? proposal(tool, call.input, song, maps) : [];
+    set({ settled: { ...settled, [call.toolCallId]: said ? [...lines, `You: ${said}`] : lines } });
+  }
+
+  function decline(call: Call, said: string) {
+    settle(call, said.trim());
+    answer(call, declined(said.trim()));
+  }
+
+  // The user's messages.
+
+  /** Send what the user typed, after word of a file attached since their last message. A call still
+   * waiting is closed by it. */
+  function send(text: string) {
+    const parts = [now.current.attached ? ATTACHED : "", text.trim()]
+      .filter(Boolean)
+      .map((each) => ({ type: "text" as const, text: each }));
+    if (parts.length) {
+      waiting(messages).forEach((call) => settle(call));
+      set({ attached: false, problem: "" });
+      chat.sendMessage({ parts });
+    }
+  }
+
+  /** Stop the reply, and close the calls it made, so none runs after it. */
+  async function stop() {
+    await chat.stop();
+    chat.setMessages((each) => {
+      waiting(each).forEach((call) => settle(call));
+      return closed(each, "not run: the user stopped the reply");
+    });
+  }
+
+  /** Send the conversation again after an error. */
+  function retry() {
+    chat.setMessages((each) => closed(each, "not run: the reply broke off"));
+    chat.sendMessage();
+  }
+
+  // The file.
+
+  async function attach(picker: HTMLInputElement) {
+    const [file] = picker.files ?? [];
+    if (!file) {
+      return;
+    }
+    if (!/\.midi?$/i.test(file.name)) {
+      set({ problem: `${file.name} isn't a .mid or .midi file` });
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // So that the same file can be chosen again.
+    picker.value = "";
+    const { names, file: before } = now.current;
+    set({
+      file: { name: file.name, bytes },
+      attached: true,
+      names: [...names, file.name],
+      song: noSong,
+      asked: null,
+      problem: "",
+      said: "",
+    });
+    if (before) {
+      // The engine drops the song of the file before this one.
+      inTurn(async () => void (await engine("reset", {})));
+    }
+  }
+
+  async function deleteFile() {
+    set({ ...started(), said: "Your file is deleted: the engine that held it has ended, and starts again." });
+    startEngine();
+    await chat.stop();
+    chat.setMessages([]);
+    chat.clearError();
+  }
+
+  async function requestForms(decisions: Reply[]): Promise<Asked> {
+    const forms: Asked["forms"] = [];
+    for (const request of decisions) {
+      const unmapped = request.kind === "unmapped_notes";
+      const extra = unmapped ? await engine("kit_articulations", { map: request.details.kit }) : {};
+      forms.push({ message: request.message, fields: form(request, extra.error ? {} : extra) });
+    }
+    return { at: ++draws.current, forms, values: startValues(forms.flatMap(({ fields }) => fields)) };
+  }
+
+  function changeForm(name: string, value: string | boolean) {
+    const { asked } = now.current;
+    set({ asked: { ...asked!, values: { ...asked!.values, [name]: value } } });
+  }
+
+  /** Run the forms' answers, the user's own, so with no second approval, and tell the agent. */
+  function sendForms(event: SubmitEvent) {
+    event.preventDefault();
+    const { song, asked, maps } = now.current;
+    const { tool, input } = formCall(song, asked!.values);
+    const lines = proposal(tool, input, song, maps);
+    inTurn(async () => {
+      const { error } = await runHere(tool, input);
+      if (error) {
+        set({ wrong: error });
+      } else {
+        send(formMessage(lines, now.current.song.decisions));
+      }
+    });
+  }
+
+  // The download.
+
+  function download(kind: string) {
+    inTurn(async () => {
+      const { song, file, downloads } = now.current;
+      const out =
+        kind === "remapped"
+          ? await engine("remap", { ...song.remap?.args, download: true }, true)
+          : await engine("download", { session_id: song.session });
+      if (!file || now.current.file !== file) {
+        return;
+      }
+      if (!(out instanceof Uint8Array)) {
+        set({ problem: out.error ?? "Some requests still wait for an answer, so there is no file yet." });
+        return;
+      }
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([out as BlobPart], { type: "audio/midi" }));
+      link.download = downloadName(file.name, downloads + 1, kind);
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), REVOKE_MS);
+      set({ downloads: downloads + 1, said: `Saved as ${link.download}.`, problem: "" });
+    });
+  }
+
+  return {
+    page,
+    messages,
+    error: chat.error,
+    replying,
+    answer,
+    attach,
+    changeForm,
+    decline,
+    deleteFile,
+    download,
+    retry,
+    run,
+    send,
+    sendForms,
+    stop,
+  };
+}

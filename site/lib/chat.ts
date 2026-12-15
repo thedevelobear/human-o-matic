@@ -90,9 +90,10 @@ function texts(value: unknown, change: (text: string) => string): unknown {
     : value;
 }
 
-/** The messages as they leave the page: every call closed, the file's name, `name`, replaced
- * wherever the user typed it, and of the `get_sections` replies, which are long, only the last. */
-export function outgoing(messages: UIMessage[], name: string | undefined): UIMessage[] {
+/** The messages as they leave the page: every call closed, the `names` of the files attached
+ * replaced wherever the user typed one, and of the `get_sections` replies, which are long, only the
+ * last. */
+export function outgoing(messages: UIMessage[], names: string[]): UIMessage[] {
   const tables = messages.flatMap(callsOf).filter((call) => toolOf(call) === "get_sections" && call.output);
   const last = tables.at(-1);
   const short = messages.map((message) => ({
@@ -102,9 +103,7 @@ export function outgoing(messages: UIMessage[], name: string | undefined): UIMes
     ) as UIMessage["parts"],
   }));
   const sent = closed(short, "not run: the user wrote the next message instead");
-  if (!name) {
-    return sent;
-  }
-  const pattern = new RegExp(name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), "gi");
-  return texts(sent, (text) => text.replace(pattern, FILE_NAME)) as UIMessage[];
+  const patterns = names.map((name) => new RegExp(name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), "gi"));
+  const masked = (text: string) => patterns.reduce((left, pattern) => left.replace(pattern, FILE_NAME), text);
+  return texts(sent, masked) as UIMessage[];
 }

@@ -1,7 +1,7 @@
 // The engine under Pyodide in Node: the calls of flow.json on the build's test song give
 // the download whose SHA-256 the flow holds, as they do natively, and its remap's calls the file
 // the remap tool writes (ADRs 0100, 0112 and 0131), and the
-// page's forms make calls the engine takes. It loads what `uv run python tools/build_site.py build`
+// page's forms and the chat's tools make calls the engine takes. It loads what `uv run python tools/build_site.py build`
 // wrote into site/public/engine/, so the build runs first.
 
 import assert from "node:assert/strict";
@@ -142,6 +142,57 @@ test("the page's forms make calls the engine takes, from opening the song to its
   assert.equal(edited.sections[2].start, second.start + 2);
   assert.ok(file instanceof Uint8Array && file.length > 0);
   assert.equal(downloadName("My Song (v2).mid", 1), "My Song (v2)-humanized-1.mid");
+});
+
+test("the chat's tools make calls the engine takes, from finding a kit to both downloads", async () => {
+  const { call } = await engine();
+  const tools = await import("../../site/lib/agentTools.ts");
+  const data = new Uint8Array(await readFile(fileURLToPath(new URL(flow.song, song))));
+  const ask = async (name, args, file) => {
+    const out = call({ call: name, args }, file ? data : undefined);
+    return out instanceof Uint8Array ? out : JSON.parse(out);
+  };
+  let state = tools.noSong;
+  const run = async (tool, input) => {
+    const done = await tools.runTool(tool, input, { engine: ask, song: state, hasFile: true });
+    assert.equal(done.output.error, undefined, `${tool}: ${done.output.error}`);
+    state = done.song;
+    return done.output;
+  };
+  const answerForms = () => {
+    const { tool, input } = tools.formCall(state, startingValues(state.decisions.flatMap((request) => forms.form(request))));
+    return run(tool, input);
+  };
+  const forms = await import("../../site/lib/forms.js");
+  const maps = await ask("list_maps", {});
+
+  const { kits } = await run("find_kits", { query: "korg volca" });
+  const opened = await run("open_session", { from_map: "gm", to_map: null });
+  const waits = await run("offer_download", { kind: "humanized" });
+  await answerForms();
+  await run("get_sections", {});
+  const [first] = state.sections;
+  await run("set_section_controls", { controls: { energy: 0.9 }, section_ids: [first.start] });
+  const offered = await run("offer_download", { kind: "humanized" });
+  const file = await ask("download", { session_id: state.session });
+
+  assert.equal(kits[0].map, "korg-volca-beats/default");
+  assert.equal(tools.kitName(maps, "gm"), "General MIDI");
+  assert.equal(opened.summary.file, "your file");
+  assert.deepEqual(waits.decisions.map(({ kind }) => kind), ["hit_types"]);
+  assert.deepEqual([offered.offered, offered.to_kit, offered.sections.length], ["humanized", "gm/default", state.sections.length]);
+  assert.ok(file instanceof Uint8Array);
+
+  // A remap, whose requests ask what the kit can't play, answered by a second call of it.
+  const asked = await run("remap", { from_map: "gm", to_map: kits[0].map });
+  assert.ok(asked.decisions.length);
+  const { tool, input } = tools.formCall(
+    state,
+    Object.fromEntries(state.decisions.map(({ details }) => [`substitutions.${details.source}`, "drop"])),
+  );
+  assert.deepEqual((await run(tool, input)).decisions, []);
+  assert.equal((await run("offer_download", { kind: "remapped" })).summary.to_kit, kits[0].map);
+  assert.ok((await ask("remap", { ...state.remap.args, download: true }, true)) instanceof Uint8Array);
 });
 
 test("the presets under Pyodide equal vocabulary.md's rows at their starting points", async () => {

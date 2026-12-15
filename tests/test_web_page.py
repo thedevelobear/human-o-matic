@@ -2,7 +2,8 @@
 and 4, ported by the M9 plan's PR 2): every decision request kind has a form, the page's code keeps
 nothing in the browser's storage, sets no style, writes no HTML and no number of the vocabulary,
 applies a round only as the page moves on, keeps its drafts until the song is opened again, and
-sends nothing: every request is a GET of the site's own files; nothing moves unless the reader
+sends nothing: every request is a GET of the site's own files, but the chat's, to the site's own
+route; a change of the chat's agent runs only from its card; nothing moves unless the reader
 allows motion; and the favicon is the mascot without its arm (ADR 0141). What each page holds as it
 is served, its labels, tabs, notice and size, is tested by `tests/web/app.test.mjs`."""
 
@@ -27,6 +28,9 @@ COMPONENTS = SITE / "components"
 FLOW = COMPONENTS / "manual" / "useManual.ts"
 """The manual page's flow: the one module that calls the engine."""
 MANUAL = COMPONENTS / "manual" / "Manual.tsx"
+CHAT = COMPONENTS / "chat" / "useAgent.ts"
+"""The chat's flow: the one module that calls the engine there, and the route."""
+ROUTE = SITE / "app" / "api" / "chat" / "route.ts"
 CSS = SITE / "styles" / "site.css"
 COMMENT = re.compile(r"/\*.*?\*/|(?<!:)//[^\n]*", re.DOTALL)
 
@@ -36,17 +40,23 @@ def code(path: Path) -> str:
     return COMMENT.sub("", path.read_text(encoding="utf-8"))
 
 
-def test_the_sources_read_here_are_every_one_of_the_manual_page_s() -> None:
+def test_the_sources_read_here_are_every_one_of_the_site_s() -> None:
     names = {path.relative_to(SITE).as_posix() for path in SOURCES}
 
     assert {
+        "app/api/chat/route.ts",
         "app/manual/page.tsx",
         "components/Page.tsx",
+        "components/chat/Chat.tsx",
+        "components/chat/cards.tsx",
+        "components/chat/useAgent.ts",
         "components/manual/Manual.tsx",
         "components/manual/RoundCard.tsx",
         "components/manual/useManual.ts",
         "engine/engine.js",
         "engine/worker.js",
+        "lib/agentTools.ts",
+        "lib/chat.ts",
         "lib/forms.js",
         "lib/questions.js",
         "lib/round.ts",
@@ -233,9 +243,10 @@ def test_the_page_writes_no_number_of_the_vocabulary() -> None:
 
 
 def test_a_round_sends_nothing_itself() -> None:
-    # A round's answers are a draft it hands the page (ADR 0124): only the flow calls the engine.
+    # A round's answers are a draft it hands the page (ADR 0124): only the flow calls the engine,
+    # and on the chat's page only the chat's.
     for path in SOURCES:
-        if path != FLOW and "engine" not in path.parts:
+        if path not in (FLOW, CHAT) and "engine" not in path.parts:
             assert not re.search(r"\bask\(|postMessage|new Worker", code(path)), path.name
     assert "onChange" in (COMPONENTS / "manual" / "RoundCard.tsx").read_text(encoding="utf-8")
 
@@ -342,11 +353,34 @@ def test_the_page_sends_nothing() -> None:
 
         assert every == len(re.findall(r"\bfetch\([\w.\"-]+\)", text)), path.name
         assert not re.search(r"XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\(", text)
-        assert not re.search(r"POST|[\"']use server[\"']", text), path.name
+        assert path == ROUTE or not re.search(r"POST|[\"']use server[\"']", text), path.name
         for form in re.findall(r"<form\b[^>]*", text):
             assert not re.search(r"\baction\b", form), path.name
             assert re.findall(r'method="(\w+)"', form) in ([], ["dialog"]), path.name
     assert fetches
+
+
+def test_the_chat_alone_sends_to_the_site_s_own_route_and_without_the_file_s_name() -> None:
+    # What leaves the page is what `outgoing` gives, which tests/web/agent.test.mjs tests.
+    text = re.sub(r"\s+", " ", code(CHAT))
+    senders = [path for path in SOURCES if re.search(r"ChatTransport|useChat\(", code(path))]
+
+    assert senders == [CHAT]
+    assert re.findall(r"\bapi: ([^,]*),", text) == ['"/api/chat/"']
+    assert "{ body: { messages: outgoing(messages, now.current.names) } }" in text
+    assert text.count("names: [...names, file.name]") == 1
+
+
+def test_a_change_of_the_agent_s_runs_only_from_its_card() -> None:
+    # By itself the page runs only a call that waits for no one, and `run` is otherwise the card's
+    # button's alone (the M9 plan's section 5).
+    text = re.sub(r"\s+", " ", code(CHAT))
+    cards = re.sub(r"\s+", " ", code(COMPONENTS / "chat" / "cards.tsx"))
+
+    assert "first && !waitsForUser(toolOf(first), first.input) ? first : null" in text
+    assert re.findall(r"(?<!function )\brun\((\w+)\)", text) == ["due"]
+    assert re.search(r"onClick=\{\(\) => \{ setApplied\(true\); agent\.run\(call\); \}\}", cards)
+    assert sum(code(path).count("agent.run(") for path in SOURCES) == 1
 
 
 URL = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s\"'`;)]*|[\"'`(]//\w", re.IGNORECASE)

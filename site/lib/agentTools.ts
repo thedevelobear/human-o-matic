@@ -73,6 +73,12 @@ export function needsApproval(tool: string, input: Reply): boolean {
   return CHANGES.includes(tool) || (tool === "render" && input?.take != null);
 }
 
+/** Whether a call waits for the user: a change for its card, and a question for its answer. The page
+ * runs any other by itself. */
+export function waitsForUser(tool: string, input: Reply): boolean {
+  return tool === "ask" || needsApproval(tool, input);
+}
+
 /** The engine's call for a tool of the agent's, or why there is none: its own arguments alone, and
  * the session or the file, which the page puts in. */
 export function engineCall(tool: string, input: Reply, song: Song, hasFile: boolean) {
@@ -114,7 +120,8 @@ export async function runTool(
   { engine, song, hasFile }: { engine: Engine; song: Song; hasFile: boolean },
 ): Promise<{ output: Reply; song: Song }> {
   if (tool === "find_kits") {
-    return { output: { kits: closestKits(await engine("list_maps", {}), String(input?.query ?? "")) }, song };
+    const maps = await engine("list_maps", {});
+    return { output: maps.error ? maps : { kits: closestKits(maps, String(input?.query ?? "")) }, song };
   }
   if (tool === "offer_download") {
     return offer(input?.kind, { engine, song });

@@ -75,6 +75,9 @@ test("each change waits for its card, and nothing else does", () => {
 
   assert.deepEqual([...changes, ...free].filter((tool) => tools.needsApproval(tool, {})), changes);
   assert.equal(tools.needsApproval("render", { take: 0 }), true);
+  // A question waits too, for its answer, which is no approval.
+  assert.deepEqual([tools.needsApproval("ask", {}), tools.waitsForUser("ask", {})], [false, true]);
+  assert.deepEqual([...changes, ...free].filter((tool) => tools.waitsForUser(tool, {})), changes);
 });
 
 test("a card says what its arguments do, each of them", () => {
@@ -214,7 +217,7 @@ test("a call waits only in the last message, and leaves the page closed", () => 
   const pending = call("set_style", "input-available");
   const cut = call("render", "input-streaming");
   const messages = [user(text("a")), assistant(pending, cut)];
-  const sent = chat.outgoing([...messages, user(text("b"))], undefined);
+  const sent = chat.outgoing([...messages, user(text("b"))], []);
 
   assert.deepEqual(chat.waiting(messages), [pending]);
   assert.deepEqual(chat.waiting([...messages, user(text("b"))]), []);
@@ -229,7 +232,7 @@ test("the file's name never leaves the page, wherever the user typed it", () => 
   const name = "My Song (v2).mid";
   const answer = call("ask", "output-available", { output: { answer: "it is my song (V2).MID" } });
   const no = call("set_style", "output-available", { output: tools.declined(`not for ${name}`) });
-  const sent = JSON.stringify(chat.outgoing([user(text(`open ${name}, ${name}!`)), assistant(answer, no)], name));
+  const sent = JSON.stringify(chat.outgoing([user(text(`open ${name}, ${name}!`)), assistant(answer, no)], ["other.mid", name]));
 
   assert.doesNotMatch(sent, /my song/i);
   assert.equal(sent.split("your file").length - 1, 4);
@@ -237,7 +240,7 @@ test("the file's name never leaves the page, wherever the user typed it", () => 
 
 test("only the last section table is sent whole", () => {
   const table = (at) => call("get_sections", "output-available", { toolCallId: at, output: { sections: [at] } });
-  const [, first, , second] = chat.outgoing([user(text("a")), assistant(table("1")), user(text("b")), assistant(table("2"))], "x.mid");
+  const [, first, , second] = chat.outgoing([user(text("a")), assistant(table("1")), user(text("b")), assistant(table("2"))], []);
 
   assert.deepEqual(Object.keys(first.parts[0].output), ["note"]);
   assert.deepEqual(second.parts[0].output, { sections: ["2"] });
