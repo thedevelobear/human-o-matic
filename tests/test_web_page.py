@@ -279,17 +279,22 @@ def test_the_page_has_two_tabs_and_remap_s_holds_a_file_its_kits_and_the_request
 
 def test_change_mode_is_a_link_to_the_chooser_that_asks_first_when_a_file_is_open() -> None:
     # It is hidden in the HTML and shown only under /manual/, where the app serves the page and the
-    # chooser is at / (ADR 0158), so the page served at / alone holds no link to itself.
+    # chooser is at / (ADR 0158), so the page served at / alone holds no link to itself. The loading
+    # view has one of its own, which asks nothing: no file is open while the engine loads.
     page = parsed(INDEX)
-    [link] = [
-        attributes for _, attributes in page.elements if attributes.get("id") == "change-mode"
-    ]
+    links = {
+        attributes["id"]: attributes
+        for tag, attributes in page.elements
+        if tag == "a" and attributes.get("href") == "/"
+    }
     text = (static_dir() / "js" / "app.js").read_text(encoding="utf-8")
     asks = text[text.index('$("#change-mode").addEventListener') :]
 
-    assert link["href"] == "/"
-    assert "hidden" in link
-    assert '$("#change-mode").hidden = !location.pathname.startsWith("/manual/");' in text
+    assert set(links) == {"change-mode", "loading-mode"}
+    assert all("hidden" in link for link in links.values())
+    assert "loading" in page.within["loading-mode"]
+    assert '[$("#change-mode"), $("#loading-mode")]' in text
+    assert 'link.hidden = !location.pathname.startsWith("/manual/");' in text
     assert asks.index("if (page.file) {") < asks.index("event.preventDefault();")
     assert asks.index('returnValue === "change"') < asks.index('location.replace("/")')
     assert text.count("location.replace") == 1
@@ -541,6 +546,17 @@ def test_the_page_sends_nothing() -> None:
         forms = [attributes for tag, attributes in parsed(path).elements if tag == "form"]
         assert all(form.get("method", "dialog") == "dialog" for form in forms), path.name
         assert not [form for form in forms if {"action", "data-netlify"} & set(form)], path.name
+
+
+def test_the_notice_names_no_feedback_and_one_reader_of_the_address_google_fonts() -> None:
+    # The site takes no feedback (ADR 0161), so nothing of the page speaks of it or its store.
+    text = " ".join(INDEX.read_text(encoding="utf-8").split())
+
+    assert "Your MIDI file stays on your computer" in text
+    assert not re.search(r"feedback|netlify|akismet", text, re.IGNORECASE)
+    assert re.findall(r"[^.>]*\bIP\b[^.]*", text) == [
+        " The page loads its fonts from Google Fonts, which sees your IP address when it sends them"
+    ]
 
 
 def test_a_remap_shows_nothing_of_a_call_a_file_or_kit_chosen_since_has_left_behind() -> None:

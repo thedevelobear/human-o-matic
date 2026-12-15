@@ -1122,7 +1122,9 @@ $("#delete-dialog").addEventListener("close", () => {
 });
 // The app serves this page under /manual/, with the mode chooser at / (ADR 0158). Served at / by
 // itself, as `build_site.py serve` does, the page has no chooser to link to.
-$("#change-mode").hidden = !location.pathname.startsWith("/manual/");
+for (const link of [$("#change-mode"), $("#loading-mode")]) {
+  link.hidden = !location.pathname.startsWith("/manual/");
+}
 $("#change-mode").addEventListener("click", (event) => {
   if (page.file) {
     event.preventDefault();
