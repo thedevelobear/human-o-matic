@@ -20,9 +20,9 @@ interface Props {
 /** What is said of the work, beside what is said to the user. */
 export const QUIET = "font-mono text-xs text-ink/75";
 
-/** A part of the conversation, with a plain line in its place when it can't be drawn, so that an error
- * in one never takes the page, with the conversation and the file, away from the rest. */
-export class Guarded extends Component<{ children: ReactNode }> {
+/** A part of the conversation, with `instead` or a plain line in its place when it can't be drawn, so
+ * that an error in one never takes the page, with the conversation and the file, away from the rest. */
+export class Guarded extends Component<{ children: ReactNode; instead?: string }> {
   override state = { broken: false };
 
   static getDerivedStateFromError() {
@@ -30,16 +30,21 @@ export class Guarded extends Component<{ children: ReactNode }> {
   }
 
   override render() {
-    return this.state.broken ? (
-      <p className={QUIET}>This part of the conversation couldn&apos;t be shown.</p>
+    const { children, instead } = this.props;
+    if (!this.state.broken) {
+      return children;
+    }
+    return instead ? (
+      <p className="whitespace-pre-wrap">{instead}</p>
     ) : (
-      this.props.children
+      <p className={QUIET}>This part of the conversation couldn&apos;t be shown.</p>
     );
   }
 }
 
 /** A message: the user's lines, marked as theirs, or the assistant's text with a line for each of its
- * calls. Each part is guarded by itself, so that a change is never proposed beside one that hides it. */
+ * calls. Each part is guarded by itself, and a change that can't be drawn shows its exact arguments,
+ * so that none is ever proposed and hidden. */
 export function Turn({ message, agent }: { message: UIMessage; agent: Agent }) {
   const own = message.role === "user";
   return (
@@ -51,7 +56,7 @@ export function Turn({ message, agent }: { message: UIMessage; agent: Agent }) {
       )}
       <MessageContent>
         {message.parts.map((part, at) => (
-          <Guarded key={isCall(part) ? part.toolCallId : at}>
+          <Guarded key={isCall(part) ? part.toolCallId : at} instead={isCall(part) ? plainly(part, agent) : undefined}>
             {isCall(part) ? (
               <CallLine call={part} agent={agent} />
             ) : part.type !== "text" ? null : own ? (
@@ -64,6 +69,24 @@ export function Turn({ message, agent }: { message: UIMessage; agent: Agent }) {
       </MessageContent>
     </Message>
   );
+}
+
+/** A change as it is, with no words of the page's. */
+function plainly(call: Call, agent: Agent): string | undefined {
+  return needsApproval(toolOf(call), call.input) ? `${stateOf(call, agent)[0]}: ${toolOf(call)} ${JSON.stringify(call.input)}` : undefined;
+}
+
+/** Whether a change is proposed, applied or not, and why the engine refused it. */
+function stateOf(call: Call, agent: Agent): [how: string, why?: string] {
+  if (call.state === "output-available") {
+    return ["Applied"];
+  }
+  const settled = agent.settledAs(call);
+  if (!settled) {
+    return ["Proposed"];
+  }
+  const refused = settled.ran && call.state === "output-error";
+  return refused ? ["Not applied", call.errorText] : [settled.ran ? "Applying" : "Not applied"];
 }
 
 /** What a call that changes nothing says, as it runs and once it has. */
@@ -123,17 +146,7 @@ function Opens({ line, quiet, open = false, children }: { line: ReactNode; quiet
 /** A change, in the page's words: proposed, then applied or not, its exact arguments a click away. */
 function Change({ call, agent }: Props) {
   const [first, ...more] = agent.linesOf(call);
-  const settled = agent.settledAs(call);
-  const [how, why] =
-    call.state === "output-available"
-      ? ["Applied"]
-      : !settled
-        ? ["Proposed"]
-        : !settled.ran
-          ? ["Not applied"]
-          : call.state === "output-error"
-            ? ["Not applied", call.errorText]
-            : ["Applying"];
+  const [how, why] = stateOf(call, agent);
   return (
     <Opens
       line={

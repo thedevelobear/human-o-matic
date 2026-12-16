@@ -147,24 +147,45 @@ function element(tagName) {
   };
 }
 
-test("a message that can't be drawn leaves a plain line in its place, and the others as they were", async () => {
+/** `children` drawn in a page, what can't be among them: the elements it has then, and the errors. */
+async function drawn(children) {
   globalThis.window = globalThis;
   globalThis.HTMLIFrameElement = class {};
-  globalThis.document = { nodeType: 9, addEventListener() {}, createElement: element };
+  globalThis.document = { nodeType: 9, addEventListener() {}, createElement: element, createTextNode: (textContent) => ({ textContent }) };
   const errors = [];
   const page = element("DIV");
   const root = createRoot(page, { onCaughtError: (error) => errors.push(error.message), onUncaughtError: assert.fail });
+  root.render(children);
+  for (let left = 50; left; left--) {
+    await turn();
+  }
+  const text = ({ textContent, held = [] }) => textContent + held.map(text).join("");
+  const shown = page.held.map(text);
+  root.unmount();
+  return { shown, errors };
+}
+
+test("a proposed change whose line can't be drawn shows its tool and its exact arguments, since Enter still runs it", async () => {
+  const input = { style: "loose", seed: 3 };
+  const draws = (state, settled) => {
+    const message = { id: "a", role: "assistant", parts: [call("set_style", state, { input }), { type: "text", text: "Loose." }] };
+    const agent = { ...agentOf({ messages: [message], settled }), linesOf: () => { throw new Error("no words"); } };
+    return drawn(createElement(Turn, { message, agent }));
+  };
+
+  const { shown, errors } = await draws("input-available");
+  assert.deepEqual([shown, errors], [['Proposed: set_style {"style":"loose","seed":3}Loose.'], ["no words"]]);
+  assert.match((await draws("output-available", { ran: true, lines: [] })).shown[0], /^Applied: set_style \{/);
+});
+
+test("a message that can't be drawn leaves a plain line in its place, and the others as they were", async () => {
   const Broken = () => {
     throw new Error("no lines");
   };
   const say = (text) => createElement(Guarded, { key: text }, createElement("p", null, text));
 
-  root.render([say("before"), createElement(Guarded, { key: "broken" }, createElement(Broken)), say("after")]);
-  for (let left = 50; left; left--) {
-    await turn();
-  }
+  const { shown, errors } = await drawn([say("before"), createElement(Guarded, { key: "broken" }, createElement(Broken)), say("after")]);
 
-  assert.deepEqual(page.held.map(({ textContent }) => textContent), ["before", "This part of the conversation couldn't be shown.", "after"]);
+  assert.deepEqual(shown, ["before", "This part of the conversation couldn't be shown.", "after"]);
   assert.deepEqual(errors, ["no lines"]);
-  root.unmount();
 });
