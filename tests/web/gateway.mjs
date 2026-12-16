@@ -36,8 +36,10 @@ const REPLIES = {
   wrong: (told) => (told ? says("Sorry.") : calls("set_style", { style: "wild" })),
 };
 
-function refusal(status) {
-  const type = { 401: "authentication_error", 404: "model_not_found", 429: "rate_limit_exceeded" }[status] ?? "x";
+const TYPES = { 401: "authentication_error", 403: "customer_verification_required", 404: "model_not_found", 429: "rate_limit_exceeded" };
+
+/** A refusal of the gateway's, of the type it gives the status, or of `type`. */
+function refusal(status, type = TYPES[status] ?? "x") {
   // A provider's own words, which the route must not pass on.
   const error = { type, message: `the provider's words on ${process.env.AI_GATEWAY_API_KEY}` };
   return Response.json({ error }, { status, headers: { "retry-after-ms": "1" } });
@@ -52,9 +54,9 @@ globalThis.fetch = async (url, init) => {
   const body = JSON.parse(init.body);
   appendFileSync(process.env.GATEWAY_LOG, `${JSON.stringify({ url: String(url), headers, body })}\n`);
   const asked = body.prompt.findLast(({ role }) => role === "user").content[0].text;
-  const [word, status] = asked.split(" ");
+  const [word, status, , type] = asked.split(" ");
   if (word === "refuse") {
-    return refusal(Number(status));
+    return refusal(Number(status), type);
   }
   const parts = REPLIES[word](body.prompt.at(-1).role === "tool");
   return new Response(parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join(""), {

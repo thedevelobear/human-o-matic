@@ -45,12 +45,21 @@ function statusOf(error: unknown): number | undefined {
   return statusCode ?? (lastError ? statusOf(lastError) : undefined);
 }
 
+/** The gateway's own type of an error, such as `customer_verification_required`, which the SDK's error
+ * has only in its cause. Nothing but a plain identifier, so never a key or a sentence. */
+function typeOf(error: unknown): string {
+  const { cause, lastError } = (error ?? {}) as { cause?: { data?: { error?: { type?: unknown } } }; lastError?: unknown };
+  const type = cause?.data?.error?.type;
+  return typeof type === "string" && /^[a-z]+(_[a-z]+)*$/.test(type) ? type : lastError ? typeOf(lastError) : "";
+}
+
 /** What the chat says of an error, never in the provider's own words, which may name the key. */
 function inWords(error: unknown): string {
   switch (statusOf(error)) {
     case 401:
-    case 403:
       return "The assistant can't reach its provider: the server's key is missing or isn't accepted.";
+    case 403:
+      return "The assistant's provider refused: its account needs a payment method, or may not use the model the server names.";
     case 404:
       return "The assistant can't start: its provider has no model of the name the server gives.";
     case 402:
@@ -76,7 +85,7 @@ function says(text: string): Response {
 }
 
 /** One request of the chat: the conversation from the page, and the agent's reply, streamed, until
- * it ends or calls a tool. It keeps nothing, and logs an error's name and status alone. */
+ * it ends or calls a tool. It keeps nothing, and logs an error's name, status and type alone. */
 export async function POST(request: Request): Promise<Response> {
   const origin = request.headers.get("origin");
   if (!origin || !URL.canParse(origin) || new URL(origin).host !== request.headers.get("host")) {
@@ -99,7 +108,8 @@ export async function POST(request: Request): Promise<Response> {
         stopWhen: isStepCount(MOST_CALLS),
         // In place of the SDK's own, which logs the whole error, the conversation in it.
         onError: ({ error }) => {
-          console.error(`chat: ${error instanceof Error ? error.name : "error"} ${statusOf(error) ?? "with no status"}`);
+          const name = error instanceof Error ? error.name : "error";
+          console.error(`chat: ${name} ${statusOf(error) ?? "with no status"} ${typeOf(error)}`.trimEnd());
         },
       }),
       uiMessages: messages,

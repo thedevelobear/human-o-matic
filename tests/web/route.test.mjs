@@ -126,6 +126,7 @@ test("past the calls a message may lead to, the route says so and asks no model"
 test("each refusal is in plain words, and the key and the conversation are in none, nor on the console", async () => {
   const refusals = [
     [401, /key is missing or isn't accepted/],
+    [403, /needs a payment method, or may not use the model/],
     [404, /no model of the name/],
     [429, /Wait a minute and try again/],
     [500, /couldn't answer\. Try again/],
@@ -155,6 +156,18 @@ test("each refusal is in plain words, and the key and the conversation are in no
   }
   assert.match(server.said(), /chat: \w+ 429/);
   assert.doesNotMatch(server.said() + noModel.said() + noKey.said(), new RegExp(`${KEY}|${SECRET}|provider's words`));
+});
+
+test("the log has the gateway's type of a 403, which the SDK's error hasn't, and no type that isn't a plain identifier", async () => {
+  for (const type of ["model_not_allowed", KEY, `the_${SECRET}`, "Words_of_a_Provider"]) {
+    await post({ messages: [says(`refuse 403 ${SECRET} ${type}`)] });
+  }
+  await post({ messages: [says(`refuse 403 ${SECRET}`)] });
+  const logged = server.said().match(/^chat: .* 403.*$/gm);
+
+  assert.ok(logged.includes("chat: GatewayInternalServerError 403 customer_verification_required"));
+  assert.ok(logged.includes("chat: GatewayInternalServerError 403 model_not_allowed"));
+  assert.equal(logged.filter((line) => line === "chat: GatewayInternalServerError 403").length, 3);
 });
 
 test("only the site's own page is answered", async () => {
