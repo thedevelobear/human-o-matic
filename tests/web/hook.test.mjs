@@ -38,6 +38,7 @@ const engine = { asked: [], held: false, waiting: [] };
 const release = () => engine.waiting.splice(0).forEach((answer) => answer());
 const ANSWERS = {
   list_maps: () => ({ libraries: [] }),
+  reset: () => ({}),
   open_session: () => ({ session_id: "0123456789ab", to_kit: "gm/default", sections: [], decisions: [] }),
   set_style: () => ({ decisions: [] }),
   render: () => ({ decisions: [], sections: [], summary: { conversion: {}, creative: null } }),
@@ -153,7 +154,7 @@ test("attaching another file closes the calls waiting, and none then runs", asyn
   assert.equal(ran("open_session"), 0);
   assert.match(partsOf(agent, "open_session")[0].errorText, /not run: the user attached another file/);
   assert.equal(agent().page.settled[card.toolCallId].length, 1);
-  assert.equal(route.sent.length, 1);
+  assert.deepEqual([route.sent.length, agent().page.problem], [1, ""]);
 });
 
 test("the first file leaves the calls waiting, since they are about no other", async () => {
@@ -187,6 +188,7 @@ for (const [what, act] of [
       // The second waited its turn, and the file it was for has gone.
       assert.equal(ran("open_session"), 1);
       assert.deepEqual([route.sent.length, agent().error, agent().page.song.session], [1, undefined, null]);
+      assert.equal(agent().page.problem, "");
       await say(agent, "hello");
       assert.equal(route.sent.length, 2);
       assert.equal(route.sent[1].at(-1).parts.at(-1).text, "hello");
@@ -231,7 +233,7 @@ for (const [what, act, why] of [
     await act(agent);
     await settled();
 
-    assert.deepEqual([agent().replying, agent().error, route.sent.length], [false, undefined, 1]);
+    assert.deepEqual([agent().replying, agent().error, route.sent.length, agent().page.problem], [false, undefined, 1, ""]);
     assert.deepEqual([ran("remap"), ran("open_session")], [0, 0]);
     for (const tool of ["remap", "open_session"]) {
       assert.match(partsOf(agent, tool)[0].errorText, why);
