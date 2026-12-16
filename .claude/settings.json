@@ -19,7 +19,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/deny_env_reads.py"
+            "command": "f=\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/deny_env_reads.py; [ ! -f \"$f\" ] || python3 \"$f\""
           }
         ]
       }

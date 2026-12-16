@@ -12,4 +12,5 @@
 **Consequences:**
 - It guards against a careless read, not a determined one. A command that reaches the file without its name still reads it: a glob such as `.e*`, a recursive `grep`, a copy of the folder, a script, or a tool of an MCP server. So does an agent outside Claude Code.
 - A command that only mentions a name is blocked too, such as a commit message, a search of the docs, or `cp .env.example .env.local`. A message that needs the name goes in a file, passed with `git commit -F`.
-- The hook needs `python3` on the `PATH`. Without it, or if the script fails, Claude Code shows an error and lets the call through, and only the deny rules hold.
+- The registered command runs the script only if the file exists. `python3` exits with 2 when its script is missing, so a session that loaded these settings would otherwise have every call blocked on a checkout without the file, even the `git switch` back.
+- When the script is missing or fails, or `python3` isn't on the `PATH`, the call goes through, and only the deny rules hold.
