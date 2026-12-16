@@ -227,16 +227,19 @@ function Sections({ sections }: { sections: Section[] }) {
   );
 }
 
-/** The new file, saved only by the user's click, and what to listen for in it. */
+/** The new file, saved only by the user's click, and what to listen for in it, until a call changes
+ * the file, which is then no longer what the card says. */
 function Download({ call, agent }: Props) {
   const { file, song, maps, downloads, busy } = agent.page;
   const { offered, summary } = call.output;
   const remapped = offered === "remapped";
-  const ready = Boolean(file && (remapped ? song.remap?.summary : song.session));
   const kit = remapped ? summary.to_kit : call.output.to_kit;
   const listen: string[] = remapped
     ? remapLines(summary)
     : [...conversionLines(summary.conversion), ...creativeLines(summary.creative)];
+  if (song.offered !== offered) {
+    return <p className={QUIET}>The file offered here has changed since. Ask for it again to download it.</p>;
+  }
   return (
     <Card title="Your new file">
       {file && <p className="font-mono text-sm">{downloadName(file.name, downloads + 1, offered)}</p>}
@@ -247,7 +250,7 @@ function Download({ call, agent }: Props) {
           <Lines lines={listen} />
         </div>
       )}
-      <button type="button" className={MAIN} disabled={!ready || busy} onClick={() => agent.download(offered)}>
+      <button type="button" className={MAIN} disabled={busy} onClick={() => agent.download(offered)}>
         Download the file
       </button>
     </Card>

@@ -253,3 +253,39 @@ test("a proposed change closed by Try again keeps its words", async () => {
   assert.match(partsOf(agent, "open_session")[0].errorText, /not run: the reply broke off/);
   assert.equal(agent().page.settled[card.toolCallId].length, 1);
 });
+
+test("a download gives the file its card offered, and none once a call has changed it", async ({ mock }) => {
+  // The one that lets a download's Blob go, 10 s on, which the test would wait for.
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const offer = (kind) => [calls("offer_download", { kind }), ...END];
+  const agent = await opened(
+    [calls("remap", { from_map: "gm", to_map: "gm" }), ...END],
+    offer("remapped"),
+    says("Here it is."),
+    [calls("remap", { from_map: "gm", to_map: "gm", substitutions: { "crash.1.hit": "drop" } }), ...END],
+    says("Done."),
+    [calls("open_session", { from_map: "gm" }), ...END],
+    offer("humanized"),
+    says("Here it is."),
+    [calls("set_style", { seed: 2 }), ...END],
+  );
+  const click = async (kind) => {
+    agent().download(kind);
+    await settled();
+    return saved.length;
+  };
+  await attach(agent, "a.mid");
+  await say(agent, "move it");
+  assert.equal(await click("remapped"), 1);
+  await say(agent, "drop the crash");
+  assert.equal(await click("remapped"), 1);
+
+  await say(agent, "open it");
+  agent().run(partsOf(agent, "open_session")[0]);
+  await settled();
+  assert.equal(await click("humanized"), 2);
+  await say(agent, "another take");
+  agent().run(partsOf(agent, "set_style")[0]);
+  await settled();
+  assert.equal(await click("humanized"), 2);
+});

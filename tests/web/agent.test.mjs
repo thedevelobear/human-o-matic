@@ -200,6 +200,18 @@ test("a download is offered once nothing is open, with what to listen for", asyn
   assert.deepEqual(await offer("remapped", {}, remapped({ notes: 1 })), { offered: "remapped", summary: { notes: 1 } });
 });
 
+test("an offer holds until a call changes the file it was of, and no longer", () => {
+  const reply = { decisions: [], sections: [], session_id: "aaaaaaaaaaaa", summary: {} };
+  const after = (offered, call, args = {}) => tools.learned({ ...SONG, offered }, call, args, reply).offered;
+  const changes = ["open_session", "update_sections", "set_hit_types", "set_style", "set_section_controls"];
+
+  assert.deepEqual(changes.map((call) => after("humanized", call)), changes.map(() => null));
+  assert.equal(after("humanized", "render", { take: 1 }), null);
+  assert.equal(after("remapped", "remap"), null);
+  assert.deepEqual(["render", "get_sections", "kit_articulations", "remap"].map((call) => after("humanized", call)), Array(4).fill("humanized"));
+  assert.equal(after("remapped", "set_style"), "remapped");
+});
+
 test("a form answers the requests with a call of its own, and the agent is told what it set", () => {
   const unmapped = { kind: "unmapped_notes", message: "", options: [], details: { notes: [{ pitch: 98 }] } };
   const tempo = { kind: "tempo", message: "", options: [], details: {} };

@@ -57,6 +57,9 @@ export interface Song {
   remapping: boolean;
   /** The last remap's arguments, and its summary once every note is placed. */
   remap: { args: Args; summary: Reply | null } | null;
+  /** Which file was last offered for download, "humanized" or "remapped", until a call changes it and
+   * its card no longer describes it. */
+  offered: string | null;
 }
 
 export const noSong: Song = {
@@ -67,6 +70,7 @@ export const noSong: Song = {
   decisions: [],
   remapping: false,
   remap: null,
+  offered: null,
 };
 
 export function needsApproval(tool: string, input: Reply): boolean {
@@ -97,7 +101,9 @@ export function engineCall(tool: string, input: Reply, song: Song, hasFile: bool
 }
 
 /** `song` with what the reply to a call changes of it. */
-export function learned(song: Song, call: string, args: Args, reply: Reply): Song {
+export function learned(before: Song, call: string, args: Args, reply: Reply): Song {
+  const changed = call === "remap" ? "remapped" : needsApproval(call, args) ? "humanized" : null;
+  const song = before.offered === changed ? { ...before, offered: null } : before;
   if (call === "open_session") {
     const opened = { opened: args, decisions: reply.decisions, remapping: false };
     return reply.session_id
@@ -140,7 +146,9 @@ async function offer(kind: unknown, { engine, song }: { engine: Engine; song: So
   if (kind === "remapped") {
     const summary = song.remap?.summary;
     const why = song.remap ? "the remap waits for its requests: call remap with every answer so far" : NO_REMAP;
-    return { output: summary ? { offered: kind, summary } : { error: why }, song };
+    return summary
+      ? { output: { offered: kind, summary }, song: { ...song, offered: kind } }
+      : { output: { error: why }, song };
   }
   if (!song.session) {
     return { output: { error: NO_SESSION }, song };
@@ -155,7 +163,10 @@ async function offer(kind: unknown, { engine, song }: { engine: Engine; song: So
   }
   const { conversion, creative } = reply.summary;
   const sections = reply.sections.map(({ label, says }: Reply) => ({ label, says }));
-  return { output: { offered: "humanized", to_kit: song.toKit, summary: { conversion, creative }, sections }, song: next };
+  return {
+    output: { offered: "humanized", to_kit: song.toKit, summary: { conversion, creative }, sections },
+    song: { ...next, offered: "humanized" },
+  };
 }
 
 // The kits.

@@ -327,9 +327,13 @@ export function useAgent() {
 
   // The download.
 
+  /** Save the file last offered, unless a call has changed it since. */
   function download(kind: string) {
     inTurn(async () => {
       const { song, file, downloads } = now.current;
+      if (song.offered !== kind) {
+        return;
+      }
       const out =
         kind === "remapped"
           ? await engine("remap", { ...song.remap?.args, download: true }, true)
