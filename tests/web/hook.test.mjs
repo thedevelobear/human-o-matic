@@ -130,6 +130,9 @@ function told(seed) {
   return errorText ?? state;
 }
 
+/** The line of `open_session` with the kit gm alone. */
+const OPENS = "Open your file, made for gm, to play through gm";
+
 /** `text` typed in the composer, and Enter. */
 async function say(agent, text) {
   agent().write(text);
@@ -207,7 +210,10 @@ test("any other message closes every change unrun and goes to the agent, and no 
     assert.deepEqual([ran("open_session"), seeds(), route.sent.length], [0, [], 2], no);
     assert.equal(route.sent.at(-1).at(-1).parts[0].text, no);
     assert.deepEqual([told(31), told(32)], Array(2).fill("not run: the user wrote the next message instead"));
-    assert.deepEqual(partsOf(agent, "set_style").map((call) => [agent().settledAs(call).ran, agent().linesOf(call).length]), [[false, 1], [false, 1]]);
+    assert.deepEqual(
+      partsOf(agent, "set_style").map(({ toolCallId }) => agent().page.settled[toolCallId]),
+      [31, 32].map((seed) => ({ ran: false, lines: [`Play the whole song in another take, seed ${seed}`] })),
+    );
     root.unmount();
   }
 });
@@ -389,7 +395,7 @@ test("attaching another file closes the calls waiting, and none then runs", asyn
 
   assert.equal(ran("open_session"), 0);
   assert.match(partsOf(agent, "open_session")[0].errorText, /not run: the user attached another file/);
-  assert.deepEqual([agent().linesOf(change).length, agent().proposed.length], [1, 0]);
+  assert.deepEqual([agent().page.settled[change.toolCallId], agent().proposed.length], [{ ran: false, lines: [OPENS] }, 0]);
   assert.deepEqual([route.sent.length, agent().page.problem], [1, ""]);
 });
 
@@ -494,7 +500,7 @@ test("a proposed change closed by Try again keeps its words", async () => {
 
   assert.deepEqual([route.sent.length, agent().error], [2, undefined]);
   assert.match(partsOf(agent, "open_session")[0].errorText, /not run: the reply broke off/);
-  assert.equal(agent().linesOf(change).length, 1);
+  assert.deepEqual(agent().page.settled[change.toolCallId], { ran: false, lines: [OPENS] });
 });
 
 /** A song open, and `reply` come. */
