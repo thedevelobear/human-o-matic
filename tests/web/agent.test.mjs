@@ -251,6 +251,31 @@ test("no part of a name is left by another that it ends with, nor by its accents
   }
 });
 
+/** The calls' IDs in a reply's stream, once each is its own, with the parts between. */
+async function renamed(messages, parts) {
+  const out = [];
+  for await (const part of ReadableStream.from(parts).pipeThrough(chat.ownIds(messages))) {
+    out.push(part);
+  }
+  return out;
+}
+
+test("a call has an ID of its own, whatever its provider gave the one before it", async () => {
+  const one = (id) => [{ type: "tool-input-start", toolCallId: id }, { type: "tool-input-delta", toolCallId: id }, { type: "tool-input-available", toolCallId: id }];
+  const idsOf = (parts) => parts.filter(({ toolCallId }) => toolCallId).map(({ toolCallId }) => toolCallId);
+  const held = [user(text("a")), assistant(call("render", "output-available", { toolCallId: "call_0" }))];
+
+  // Alone, or unlike any before it, it keeps its own.
+  const kept = [{ type: "start-step" }, ...one("call_0"), ...one("call_1")];
+  assert.deepEqual(await renamed([user(text("a"))], kept), kept);
+
+  // As the one before it in the conversation, in the step, and in the step before.
+  const ids = idsOf(await renamed(held, [{ type: "start-step" }, ...one("call_0"), ...one("call_0"), { type: "start-step" }, one("call_0")[2]]));
+  assert.deepEqual([ids.length, new Set(ids).size, ids.includes("call_0")], [7, 3, false]);
+  assert.deepEqual([new Set(ids.slice(0, 3)).size, new Set(ids.slice(3, 6)).size], [1, 1]);
+  assert.ok(ids.every((id) => /^[a-z0-9]{9}$/.test(id)));
+});
+
 test("only the last section table is sent whole", () => {
   const table = (at) => call("get_sections", "output-available", { toolCallId: at, output: { sections: [at] } });
   const [, first, , second] = chat.outgoing([user(text("a")), assistant(table("1")), user(text("b")), assistant(table("2"))], []);

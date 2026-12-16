@@ -23,6 +23,15 @@ const calls = (toolName, input) => [
 const REPLIES = {
   hello: () => says("Hello."),
   open: () => calls("open_session", { from_map: "gm" }),
+  // Two calls with one ID, which is the same in every reply, as some models give it.
+  same: () => [
+    ...["gm", "ezdrummer-3"].flatMap((map) => [
+      { type: "tool-input-start", id: "call_0", toolName: "kit_articulations" },
+      { type: "tool-input-end", id: "call_0" },
+      { type: "tool-call", toolCallId: "call_0", toolName: "kit_articulations", input: JSON.stringify({ map }) },
+    ]),
+    finish("tool-calls"),
+  ],
   // A call that doesn't fit its tool, then, told so, one that does.
   wrong: (told) => (told ? says("Sorry.") : calls("set_style", { style: "wild" })),
 };

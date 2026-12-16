@@ -2,7 +2,7 @@
 // and how many calls a message of the user's has led to. It touches no DOM and no package, so
 // `node --test` loads it.
 
-import type { UIMessage } from "ai";
+import type { UIMessage, UIMessageChunk } from "ai";
 
 /** What the model and the engine know the user's file by: its name never leaves the page. */
 export const FILE_NAME = "your file";
@@ -73,6 +73,33 @@ export function closed<Message extends UIMessage>(messages: Message[], why: stri
         isCall(part) && part.state === "input-available" ? { ...part, state: "output-error", errorText: why } : part,
       ) as Message["parts"],
   }));
+}
+
+/** A reply's stream, with another ID for each call whose own the conversation already has. A
+ * model may count its calls from 0 in each reply, and the page and the SDK tell them apart by it
+ * alone. */
+export function ownIds(messages: UIMessage[]): TransformStream<UIMessageChunk, UIMessageChunk> {
+  const taken = new Set(messages.flatMap(callsOf).map(({ toolCallId }) => toolCallId));
+  const ids = new Map<string, string>();
+  return new TransformStream({
+    transform(part, reply) {
+      if (part.type === "start-step") {
+        ids.clear();
+      }
+      if (!("toolCallId" in part)) {
+        reply.enqueue(part);
+        return;
+      }
+      const { toolCallId: given } = part;
+      if (part.type === "tool-input-start" || !ids.has(given)) {
+        // Short, and letters and digits alone, since a provider may refuse an ID not like its own.
+        const id = taken.has(given) ? crypto.randomUUID().replaceAll("-", "").slice(0, 9) : given;
+        ids.set(given, id);
+        taken.add(id);
+      }
+      reply.enqueue({ ...part, toolCallId: ids.get(given)! });
+    },
+  });
 }
 
 const OLDER = "an older reply, left out: the last get_sections has the sections as they are";

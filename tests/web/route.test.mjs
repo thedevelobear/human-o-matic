@@ -93,6 +93,15 @@ test("a call goes to the page unrun, and one that doesn't fit its tool goes back
   assert.equal(wrong.said, "Sorry.");
 });
 
+test("each call reaches the page with an ID of its own, though the provider gives them all one", async () => {
+  const before = { id: "a", role: "assistant", parts: [{ type: "tool-get_sections", toolCallId: "call_0", state: "output-available", input: {}, output: {} }] };
+  const { events } = await post({ messages: [says("hello"), before, says("same")] });
+  const calls = events.filter(({ type }) => type === "tool-input-available");
+
+  assert.deepEqual(calls.map(({ input }) => input.map), ["gm", "ezdrummer-3"]);
+  assert.equal(new Set(["call_0", ...calls.map(({ toolCallId }) => toolCallId)]).size, 3);
+});
+
 test("past the calls a message may lead to, the route says so and asks no model", async () => {
   const call = { type: "tool-get_sections", state: "output-available", input: {}, output: { sections: [] } };
   const after = (count) => ({

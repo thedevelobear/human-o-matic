@@ -1,7 +1,7 @@
 import {
   ToolLoopAgent,
   type ToolSet,
-  createAgentUIStreamResponse,
+  createAgentUIStream,
   createUIMessageStream,
   createUIMessageStreamResponse,
   isStepCount,
@@ -10,7 +10,7 @@ import {
 } from "ai";
 import { z } from "zod";
 
-import { MOST_CALLS, callsSince } from "../../../lib/chat.ts";
+import { MOST_CALLS, callsSince, ownIds } from "../../../lib/chat.ts";
 import { PAGE_TOOLS } from "../../../lib/pageTools.ts";
 import agent from "./agent.json";
 
@@ -91,7 +91,7 @@ export async function POST(request: Request): Promise<Response> {
     if (callsSince(messages) > MOST_CALLS) {
       return says(TOO_MANY);
     }
-    return await createAgentUIStreamResponse({
+    const stream = await createAgentUIStream({
       agent: new ToolLoopAgent({
         model,
         instructions: agent.instructions,
@@ -107,8 +107,8 @@ export async function POST(request: Request): Promise<Response> {
       onError: inWords,
       // What was wrong with a call is the model's to read, in its own history.
       redactToolErrors: false,
-      headers: HEADERS,
     });
+    return createUIMessageStreamResponse({ stream: stream.pipeThrough(ownIds(messages)), headers: HEADERS });
   } catch {
     return refused(400, "The assistant couldn't read the conversation. Reload the page to start again.");
   }
