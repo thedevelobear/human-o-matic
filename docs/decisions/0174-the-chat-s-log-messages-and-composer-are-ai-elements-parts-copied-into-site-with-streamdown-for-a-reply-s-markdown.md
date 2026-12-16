@@ -3,8 +3,9 @@
 - **Status:** Proposed
 - **Date:** 2026-12-16
 
-- The conversation, its messages and the composer are AI Elements' patterns, built from shadcn/ui's components for Base UI: the message scroller, the message with its bubble, the input group and the button. Their source is copied into `site/components/ui/`, cut to what the page uses and put in the site's look, with shadcn/ui's licence beside it. shadcn/ui's colour names are the site's palette, in `site/styles/site.css`. The question, approval, section, form and download cards stay the site's own.
-- Left out: `motion`, the attachment and dropdown-menu parts, and every animation, dark-mode and smooth-scroll rule of the copied source.
+- The conversation, its messages and the composer are AI Elements' patterns, built from shadcn/ui's components for Base UI: the message scroller, the message, the input group and the button. Their source is copied into `site/components/ui/`, cut to what the page uses and put in the site's look, with shadcn/ui's licence beside it. shadcn/ui's colour names are the site's palette, in `site/styles/site.css`. The lines for a change, a read, the sections and the download, and the form, are the site's own.
+- The conversation reads as a transcript, in the site's type and palette: the user's lines are marked with a `>` and bold, the assistant's text is plain, and a call is a short line, with no box around any of them.
+- Left out: `motion`, the bubble, attachment and dropdown-menu parts, and every animation, dark-mode and smooth-scroll rule of the copied source.
 - A reply is a model's text, and untrusted. `site/components/chat/Markdown.ts` draws it with `streamdown/core`, which has no parser of raw HTML, as a fixed list of plain elements: text, lists, headings, code and tables. HTML shows as the text it is, a link as its words alone, and an image as nothing. Streamdown's own controls, code highlighting, maths and diagrams aren't used. A test holds this.
 - The log is `role="log"` with `aria-busy` while a reply streams. It is silent, and a polite line beside it has each reply once it is whole, so nothing is read out token by token. What scrolls is a region that the keyboard reaches.
 - The pages' CSP stays as it is. The HTML the server sends has no inline style, and in Chromium the page broke no rule of the policy.
@@ -24,10 +25,10 @@
 |---|---:|---:|
 | `/` | 137 KB | 137 KB |
 | `/manual/` | 160 KB | 160 KB |
-| `/chat/` | 252 KB | 406 KB |
+| `/chat/` | 252 KB | 407 KB |
 
-Streamdown is 132 KB of the 154 KB, and the other five packages with the parts are 22 KB. The stylesheet, one for every page, grew from 9.1 to 9.7 KB.
+Streamdown is 132 KB of the 155 KB. The stylesheet, one for every page, grew from 9.1 to 9.8 KB.
 
-**Why:** The scroller handles what is hard to get right by hand, such as following a reply as it grows without taking the page from a reader who has scrolled up. Markdown shows a model's lists and emphasis as they are meant, where plain text showed the marks. The source is the site's to change, so the design needs no fork of a package.
+**Why:** The scroller handles what is hard to get right by hand, such as following a reply as it grows without taking the page from a reader who has scrolled up. Lines of text take less room than boxes, and a round is read and answered without leaving the composer. Markdown shows a model's lists and emphasis as they are meant, where plain text showed the marks. The source is the site's to change, so the design needs no fork of a package.
 
 **Consequences:** The copied source gets no updates: a fix in shadcn/ui is copied by hand. The packages bring 129 more into the lockfile. A reply can't give a link to click.

@@ -114,6 +114,8 @@ CHAT_MODEL=alibaba/qwen3.7-flash
 AI_GATEWAY_API_KEY=your-key
 ```
 
+The gateway's monthly free credit covers it, once the Vercel account has a payment method. Buy no credits, since that ends the free credit, and leave auto top-up off.
+
 With the app built, `node --test tests/web/`, from the repository's root, runs the website's tests.
 
 Tests marked `private` read local-only files in the gitignored `private/` folder, and skip when they are missing. The contributor guide is [`AGENTS.md`](AGENTS.md), and the design decisions are in [`docs/`](docs/README.md).
