@@ -238,6 +238,19 @@ test("the file's name never leaves the page, wherever the user typed it", () => 
   assert.equal(sent.split("your file").length - 1, 4);
 });
 
+test("no part of a name is left by another that it ends with, nor by its accents' other form", () => {
+  const sent = (said, ...names) => chat.outgoing([user(text(said))], names)[0].parts[0].text;
+
+  for (const names of [["beat.mid", "acme advert beat.mid"], ["acme advert beat.mid", "beat.mid"]]) {
+    assert.equal(sent("use acme advert beat.mid, then beat.mid", ...names), "use your file, then your file");
+  }
+  const [composed, decomposed] = ["NFC", "NFD"].map((form) => "Café.mid".normalize(form));
+  assert.notEqual(composed, decomposed);
+  for (const [typed, name] of [[composed, decomposed], [decomposed, composed]]) {
+    assert.equal(sent(`open ${typed}`, name), "open your file");
+  }
+});
+
 test("only the last section table is sent whole", () => {
   const table = (at) => call("get_sections", "output-available", { toolCallId: at, output: { sections: [at] } });
   const [, first, , second] = chat.outgoing([user(text("a")), assistant(table("1")), user(text("b")), assistant(table("2"))], []);

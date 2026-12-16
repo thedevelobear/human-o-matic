@@ -92,7 +92,8 @@ function texts(value: unknown, change: (text: string) => string): unknown {
 
 /** The messages as they leave the page: every call closed, the `names` of the files attached
  * replaced wherever the user typed one, and of the `get_sections` replies, which are long, only the
- * last. */
+ * last. A name's accents may be letters of their own, as a Mac writes some, so both sides are put in
+ * one form, and the longest name goes first, since it may hold another. */
 export function outgoing(messages: UIMessage[], names: string[]): UIMessage[] {
   const tables = messages.flatMap(callsOf).filter((call) => toolOf(call) === "get_sections" && call.output);
   const last = tables.at(-1);
@@ -103,7 +104,11 @@ export function outgoing(messages: UIMessage[], names: string[]): UIMessage[] {
     ) as UIMessage["parts"],
   }));
   const sent = closed(short, "not run: the user wrote the next message instead");
-  const patterns = names.map((name) => new RegExp(name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), "gi"));
-  const masked = (text: string) => patterns.reduce((left, pattern) => left.replace(pattern, FILE_NAME), text);
+  const patterns = names
+    .map((name) => name.normalize())
+    .toSorted((one, other) => other.length - one.length)
+    .map((name) => new RegExp(name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), "gi"));
+  const masked = (text: string) =>
+    patterns.reduce((left, pattern) => left.replace(pattern, FILE_NAME), text.normalize());
   return texts(sent, masked) as UIMessage[];
 }
