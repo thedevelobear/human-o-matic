@@ -1,7 +1,8 @@
 // How the chat draws the conversation, by the app's own components and React: a transcript, where each
 // change's line says whether it is applied; the requests' form, closed, since the agent asks the same
 // in words; a silent section, which has no pattern; and a part that can't be drawn, which takes
-// nothing else with it.
+// nothing else with it, nor a change from sight; and the composer, whose button says what it does, with
+// Stop out of its place.
 
 import "./tsx.mjs";
 
@@ -16,7 +17,7 @@ const { createRoot } = app("react-dom/client");
 const { renderToStaticMarkup } = app("react-dom/server");
 
 const { CallLine, Guarded, Pattern, Sections, Turn } = await import("../../site/components/chat/Turn.tsx");
-const { RequestsForm } = await import("../../site/components/chat/Chat.tsx");
+const { Conversation, RequestsForm } = await import("../../site/components/chat/Chat.tsx");
 const { MessageScrollerProvider } = await import("../../site/components/ui/message-scroller.tsx");
 
 const draw = (component, props) => renderToStaticMarkup(createElement(component, props));
@@ -67,6 +68,42 @@ test("the user's lines are marked as theirs, and a read is one line, with the se
   assert.equal(words(draw(Turn, { message: own, agent })), "&gt; I attached my MIDI file. loose");
   assert.equal(words(html), "Read 1 section A: bars 1 to 8, hats Two parts. Read 1 section");
   assert.equal(html.match(/<details open/g).length, 1);
+});
+
+/** The whole chat, as `agent` has it: what is over the composer's field, and what is in its box. */
+function chat({ draft = "", busy = false, ...agent }) {
+  const page = { engine: { phase: "ready", text: "" }, file: { name: "song.mid" }, song: { sections: [] }, asked: null, draft, busy };
+  const html = draw(Conversation, { agent: { ...agentOf(page), proposed: [], replying: false, next: null, again: false, ...agent } });
+  const [over, box] = html.slice(html.lastIndexOf('<div aria-live="polite"')).split(/<div[^>]* data-slot="input-group"[^>]*>/);
+  return { over, box: box.slice(0, box.indexOf("</form>")) };
+}
+
+test("Stop is over the composer's box, where nothing that applies comes after it, and Send or Apply keeps its place in it", () => {
+  const coming = chat({ replying: true });
+  const proposed = chat({ proposed: [call("set_style", "input-available")], next: "apply" });
+  const submits = (html) => html.match(/<button[^>]*type="submit"[^>]*>/g) ?? [];
+
+  assert.match(words(coming.over), /The assistant is replying Stop/);
+  assert.deepEqual([words(coming.box), words(proposed.box)], ["Attach another file Send", "Attach another file Apply"]);
+  assert.deepEqual([submits(coming.over), submits(proposed.over)], [[], []]);
+  assert.deepEqual([coming.box, proposed.box].map((html) => submits(html).map((button) => / disabled=""/.test(button))), [[true], [false]]);
+});
+
+test("the button and the hint say what Enter does, whatever is typed", () => {
+  const proposed = [call("set_style", "input-available")];
+  const says = (agent) => {
+    const { over, box } = chat({ proposed, ...agent });
+    return [words(over), words(box).split(" ").at(-1)];
+  };
+  const ENTER = "Enter to apply, or say what to change Tap Apply, or say what to change";
+
+  assert.match(says({ next: "apply" })[0], new RegExp(`${ENTER}$`));
+  assert.deepEqual([says({ next: "apply", draft: "yes" })[1], says({ next: "send", draft: "ok" })[1]], ["Apply", "Send"]);
+  assert.match(says({ next: "send", draft: "ok" })[0], /Sending this applies none of the changes$/);
+  // Once more, for lines that a change before them has changed, on the page and for a screen reader.
+  const [again] = says({ next: "apply", again: true });
+  assert.match(again, new RegExp(`The sections have changed, so check the changes left. ${ENTER}$`));
+  assert.match(again, /The sections have changed, so these wait for you again. Proposed: /);
 });
 
 test("what the file leaves open is asked once, in the agent's words, with its form closed beside them", () => {

@@ -73,12 +73,12 @@ globalThis.Worker = class {
 };
 
 /** The route's stand-in: it keeps each conversation sent, and streams the next of `replies`, which
- * stays open when it has no end. */
+ * stays open when it has no end, and is waited for when it is a promise. */
 const route = { sent: [], replies: [] };
 globalThis.fetch = async (_, { body }) => {
   const { messages } = JSON.parse(body);
   route.sent.push(messages);
-  const parts = [{ type: "start" }, { type: "start-step" }, ...(route.replies.shift() ?? says("Done."))];
+  const parts = [{ type: "start" }, { type: "start-step" }, ...((await route.replies.shift()) ?? says("Done."))];
   const events = new ReadableStream({
     start(stream) {
       parts.forEach((part) => stream.enqueue(part));
@@ -174,11 +174,15 @@ test("one Enter applies every change of a reply, each once and in its order, the
 });
 
 test("a message of just yes applies as Enter does, and is not sent", async () => {
-  for (const yes of ["y", "yes", "ok", "okay", "apply", " Yes "]) {
+  for (const yes of ["y", "yes", "ok", "okay", "apply", "yes please", "go ahead", " Yes ", "OK.", "Go ahead! ", "Yes please."]) {
     const agent = await opened([calls("open_session", { from_map: "gm" }), ...END]);
     await attach(agent, "a.mid");
     await say(agent, "open it");
-    await say(agent, yes);
+    agent().write(yes);
+    await settled();
+    assert.equal(agent().next, "apply", yes);
+    agent().enter();
+    await settled();
 
     assert.deepEqual([ran("open_session"), agent().page.draft], [1, ""], yes);
     assert.equal(route.sent.at(-1).filter(({ role }) => role === "user").length, 1, yes);
@@ -187,12 +191,16 @@ test("a message of just yes applies as Enter does, and is not sent", async () =>
 });
 
 test("any other message closes every change unrun and goes to the agent, and no Enter runs them after it", async () => {
-  for (const no of ["no", "yes, but louder", "ok go", "apply the first", "?"]) {
+  for (const no of ["no", "yes, but louder", "ok go", "apply the first", "?", "yes?", "yes!!", ".", "yes please, softer", "go ahead with the first"]) {
     const agent = await opened([calls("open_session", { from_map: "gm" }), ...styles(31, 32), ...END], says("What then?"));
     await attach(agent, "a.mid");
     await say(agent, "open it");
     const before = agent();
-    await say(agent, no);
+    agent().write(no);
+    await settled();
+    assert.equal(agent().next, "send", no);
+    agent().enter();
+    await settled();
     before.enter();
     await enter(agent);
 

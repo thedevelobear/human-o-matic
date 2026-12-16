@@ -26,11 +26,14 @@ import { useAgent } from "./useAgent.ts";
 
 const SMALL = "retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold tall";
 
-/** The agentic mode: the conversation as a transcript, with the changes the agent proposes, the
- * sections and the new file as lines of it, and the composer, whose Enter sends what is typed and
- * applies what is proposed. It shows what useAgent.ts holds. */
+/** The agentic mode, which shows what useAgent.ts holds. */
 export function Chat() {
-  const agent = useAgent();
+  return <Conversation agent={useAgent()} />;
+}
+
+/** The conversation as a transcript, with the changes the agent proposes, the sections and the new
+ * file as lines of it, and the composer, whose Enter sends what is typed or applies what is proposed. */
+export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) {
   const { page, messages, error, replying, proposed } = agent;
   const { engine, file, song, asked, draft } = page;
   const log = useRef<HTMLDivElement>(null);
@@ -41,11 +44,11 @@ export function Chat() {
 
   const bars = song.sections.reduce((sum, section) => sum + section.bars, 0);
   const idle = !replying && !page.busy;
-  const applies = proposed.length > 0 && !draft.trim();
+  const doing = replying ? "The assistant is replying" : page.busy ? "Working on your file" : "";
   // Once the agent has asked in words, and not beside changes that may answer it.
   const form = replying || proposed.length ? null : asked;
 
-  // Send and Stop take turns, and the requests' form goes once it is sent. The focus they had goes to
+  // Stop goes as the reply ends, and the requests' form once it is sent. The focus they had goes to
   // the conversation, and not to the composer, where the Enter meant for Stop would apply a change.
   useEffect(() => {
     if (messages.length && document.activeElement === document.body) {
@@ -174,20 +177,6 @@ export function Chat() {
           </p>
           <p>{form && "You can also answer about your file in a form, the last thing in the conversation."}</p>
         </div>
-        <p className="mt-2 font-mono text-sm text-ink/75 empty:hidden">
-          {replying ? (
-            "The assistant is replying"
-          ) : page.busy ? (
-            "Working on your file"
-          ) : proposed.length ? (
-            <b className="text-ink">
-              <span className="pointer-coarse:hidden">Enter to apply, or say what to change</span>
-              <span className="hidden pointer-coarse:inline">Tap Apply, or say what to change</span>
-            </b>
-          ) : (
-            ""
-          )}
-        </p>
 
         <form className="pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]" onSubmit={submit}>
           {engine.phase !== "ready" && (
@@ -211,6 +200,32 @@ export function Chat() {
               agent.attach(event.currentTarget);
             }}
           />
+          {/* Stop is here and not in the box below, so that Apply never comes up under a click meant for it. */}
+          {(doing || proposed.length > 0) && (
+            <div className="mb-2 min-h-11 flex items-center gap-3 font-mono text-sm text-ink/75">
+              {doing ? (
+                <p>{doing}</p>
+              ) : (
+                <p className="font-bold text-ink">
+                  {agent.again && "The sections have changed, so check the changes left. "}
+                  {agent.next === "apply" ? (
+                    <>
+                      <span className="pointer-coarse:hidden">Enter to apply, or say what to change</span>
+                      <span className="hidden pointer-coarse:inline">Tap Apply, or say what to change</span>
+                    </>
+                  ) : (
+                    "Sending this applies none of the changes"
+                  )}
+                </p>
+              )}
+              {replying && (
+                <Button variant="outline" onClick={agent.stop}>
+                  <SquareIcon aria-hidden="true" />
+                  Stop
+                </Button>
+              )}
+            </div>
+          )}
           <InputGroup>
             <InputGroupTextarea
               ref={composer}
@@ -235,23 +250,10 @@ export function Chat() {
                 {file ? "Attach another file" : "Attach a MIDI file"}
               </Button>
               {page.attached && <span className="font-mono text-xs">Attached, sent with your next message as &quot;my file&quot;</span>}
-              {/* A key each, so that a click on Stop can't end on Send, which would submit the form. */}
-              {replying ? (
-                <Button key="stop" variant="outline" className="ml-auto" onClick={agent.stop}>
-                  <SquareIcon aria-hidden="true" />
-                  Stop
-                </Button>
-              ) : (
-                <Button
-                  key="send"
-                  type="submit"
-                  className="ml-auto"
-                  disabled={!idle || !(applies || draft.trim() || page.attached)}
-                >
-                  <ArrowUpIcon aria-hidden="true" />
-                  {applies ? "Apply" : "Send"}
-                </Button>
-              )}
+              <Button type="submit" className="ml-auto" disabled={!agent.next}>
+                <ArrowUpIcon aria-hidden="true" />
+                {agent.next === "apply" ? "Apply" : "Send"}
+              </Button>
             </InputGroupAddon>
           </InputGroup>
         </form>

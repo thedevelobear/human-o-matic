@@ -14,7 +14,7 @@ import type { Asked } from "../manual/useManual";
 const REVOKE_MS = 10_000;
 const ATTACHED = "I attached my MIDI file.";
 /** A whole message that applies what is proposed, as Enter in an empty composer does. */
-const YES = /^(y|yes|ok|okay|apply)$/i;
+const YES = /^(y|yes|yes please|ok|okay|apply|go ahead)[.!]?$/i;
 
 /** A reply of the engine, its own JSON, whose shape depends on the call. */
 type Reply = any;
@@ -47,6 +47,8 @@ const started = () => ({
   said: "",
   /** What is typed and not sent, which may hold the file's name, so it goes with the file. */
   draft: "",
+  /** What was proposed as it was typed, the only changes a yes in it is to. */
+  draftTo: "",
   downloads: 0,
 });
 
@@ -257,36 +259,45 @@ export function useAgent() {
 
   // The user's messages.
 
-  /** What Enter in the composer does, and its button: with nothing typed, or a plain yes, it applies
-   * what the reply proposes, in the reply's order, and otherwise it sends what is typed, which closes
-   * it. Nothing, while a reply comes or a call runs. */
-  function enter() {
-    const { draft, busy } = now.current;
+  /** What Enter in the composer and its button do, which the button says: with nothing typed, or a
+   * plain yes to the lines as they are, apply what the reply proposes, and otherwise send what is
+   * typed, which closes it. Nothing, while a reply comes or a call runs. */
+  function next(): "apply" | "send" | null {
+    const { draft, draftTo, attached, busy } = now.current;
     const said = draft.trim();
     if (replying || busy) {
-      return;
+      return null;
     }
-    if (proposed.length && (!said || YES.test(said))) {
+    if (proposed.length && (!said || (YES.test(said) && draftTo === shown))) {
+      return "apply";
+    }
+    return said || attached ? "send" : null;
+  }
+
+  function enter() {
+    const does = next();
+    const { draft } = now.current;
+    if (does === "apply") {
       // The file just attached, if one was, is what they are applied to, so the agent hears of it.
       set({ draft: "", attached: false });
       waiting(messages).forEach(run);
-    } else if (said || now.current.attached) {
+    } else if (does === "send") {
       set({ draft: "" });
-      send(said);
+      send(draft);
     }
   }
 
   /** Send, once the call on the engine, if one is, has its reply, which then goes too. */
   function sendNext(go: () => void) {
-    const next = async () => {
+    const sending = async () => {
       quiet.current = false;
       go();
     };
     quiet.current = true;
     if (running.current) {
-      inTurn(next);
+      inTurn(sending);
     } else {
-      next();
+      sending();
     }
   }
 
@@ -453,11 +464,12 @@ export function useAgent() {
     download,
     enter,
     linesOf,
+    next: next(),
     retry,
     send,
     sendForms,
     settledAs,
     stop: () => stop(),
-    write: (draft: string) => set({ draft }),
+    write: (draft: string) => set({ draft, draftTo: shown }),
   };
 }
