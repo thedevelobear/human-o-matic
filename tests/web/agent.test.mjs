@@ -139,6 +139,32 @@ test("a card says what its arguments do, each of them", () => {
   assert.deepEqual(says("render", { section_ids: [0], take: 2 }), ["Play A, bars 1 to 8 as take 2"]);
 });
 
+test("a card says what an empty text, a 0, a false, an empty list and an empty set do, and leaves out only null", () => {
+  const says = (tool, input) => tools.proposal(tool, input, SONG, MAPS);
+  const controls = { energy: 0, skip: false, creative: false, ramp: 0 };
+
+  assert.deepEqual(says("set_section_controls", { controls, note: "" }), [
+    "Set the whole song: energy 0.00, no longer left as it came in, adds no notes, ramp 0",
+    "Erase the note kept before",
+  ]);
+  assert.deepEqual(says("set_section_controls", { controls, note: null }).length, 1);
+  assert.deepEqual(says("set_section_controls", { section_ids: [], controls: {} }), ["Set no section: no control"]);
+  assert.deepEqual(says("set_style", { style: null, seed: 0, tightness: 0 }), [
+    "Set the whole song: tightness 0.00",
+    "Play the whole song in another take, seed 0",
+  ]);
+  assert.match(says("open_session", { from_map: "gm", bpm: 0, track: 0 })[0], /at 0 BPM, the drums on track 0$/);
+  assert.deepEqual(says("set_hit_types", { hit_types: { snare: { soft_below: 0 } }, grids: { "0,0": null } }), [
+    "Snare: soft below velocity 0",
+    "Bar 1, beat 1: answer taken back",
+  ]);
+  assert.deepEqual(says("update_sections", { ops: [{ op: "rename", start: 0, name: "" }] }), ['Name the section at bar 1: name ""']);
+  assert.deepEqual(says("render", { section_ids: [], take: 0 }), ["Play no section as take 0"]);
+  for (const [tool, input] of [["set_style", {}], ["set_hit_types", { hit_types: {}, grids: null }], ["update_sections", { ops: [] }]]) {
+    assert.deepEqual(says(tool, input), ["Change nothing"], tool);
+  }
+});
+
 test("find_kits gives the closest kits, by a name, its spelling or its initials, and none unlike it", () => {
   const closest = (query) => tools.closestKits(MAPS, query).map(({ map }) => map.split("/")[0]);
 

@@ -217,13 +217,14 @@ function sectionsLabel(starts: unknown, sections: Listed[]): string {
   return [...groups].map(([group, labels]) => group + listed(labels)).join("; ") || "no section";
 }
 
-/** A set of controls in words, none left out, a switch by what it does and one taken back saying so. */
+/** A set of controls in words, none left out, a switch by what it does and one taken back saying so,
+ * and an empty set too. */
 function controlWords(controls: Args): string {
   const switches: Record<string, [on: string, off: string]> = {
     skip: ["left as it came in", "no longer left as it came in"],
     creative: ["lets it add notes", "adds no notes"],
   };
-  return Object.entries(controls)
+  const words = Object.entries(controls)
     .map(([name, value]) => {
       if (value == null) {
         return `${described({ [name]: "" }).trim()} taken back`;
@@ -231,6 +232,7 @@ function controlWords(controls: Args): string {
       return typeof value === "boolean" ? (switches[name]?.[value ? 0 : 1] ?? `${name} ${value}`) : described({ [name]: value });
     })
     .join(", ");
+  return words || "no control";
 }
 
 const placed = (what: string, to: unknown) =>
@@ -251,7 +253,7 @@ function answerWords({ hit_types, grids, unmapped, substitutions }: Reply): stri
     }),
     ...Object.entries<string | null>(grids ?? {}).map(([at, grid]) => {
       const [inBar, beat] = at.split(",").map(Number);
-      return `${capital(bar(inBar))}, beat ${beat! + 1}: ${grid ? `read as ${grid.replace("_", " ")}` : "answer taken back"}`;
+      return `${capital(bar(inBar))}, beat ${beat! + 1}: ${grid == null ? "answer taken back" : `read as ${grid.replace("_", " ")}`}`;
     }),
     ...Object.entries(unmapped ?? {}).map(([pitch, to]) => placed(`Note ${pitch}`, to)),
     ...Object.entries(substitutions ?? {}).map(([source, to]) => placed(capital(source), to)),
@@ -272,6 +274,12 @@ const track = (number: unknown) => `the drums on track ${number}`;
 /** What a call does, a line each, in the page's own words from its arguments alone, so the user
  * approves what will run, whatever the model says of it. */
 export function proposal(tool: string, input: Reply, song: Song, maps: Reply | null): string[] {
+  const lines = argumentWords(tool, input, song, maps);
+  return lines.length ? lines : ["Change nothing"];
+}
+
+/** An argument counts unless it is null or left out: 0, false and an empty text each do something. */
+function argumentWords(tool: string, input: Reply, song: Song, maps: Reply | null): string[] {
   const { from_map, to_map, bpm } = input;
   switch (tool) {
     case "open_session":
@@ -300,7 +308,7 @@ export function proposal(tool: string, input: Reply, song: Song, maps: Reply | n
     case "set_section_controls":
       return [
         `Set ${sectionsLabel(input.section_ids, song.sections)}: ${controlWords(input.controls)}`,
-        ...(input.note ? [`Keep the note ${quoted(input.note)}`] : []),
+        ...(input.note != null ? [input.note === "" ? "Erase the note kept before" : `Keep the note ${quoted(input.note)}`] : []),
       ];
     default:
       return [`Play ${sectionsLabel(input.section_ids, song.sections)} as take ${input.take}`];
