@@ -7,7 +7,22 @@
       "Bash(git -C * push)",
       "Bash(git -C * push *)",
       "Bash(uv publish)",
-      "Bash(uv publish *)"
+      "Bash(uv publish *)",
+      "Read(**/.env)",
+      "Read(**/.env.local)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|Grep|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/deny_env_reads.py; [ ! -f \"$f\" ] || python3 \"$f\""
+          }
+        ]
+      }
     ]
   }
 }
