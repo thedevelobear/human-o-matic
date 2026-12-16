@@ -79,20 +79,27 @@ function chat({ draft = "", busy = false, ...agent }) {
 }
 
 test("Stop is over the composer's box, where nothing that applies comes after it, and Send or Apply keeps its place in it", () => {
-  const coming = chat({ replying: true });
-  const proposed = chat({ proposed: [call("set_style", "input-available")], next: "apply" });
+  const messages = [{ id: "u", role: "user", parts: [{ type: "text", text: "go" }] }];
+  const coming = chat({ messages, replying: true });
+  const proposed = chat({ messages, proposed: [call("set_style", "input-available")], next: "apply" });
   const submits = (html) => html.match(/<button[^>]*type="submit"[^>]*>/g) ?? [];
 
   assert.match(words(coming.over), /The assistant is replying Stop/);
   assert.deepEqual([words(coming.box), words(proposed.box)], ["Attach another file Send", "Attach another file Apply"]);
   assert.deepEqual([submits(coming.over), submits(proposed.over)], [[], []]);
+  // Its row stays once the reply is whole, so that nothing moves under a click at that moment.
+  const row = (html) => /<div class="[^"]*min-h-11[^"]*">/.exec(html)?.[0];
+  const whole = chat({ messages: [{ id: "a", role: "assistant", parts: [{ type: "text", text: "Done." }] }] });
+  assert.ok(row(coming.over));
+  assert.deepEqual([row(proposed.over), row(whole.over)], Array(2).fill(row(coming.over)));
   assert.deepEqual([coming.box, proposed.box].map((html) => submits(html).map((button) => / disabled=""/.test(button))), [[true], [false]]);
 });
 
 test("the button and the hint say what Enter does, whatever is typed", () => {
   const proposed = [call("set_style", "input-available")];
+  const messages = [{ id: "a", role: "assistant", parts: proposed }];
   const says = (agent) => {
-    const { over, box } = chat({ proposed, ...agent });
+    const { over, box } = chat({ messages, proposed, ...agent });
     return [words(over), words(box).split(" ").at(-1)];
   };
   const ENTER = "Enter to apply, or say what to change Tap Apply, or say what to change";

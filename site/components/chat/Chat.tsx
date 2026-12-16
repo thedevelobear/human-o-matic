@@ -200,12 +200,13 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
               agent.attach(event.currentTarget);
             }}
           />
-          {/* Stop is here and not in the box below, so that Apply never comes up under a click meant for it. */}
-          {(doing || proposed.length > 0) && (
+          {/* Stop is here and not in the box below, so that Apply never comes up under a click meant for it.
+              The row stays when it is empty, so that the conversation doesn't move as a reply ends. */}
+          {messages.length > 0 && (
             <div className="mb-2 min-h-11 flex items-center gap-3 font-mono text-sm text-ink/75">
               {doing ? (
                 <p>{doing}</p>
-              ) : (
+              ) : proposed.length > 0 && (
                 <p className="font-bold text-ink">
                   {agent.again && "The sections have changed, so check the changes left. "}
                   {agent.next === "apply" ? (
