@@ -22,7 +22,7 @@ import {
   MessageScrollerViewport,
 } from "../ui/message-scroller";
 import { Markdown } from "./Markdown.ts";
-import { CallCard } from "./cards";
+import { CallCard, Guarded } from "./cards";
 import { useAgent } from "./useAgent";
 
 const SMALL = "retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold tall";
@@ -134,27 +134,29 @@ export function Chat() {
                   const own = message.role === "user";
                   return (
                     <MessageScrollerItem key={message.id} messageId={message.id} scrollAnchor={own}>
-                      <Message role="article" aria-label={own ? "You" : "The assistant"} align={own ? "end" : "start"}>
-                        <MessageContent>
-                          {message.parts.map((part, at) =>
-                            isCall(part) ? (
-                              <CallCard
-                                key={part.toolCallId}
-                                call={part}
-                                agent={agent}
-                                live={live.includes(part)}
-                                latest={latest(part)}
-                              />
-                            ) : part.type !== "text" ? null : own ? (
-                              <Bubble key={at} className="whitespace-pre-wrap">
-                                {part.text}
-                              </Bubble>
-                            ) : (
-                              <Markdown key={at}>{part.text}</Markdown>
-                            ),
-                          )}
-                        </MessageContent>
-                      </Message>
+                      <Guarded>
+                        <Message role="article" aria-label={own ? "You" : "The assistant"} align={own ? "end" : "start"}>
+                          <MessageContent>
+                            {message.parts.map((part, at) =>
+                              isCall(part) ? (
+                                <CallCard
+                                  key={part.toolCallId}
+                                  call={part}
+                                  agent={agent}
+                                  live={live.includes(part)}
+                                  latest={latest(part)}
+                                />
+                              ) : part.type !== "text" ? null : own ? (
+                                <Bubble key={at} className="whitespace-pre-wrap">
+                                  {part.text}
+                                </Bubble>
+                              ) : (
+                                <Markdown key={at}>{part.text}</Markdown>
+                              ),
+                            )}
+                          </MessageContent>
+                        </Message>
+                      </Guarded>
                     </MessageScrollerItem>
                   );
                 })}
@@ -199,7 +201,11 @@ export function Chat() {
         </p>
         {/* What a screen reader hears of the conversation, each once it is whole. */}
         <div aria-live="polite" className="sr-only">
-          {!replying && <Markdown>{lastWords(messages.at(-1))}</Markdown>}
+          {!replying && (
+            <Guarded key={messages.at(-1)?.id}>
+              <Markdown>{lastWords(messages.at(-1))}</Markdown>
+            </Guarded>
+          )}
           <p>{live.map((call) => announced(call, agent)).join(" ")}</p>
           <p>{asked && `${count(asked.forms.length, "request")} to settle about your file, in a form.`}</p>
         </div>

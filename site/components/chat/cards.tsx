@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { Component, type ReactNode, useState } from "react";
 
 import { kitName, needsApproval, proposal } from "../../lib/agentTools.ts";
 import { type Call, toolOf } from "../../lib/chat.ts";
@@ -24,6 +24,24 @@ const BOX = "retro-box bg-cream rounded-2xl p-4 flex flex-col gap-3 items-start"
 const QUIET = "font-mono text-xs text-ink/75";
 /** A button a finger can hit: at least 44 px tall. */
 const TALL = "retro-btn btn tall";
+
+/** A part of the conversation, with a plain line in its place when it can't be drawn, so that an error
+ * in one never takes the page, with the conversation and the file, away from the rest. */
+export class Guarded extends Component<{ children: ReactNode }> {
+  override state = { broken: false };
+
+  static getDerivedStateFromError() {
+    return { broken: true };
+  }
+
+  override render() {
+    return this.state.broken ? (
+      <p className={QUIET}>This part of the conversation couldn&apos;t be shown.</p>
+    ) : (
+      this.props.children
+    );
+  }
+}
 
 /** What a call that needs no card says, as it runs and once it has. */
 const READS: Record<string, [runs: string, ran: string]> = {
@@ -199,7 +217,7 @@ function Settled({ call, agent }: Props) {
 /** The sections as `get_sections` gives them, each one's facts and typical bar a click away. */
 function Sections({ sections }: { sections: Section[] }) {
   const [start, setStart] = useState<number | null>(null);
-  const shown = sections.find((section) => section.start === start) as (Section & { pattern: { lines: string[] } }) | undefined;
+  const shown = sections.find((section) => section.start === start);
   return (
     <Card title="Sections">
       <ol className="strip">
@@ -217,13 +235,18 @@ function Sections({ sections }: { sections: Section[] }) {
           </li>
         ))}
       </ol>
-      {shown && (
-        <div className="w-full">
-          <p className="mb-2">{capital(shown.plays)}</p>
-          <Roll lines={shown.pattern.lines} />
-        </div>
-      )}
+      {shown && <Shown section={shown} />}
     </Card>
+  );
+}
+
+/** What a section plays, and its typical bar, which a silent one hasn't. */
+export function Shown({ section }: { section: Section }) {
+  return (
+    <div className="w-full">
+      <p className="mb-2">{capital(section.plays)}</p>
+      {section.pattern && <Roll lines={section.pattern.lines} />}
+    </div>
   );
 }
 
