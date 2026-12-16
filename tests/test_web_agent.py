@@ -85,5 +85,16 @@ def test_the_preamble_names_only_tools_the_agent_has() -> None:
     assert named <= own | set(AGENT_TOOLS) | {"list_maps"}
 
 
+def test_a_fact_left_out_is_asked_again_and_only_a_question_of_feel_is_your_call() -> None:
+    text = PREAMBLE.read_text(encoding="utf-8")
+    [rounds] = [line for line in text.splitlines() if line.startswith("- **Ask a round at once")]
+
+    assert "so is leaving out a question about feel" in rounds
+    assert (
+        "What you can't decide, remap or re-perform, the kits, the tempo or the drum track, is "
+        "never your call: ask it again"
+    ) in rounds
+
+
 def test_the_agent_s_file_is_json_as_the_route_imports_it() -> None:
     assert json.loads(json.dumps(agent())) == agent()
