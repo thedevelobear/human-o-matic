@@ -1,12 +1,33 @@
-# 0174. The chat's log, messages and composer are the site's own components, with no package for them
+# 0174. The chat's log, messages and composer are AI Elements' parts copied into site/, with streamdown for a reply's Markdown
 
 - **Status:** Proposed
-- **Date:** 2026-12-15
+- **Date:** 2026-12-16
 
-- The conversation is a `role="log"` element, its messages elements in the site's classes, and the composer a form with a `textarea`, in `site/components/chat/`. Replies are plain text with their line breaks, and the prompt asks for no Markdown.
-- AI Elements' conversation, message and composer, from shadcn/ui, aren't copied in. Their source is the site's to keep, but it imports `@shadcn/react`, `cn`, `class-variance-authority`, `lucide-react`, and `radix-ui` or `@base-ui/react`, and `streamdown` for a reply's Markdown.
-- The chat adds `ai`, `@ai-sdk/react` and `zod` alone ([ADR 0145](0145-m9-is-built-in-next-js-with-the-vercel-ai-sdk.md)), and the pages' CSP stays as it is.
+- The conversation, its messages and the composer are AI Elements' patterns, built from shadcn/ui's components for Base UI: the message scroller, the message with its bubble, the input group and the button. Their source is copied into `site/components/ui/`, cut to what the page uses and put in the site's look, with shadcn/ui's licence beside it. shadcn/ui's colour names are the site's palette, in `site/styles/site.css`. The question, approval, section, form and download cards stay the site's own.
+- Left out: `motion`, the attachment and dropdown-menu parts, and every animation, dark-mode and smooth-scroll rule of the copied source.
+- A reply is a model's text, and untrusted. `site/components/chat/Markdown.ts` draws it with `streamdown/core`, which has no parser of raw HTML, as a fixed list of plain elements: text, lists, headings, code and tables. HTML shows as the text it is, a link as its words alone, and an image as nothing. Streamdown's own controls, code highlighting, maths and diagrams aren't used. A test holds this.
+- The log is `role="log"` with `aria-busy` while a reply streams. It is silent, and a polite line beside it has each reply once it is whole, so nothing is read out token by token. What scrolls is a region that the keyboard reaches.
+- The pages' CSP stays as it is. The HTML the server sends has no inline style, and in Chromium the page broke no rule of the policy.
 
-**Why:** What the chat needs most, its approval, question, request, section and download cards, the site writes itself in any case, over the manual page's forms and drum grid. What is left is a list and a text field, which don't need five packages or more.
+| Package | Version | For |
+|---|---|---|
+| `@shadcn/react` | 0.3.1 | The scroller: it follows the reply, and stays where the reader scrolled to |
+| `@base-ui/react` | 1.9.0 | The button. It has 5 direct dependencies, where `radix-ui` has 55 |
+| `class-variance-authority` | 0.7.1 | The button's variants |
+| `cn` | 0.5.2 | Joining Tailwind's classes |
+| `lucide-react` | 1.92.0 | The icons |
+| `streamdown` | 2.8.3 | Markdown |
 
-**Consequences:** A reply that uses Markdown all the same shows its marks. The design PR can take a component library if the design calls for one.
+**The cost,** compressed JavaScript of each page, as a browser of today loads it:
+
+| | Before | After |
+|---|---:|---:|
+| `/` | 137 KB | 137 KB |
+| `/manual/` | 160 KB | 160 KB |
+| `/chat/` | 252 KB | 406 KB |
+
+Streamdown is 132 KB of the 154 KB, and the other five packages with the parts are 22 KB. The stylesheet, one for every page, grew from 9.1 to 9.7 KB.
+
+**Why:** The scroller handles what is hard to get right by hand, such as following a reply as it grows without taking the page from a reader who has scrolled up. Markdown shows a model's lists and emphasis as they are meant, where plain text showed the marks. The source is the site's to change, so the design needs no fork of a package.
+
+**Consequences:** The copied source gets no updates: a fix in shadcn/ui is copied by hand. The packages bring 129 more into the lockfile. A reply can't give a link to click.
