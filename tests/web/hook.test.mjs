@@ -329,6 +329,19 @@ test("a change applied while a form's answers run is closed by the form's messag
   assert.equal(agent().page.problem, "");
 });
 
+test("deleting the file clears what was typed and not sent, which may hold its name", async () => {
+  const agent = await opened();
+  await attach(agent, "a.mid");
+  agent().write("make a.mid looser");
+  await settled();
+  assert.equal(agent().page.draft, "make a.mid looser");
+
+  agent().deleteFile();
+  await settled();
+
+  assert.equal(agent().page.draft, "");
+});
+
 test("a download gives the file its card offered, and none once a call has changed it", async ({ mock }) => {
   // The one that lets a download's Blob go, 10 s on, which the test would wait for.
   mock.timers.enable({ apis: ["setTimeout"] });

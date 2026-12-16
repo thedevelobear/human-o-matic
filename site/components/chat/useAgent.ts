@@ -49,6 +49,8 @@ const started = () => ({
   problem: "",
   /** What the page has just done: a file saved, or deleted. */
   said: "",
+  /** What is typed and not sent, which may hold the file's name, so it goes with the file. */
+  draft: "",
   downloads: 0,
 });
 
@@ -408,5 +410,6 @@ export function useAgent() {
     send,
     sendForms,
     stop: () => stop(),
+    write: (draft: string) => set({ draft }),
   };
 }

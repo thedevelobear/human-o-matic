@@ -2,7 +2,7 @@
 
 import type { UIMessage } from "ai";
 import { ArrowUpIcon, PaperclipIcon, SquareIcon } from "lucide-react";
-import { type SubmitEvent, useEffect, useRef, useState } from "react";
+import { type SubmitEvent, useEffect, useRef } from "react";
 
 import { proposal, waitsForUser } from "../../lib/agentTools.ts";
 import { type Call, callsOf, isCall, questionsAsked, toolOf, waiting } from "../../lib/chat.ts";
@@ -32,8 +32,7 @@ const SMALL = "retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2
 export function Chat() {
   const agent = useAgent();
   const { page, messages, error, replying } = agent;
-  const { engine, file, song, asked } = page;
-  const [draft, setDraft] = useState("");
+  const { engine, file, song, asked, draft } = page;
   const log = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const deleting = useRef<HTMLDialogElement>(null);
@@ -62,7 +61,7 @@ export function Chat() {
     event.preventDefault();
     if (canSend) {
       agent.send(draft);
-      setDraft("");
+      agent.write("");
     }
   };
 
@@ -233,7 +232,7 @@ export function Chat() {
               aria-label="Describe the feel you want"
               placeholder="Describe the feel you want"
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={(event) => agent.write(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
