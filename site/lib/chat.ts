@@ -63,15 +63,16 @@ export function questionsAsked(messages: UIMessage[]): number {
   return messages.flatMap(callsOf).filter(asked).length;
 }
 
-/** The messages with every call still unanswered closed with `why`, and one cut short as it was
- * written left out, since the model can't be sent a call with no answer. */
-export function closed<Message extends UIMessage>(messages: Message[], why: string): Message[] {
+/** The messages with every call still unanswered closed with `why`, but `running`, whose answer is
+ * to come, and one cut short as it was written left out, since the model can't be sent a call with
+ * no answer. */
+export function closed<Message extends UIMessage>(messages: Message[], why: string, running = ""): Message[] {
   return messages.map((message) => ({
     ...message,
     parts: message.parts
       .filter((part) => !isCall(part) || part.state !== "input-streaming")
       .map((part) =>
-        isCall(part) && part.state === "input-available" ? { ...part, state: "output-error", errorText: why } : part,
+        isCall(part) && part.state === "input-available" && part.toolCallId !== running ? { ...part, state: "output-error", errorText: why } : part,
       ) as Message["parts"],
   }));
 }

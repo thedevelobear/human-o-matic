@@ -66,13 +66,19 @@ export function useAgent() {
   const draws = useRef(0);
   // The calls run one after another, each on what the page learned from the one before.
   const last = useRef<Promise<void>>(Promise.resolve());
+  // The calls applied whose turn hasn't come, none of which runs once it is closed, and the one on
+  // the engine, which is never closed, since it has run: its own reply answers it.
+  const queued = useRef(new Set<string>());
+  const running = useRef("");
+  // Whether answers go with what the user sends next, and not by themselves.
+  const quiet = useRef(false);
 
   const chat = useChat({
     transport: new DefaultChatTransport({
       api: "/api/chat/",
       prepareSendMessagesRequest: ({ messages }) => ({ body: { messages: outgoing(messages, now.current.names) } }),
     }),
-    sendAutomaticallyWhen: lastAssistantMessageIsCompleteWithToolCalls,
+    sendAutomaticallyWhen: (sent) => !quiet.current && lastAssistantMessageIsCompleteWithToolCalls(sent),
   });
   const { messages, status } = chat;
   const replying = status === "submitted" || status === "streaming";
@@ -164,43 +170,49 @@ export function useAgent() {
 
   // The agent's calls.
 
-  /** Run a tool, and keep what the page learns from it: its reply, or null once its file is gone. */
-  async function runHere(tool: string, input: Reply): Promise<Reply | null> {
+  /** Run a tool, and keep what the page learns from it, unless its file is gone. */
+  async function runHere(tool: string, input: Reply): Promise<Reply> {
     const { file, song } = now.current;
     const done = await runTool(tool, input, { engine, song, hasFile: Boolean(file) });
     const { decisions } = done.song;
     const changed = decisions !== song.decisions;
     const asked = changed && decisions.length ? await requestForms(decisions) : null;
-    if (gone(file)) {
-      return null;
+    if (!gone(file)) {
+      set({ song: done.song, ...(changed && { asked, wrong: "" }) });
     }
-    set({ song: done.song, ...(changed && { asked, wrong: "" }) });
     return done.output;
   }
 
-  /** Run a call of the agent's, unless it has run or was closed, and give it the reply, which goes
-   * back to the model when every call of its message has one. */
+  /** Run a call of the agent's as its turn comes, unless it has run or is closed by then, and give it
+   * the reply, which goes back to the model when every call of its message has one. */
   function run(call: Call) {
-    if (Object.hasOwn(now.current.settled, call.toolCallId)) {
+    const { toolCallId } = call;
+    if (Object.hasOwn(now.current.settled, toolCallId)) {
       return;
     }
     settle(call);
+    queued.current.add(toolCallId);
     inTurn(async () => {
-      const output = await runHere(toolOf(call), call.input);
-      if (output) {
-        answer(call, output);
+      if (!queued.current.delete(toolCallId)) {
+        return;
+      }
+      running.current = toolCallId;
+      try {
+        await answer(call, await runHere(toolOf(call), call.input));
+      } finally {
+        running.current = "";
       }
     });
   }
 
-  function answer(call: Call, output: Reply) {
+  async function answer(call: Call, output: Reply) {
     const { toolCallId } = call;
     const tool = toolOf(call);
-    if (output.error) {
-      chat.addToolOutput({ tool, toolCallId, state: "output-error", errorText: output.error });
-    } else {
-      chat.addToolOutput({ tool, toolCallId, output });
-    }
+    await chat.addToolOutput(
+      output.error
+        ? { tool, toolCallId, state: "output-error", errorText: output.error }
+        : { tool, toolCallId, output },
+    );
   }
 
   /** Keep a call's words, a change's with what the user said of it. */
@@ -218,30 +230,48 @@ export function useAgent() {
 
   // The user's messages.
 
+  /** Send, once the call on the engine, if one is, has its reply, which then goes too. */
+  function sendNext(go: () => void) {
+    const next = async () => {
+      quiet.current = false;
+      go();
+    };
+    quiet.current = true;
+    if (running.current) {
+      inTurn(next);
+    } else {
+      next();
+    }
+  }
+
   /** Send what the user typed, after word of a file attached since their last message. A call still
-   * waiting is closed by it. */
+   * waiting, for the user or for its turn, is closed by it. */
   function send(text: string) {
     const parts = [now.current.attached ? ATTACHED : "", text.trim()]
       .filter(Boolean)
       .map((each) => ({ type: "text" as const, text: each }));
     if (parts.length) {
       waiting(messages).forEach((call) => settle(call));
+      queued.current.clear();
       set({ attached: false, problem: "" });
-      chat.sendMessage({ parts });
+      sendNext(() => chat.sendMessage({ parts }));
     }
   }
 
-  /** Close the calls waiting, so that none runs after this. */
+  /** Close the calls waiting, for the user or for their turn, so that none runs after this. */
   function close(why: string) {
+    queued.current.clear();
     chat.setMessages((each) => {
       waiting(each).forEach((call) => settle(call));
-      return closed(each, why);
+      return closed(each, why, running.current);
     });
   }
 
-  /** End the reply, if one is coming, and close the calls it made. The reply writes nothing more once
-   * it is told to stop, so nothing here waits for its end, and no click can come between. */
+  /** End the reply, if one is coming, and close the calls it made, so that nothing is sent until the
+   * user writes. The reply writes nothing more once it is told to stop, so nothing here waits for its
+   * end, and no click can come between. */
   function stop(why = "the user stopped the reply") {
+    quiet.current = true;
     chat.stop();
     close(`not run: ${why}`);
   }
@@ -249,7 +279,9 @@ export function useAgent() {
   /** Send the conversation again after an error. */
   function retry() {
     close("not run: the reply broke off");
-    chat.sendMessage();
+    // Now, and not as it is sent, so that a second click can't send it twice.
+    chat.clearError();
+    sendNext(() => chat.sendMessage());
   }
 
   // The file.
@@ -286,7 +318,8 @@ export function useAgent() {
   }
 
   function deleteFile() {
-    // Before the engine ends, which answers the calls it was running.
+    // Before the engine ends, which answers the call it was running, then in no message.
+    queued.current.clear();
     chat.stop();
     chat.setMessages([]);
     chat.clearError();
@@ -312,14 +345,17 @@ export function useAgent() {
   /** Run the forms' answers, the user's own, so with no second approval, and tell the agent. */
   function sendForms(event: SubmitEvent) {
     event.preventDefault();
-    const { song, asked, maps } = now.current;
+    const { song, asked, maps, file } = now.current;
     const { tool, input } = formCall(song, asked!.values);
     const lines = proposal(tool, input, song, maps);
     inTurn(async () => {
-      const output = await runHere(tool, input);
-      if (output?.error) {
-        set({ wrong: output.error });
-      } else if (output) {
+      const { error } = await runHere(tool, input);
+      if (gone(file)) {
+        return;
+      }
+      if (error) {
+        set({ wrong: error });
+      } else {
         send(formMessage(lines, now.current.song.decisions));
       }
     });
