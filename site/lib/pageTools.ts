@@ -25,13 +25,4 @@ export const PAGE_TOOLS = {
       "and returns the requests.",
     inputSchema: z.object({ kind: z.enum(["humanized", "remapped"]) }),
   }),
-  ask: tool({
-    description:
-      "Ask the user one question, shown as a card with each option as a button. The page adds \"your call\" and a " +
-      "field for the user's own words itself. Returns the user's answer.",
-    inputSchema: z.object({
-      question: z.string().min(1).describe("The question, in the user's terms."),
-      options: z.array(z.string().min(1)).max(12).describe("The likely answers, a few words each."),
-    }),
-  }),
 };

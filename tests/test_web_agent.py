@@ -81,7 +81,7 @@ def test_the_preamble_names_only_tools_the_agent_has() -> None:
     own = set(re.findall(r"^  (\w+): tool\(", text, re.MULTILINE))
     named = set(re.findall(r"`(\w+_\w+)`", PREAMBLE.read_text(encoding="utf-8")))
 
-    assert own == {"find_kits", "kit_articulations", "offer_download", "ask"}
+    assert own == {"find_kits", "kit_articulations", "offer_download"}
     assert named <= own | set(AGENT_TOOLS) | {"list_maps"}
 
 
