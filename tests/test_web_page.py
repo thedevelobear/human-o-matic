@@ -3,9 +3,9 @@ and 4, ported by the M9 plan's PR 2): every decision request kind has a form, th
 nothing in the browser's storage, sets no style, writes no HTML and no number of the vocabulary,
 applies a round only as the page moves on, keeps its drafts until the song is opened again, and
 sends nothing: every request is a GET of the site's own files, but the chat's, to the site's own
-route; a change of the chat's agent runs only from its card; nothing moves unless the reader
-allows motion; and the favicon is the mascot without its arm (ADR 0141). What each page holds as it
-is served, its labels, tabs, notice and size, is tested by `tests/web/app.test.mjs`."""
+route; a change of the chat's agent runs only as the user applies it; nothing moves unless the
+reader allows motion; and the favicon is the mascot without its arm (ADR 0141). What each page holds
+as it is served, its labels, tabs, notice and size, is tested by `tests/web/app.test.mjs`."""
 
 import re
 from pathlib import Path
@@ -49,7 +49,7 @@ def test_the_sources_read_here_are_every_one_of_the_site_s() -> None:
         "components/Page.tsx",
         "components/chat/Chat.tsx",
         "components/chat/Markdown.ts",
-        "components/chat/cards.tsx",
+        "components/chat/Turn.tsx",
         "components/chat/useAgent.ts",
         "components/manual/Manual.tsx",
         "components/manual/RoundCard.tsx",
@@ -373,16 +373,21 @@ def test_the_chat_alone_sends_to_the_site_s_own_route_and_without_the_file_s_nam
     assert text.count("names: [...names, file.name]") == 1
 
 
-def test_a_change_of_the_agent_s_runs_only_from_its_card() -> None:
-    # By itself the page runs only a call that waits for no one, and `run` is otherwise the card's
-    # button's alone (the M9 plan's section 5).
+def test_a_change_of_the_agent_s_runs_only_from_the_composer() -> None:
+    # By itself the page runs only a call that waits for no one. What is proposed runs from `enter`
+    # alone, which the composer's form alone calls, and no key held down submits that (ADR 0172).
     text = re.sub(r"\s+", " ", code(CHAT))
-    cards = re.sub(r"\s+", " ", code(COMPONENTS / "chat" / "cards.tsx"))
+    page = re.sub(r"\s+", " ", code(COMPONENTS / "chat" / "Chat.tsx"))
+    enter = text[text.index("function enter()") : text.index("function sendNext(")]
 
-    assert "first && !waitsForUser(toolOf(first), first.input) ? first : null" in text
+    assert "first && !changes(first) ? first : null" in text
     assert re.findall(r"(?<!function )\brun\((\w+)\)", text) == ["due"]
-    assert re.search(r"onClick=\{\(\) => \{ setApplied\(true\); agent\.run\(call\); \}\}", cards)
-    assert sum(code(path).count("agent.run(") for path in SOURCES) == 1
+    assert text.count("forEach(run)") == enter.count("forEach(run)") == 1
+    assert re.search(r"if \(replying \|\| busy\) \{ return; \}", enter)
+    assert sum(code(path).count("agent.enter(") for path in SOURCES) == 1
+    assert page.count("onSubmit={submit}") == 1
+    assert page.count("requestSubmit(") == 1
+    assert "if (!event.repeat) { event.currentTarget.form!.requestSubmit(); }" in page
 
 
 URL = re.compile(r"[a-z][a-z0-9+.-]*://[^/\s\"'`;)]*|[\"'`(]//\w", re.IGNORECASE)

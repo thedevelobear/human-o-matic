@@ -1,7 +1,7 @@
 // The chat's flow, `site/components/chat/useAgent.ts`, run as the page runs it, by the app's own
-// React and AI SDK, with a stand-in for the engine's worker and one for the route. A call runs once,
-// on the file it was made for, and nothing is sent by itself once that file is gone. No page is
-// drawn, so React needs of the DOM only what is here.
+// React and AI SDK, with a stand-in for the engine's worker and one for the route. A change runs only
+// once the user applies it, a call runs once, on the file it was made for, and nothing is sent by
+// itself once that file is gone. No page is drawn, so React needs of the DOM only what is here.
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
@@ -45,7 +45,8 @@ const ANSWERS = {
     track === 1 && !bpm
       ? { decisions: [TEMPO] }
       : { session_id: "0123456789ab", to_kit: "gm/default", sections: [], decisions: [] },
-  set_style: () => ({ decisions: [] }),
+  // It takes no seed below 0.
+  set_style: ({ seed }) => (seed < 0 ? { error: "seed -1 is below 0" } : { decisions: [] }),
   render: () => ({ decisions: [], sections: [], summary: { conversion: {}, creative: null } }),
   remap: ({ to_map, download }) => (download ? new Uint8Array(1) : { decisions: [], summary: { to_kit: to_map } }),
   download: () => new Uint8Array(1),
@@ -83,6 +84,7 @@ globalThis.fetch = async (_, { body }) => {
     .pipeThrough(new TextEncoderStream());
   return new Response(events, { headers: { "content-type": "text/event-stream" } });
 };
+const styles = (...each) => each.map((seed) => calls("set_style", { seed }));
 const END = [{ type: "finish-step" }, { type: "finish" }];
 const says = (delta) => [{ type: "text-start", id: "0" }, { type: "text-delta", id: "0", delta }, { type: "text-end", id: "0" }, ...END];
 const calls = (toolName, input = {}, toolCallId = crypto.randomUUID()) => ({ type: "tool-input-available", toolCallId, toolName, input });
@@ -120,10 +122,15 @@ function told(seed) {
   return errorText ?? state;
 }
 
+/** `text` typed in the composer, and Enter. */
 async function say(agent, text) {
-  agent().send(text);
+  agent().write(text);
+  agent().enter();
   await settled();
 }
+
+/** Enter in an empty composer. */
+const enter = (agent) => say(agent, "");
 
 test("a call that needs no one runs once, and its reply goes back by itself", async () => {
   // An ID every object has a property of.
@@ -136,45 +143,113 @@ test("a call that needs no one runs once, and its reply goes back by itself", as
   assert.equal(route.sent.length, 2);
 });
 
-test("a change runs once, by its card, and not after it is declined", async () => {
-  const agent = await opened([calls("open_session", { from_map: "gm" }), calls("open_session", { from_map: "gm" }), ...END]);
+test("one Enter applies every change of a reply, each once and in its order, the reads between them too", async () => {
+  const agent = await opened([
+    // An ID every object has a property of.
+    calls("open_session", { from_map: "gm" }, "constructor"),
+    calls("set_style", { seed: 1 }),
+    calls("remap", { from_map: "gm", to_map: "gm" }),
+    calls("set_style", { seed: 2 }),
+    ...END,
+  ]);
   await attach(agent, "a.mid");
   await say(agent, "open it");
-  const [first, second] = partsOf(agent, "open_session");
-  assert.equal(ran("open_session"), 0);
+  assert.deepEqual([agent().proposed.length, engine.asked.map(({ call }) => call)], [3, ["list_maps"]]);
 
-  agent().run(first);
-  agent().run(first);
-  agent().decline(second, "");
-  agent().run(second);
+  agent().enter();
+  agent().enter();
   await settled();
+  await enter(agent);
 
-  assert.equal(ran("open_session"), 1);
+  assert.deepEqual(engine.asked.map(({ call }) => call), ["list_maps", "open_session", "set_style", "remap", "set_style"]);
+  assert.deepEqual([seeds(), agent().proposed.length, route.sent.length], [[1, 2], 0, 2]);
+});
+
+test("a message of just yes applies as Enter does, and is not sent", async () => {
+  for (const yes of ["y", "yes", "ok", "okay", "apply", " Yes "]) {
+    const agent = await opened([calls("open_session", { from_map: "gm" }), ...END]);
+    await attach(agent, "a.mid");
+    await say(agent, "open it");
+    await say(agent, yes);
+
+    assert.deepEqual([ran("open_session"), agent().page.draft], [1, ""], yes);
+    assert.equal(route.sent.at(-1).filter(({ role }) => role === "user").length, 1, yes);
+    root.unmount();
+  }
+});
+
+test("any other message closes every change unrun and goes to the agent, and no Enter runs them after it", async () => {
+  for (const no of ["no", "yes, but louder", "ok go", "apply the first", "?"]) {
+    const agent = await opened([calls("open_session", { from_map: "gm" }), ...styles(31, 32), ...END], says("What then?"));
+    await attach(agent, "a.mid");
+    await say(agent, "open it");
+    const before = agent();
+    await say(agent, no);
+    before.enter();
+    await enter(agent);
+
+    assert.deepEqual([ran("open_session"), seeds(), route.sent.length], [0, [], 2], no);
+    assert.equal(route.sent.at(-1).at(-1).parts[0].text, no);
+    assert.deepEqual([told(31), told(32)], Array(2).fill("not run: the user wrote the next message instead"));
+    assert.deepEqual(partsOf(agent, "set_style").map((call) => [agent().settledAs(call).ran, agent().linesOf(call).length]), [[false, 1], [false, 1]]);
+    root.unmount();
+  }
+});
+
+test("Enter does nothing while a reply comes or a call runs, and keeps what is typed", async () => {
+  const agent = await opened([calls("open_session", { from_map: "gm" })]);
+  await attach(agent, "a.mid");
+  await say(agent, "open it");
+  assert.equal(agent().replying, true);
+  await enter(agent);
+  await say(agent, "yes");
+  assert.deepEqual([ran("open_session"), agent().page.draft, route.sent.length], [0, "yes", 1]);
+  root.unmount();
+
+  const busy = await opening([...styles(41), ...END]);
+  await enter(busy);
+  assert.deepEqual([seeds(), busy().page.busy], [[41], true]);
+  await enter(busy);
+  await say(busy, "and louder");
+  assert.deepEqual([seeds(), busy().page.draft, route.sent.length], [[41], "and louder", 2]);
+  await letGo();
+  assert.deepEqual([told(41), route.sent.length], ["output-available", 3]);
+});
+
+test("a change the engine refuses is told with its reason, and stops none after it", async () => {
+  const agent = await opening([...styles(-1, 51), ...END]);
+  engine.held = false;
+  await enter(agent);
+
+  assert.deepEqual([seeds(), told(-1), told(51)], [[-1, 51], "seed -1 is below 0", "output-available"]);
 });
 
 test("attaching another file closes the calls waiting, and none then runs", async () => {
   const agent = await opened([calls("open_session", { from_map: "gm" }), ...END]);
   await attach(agent, "a.mid");
   await say(agent, "open it");
-  const [card] = partsOf(agent, "open_session");
+  const [change] = partsOf(agent, "open_session");
+  const before = agent();
 
   await attach(agent, "b.mid");
-  agent().run(card);
+  before.enter();
   await settled();
 
   assert.equal(ran("open_session"), 0);
   assert.match(partsOf(agent, "open_session")[0].errorText, /not run: the user attached another file/);
-  assert.equal(agent().page.settled[card.toolCallId].length, 1);
+  assert.deepEqual([agent().linesOf(change).length, agent().proposed.length], [1, 0]);
   assert.deepEqual([route.sent.length, agent().page.problem], [1, ""]);
 });
 
-test("the first file leaves the calls waiting, since they are about no other", async () => {
-  const agent = await opened([calls("ask", { question: "Which kit?", options: [] }), ...END]);
+test("the first file leaves the changes waiting, since they are about no other, and they run on it", async () => {
+  const agent = await opened([calls("open_session", { from_map: "gm" }), ...END]);
   await say(agent, "open it");
   await attach(agent, "a.mid");
   await settled();
+  assert.deepEqual([partsOf(agent, "open_session")[0].state, agent().proposed.length], ["input-available", 1]);
 
-  assert.equal(partsOf(agent, "ask")[0].state, "input-available");
+  await enter(agent);
+  assert.deepEqual([partsOf(agent, "open_session")[0].state, agent().page.attached], ["output-available", false]);
 });
 
 for (const [what, act] of [
@@ -188,8 +263,7 @@ for (const [what, act] of [
       await attach(agent, "a.mid");
       await say(agent, "open it");
       engine.held = true;
-      partsOf(agent, "open_session").forEach((call) => agent().run(call));
-      await settled();
+      await enter(agent);
 
       await act(agent);
       engine.held = false;
@@ -260,7 +334,7 @@ test("a proposed change closed by Try again keeps its words", async () => {
   const agent = await opened([calls("open_session", { from_map: "gm" }), { type: "error", errorText: "The assistant couldn't answer." }]);
   await attach(agent, "a.mid");
   await say(agent, "open it");
-  const [card] = partsOf(agent, "open_session");
+  const [change] = partsOf(agent, "open_session");
   assert.equal(agent().error.message, "The assistant couldn't answer.");
 
   agent().retry();
@@ -268,19 +342,15 @@ test("a proposed change closed by Try again keeps its words", async () => {
 
   assert.deepEqual([route.sent.length, agent().error], [2, undefined]);
   assert.match(partsOf(agent, "open_session")[0].errorText, /not run: the reply broke off/);
-  assert.equal(agent().page.settled[card.toolCallId].length, 1);
+  assert.equal(agent().linesOf(change).length, 1);
 });
-
-const styles = (...each) => each.map((seed) => calls("set_style", { seed }));
-const click = (agent, seed) => agent().run(partsOf(agent, "set_style").find(({ input }) => input.seed === seed));
 
 /** A song open, and `reply` come. */
 async function opening(reply, open = { from_map: "gm" }) {
   const agent = await opened([calls("open_session", open), ...END], reply);
   await attach(agent, "a.mid");
   await say(agent, "open it");
-  agent().run(partsOf(agent, "open_session")[0]);
-  await settled();
+  await enter(agent);
   engine.held = true;
   return agent;
 }
@@ -298,9 +368,7 @@ for (const [what, act, why] of [
   test(`${what} while a change runs and another waits its turn tells the one's real reply, and the other never runs`, async () => {
     const broken = { type: "error", errorText: "The assistant couldn't answer." };
     const agent = await opening([...styles(11, 12), ...(what === "Try again" ? [broken] : END)]);
-    click(agent, 11);
-    click(agent, 12);
-    await settled();
+    await enter(agent);
     act(agent);
     await settled();
     assert.equal(route.sent.length, 2);
@@ -318,8 +386,7 @@ test("a change applied while a form's answers run is closed by the form's messag
   const agent = await opening([...styles(21), ...END], { from_map: "gm", track: 1 });
   agent().changeForm("bpm", "98");
   agent().sendForms({ preventDefault() {} });
-  click(agent, 21);
-  await settled();
+  await enter(agent);
   await letGo();
 
   assert.deepEqual([ran("open_session"), seeds()], [2, []]);
@@ -367,7 +434,7 @@ test("deleting the file clears what was typed and not sent, which may hold its n
   assert.equal(agent().page.draft, "");
 });
 
-test("a download gives the file its card offered, and none once a call has changed it", async ({ mock }) => {
+test("a download gives the file its line offered, and none once a call has changed it", async ({ mock }) => {
   // The one that lets a download's Blob go, 10 s on, which the test would wait for.
   mock.timers.enable({ apis: ["setTimeout"] });
   const offer = (kind) => [calls("offer_download", { kind }), ...END];
@@ -394,11 +461,9 @@ test("a download gives the file its card offered, and none once a call has chang
   assert.equal(await save("remapped"), 1);
 
   await say(agent, "open it");
-  agent().run(partsOf(agent, "open_session")[0]);
-  await settled();
+  await enter(agent);
   assert.equal(await save("humanized"), 2);
   await say(agent, "another take");
-  agent().run(partsOf(agent, "set_style")[0]);
-  await settled();
+  await enter(agent);
   assert.equal(await save("humanized"), 2);
 });

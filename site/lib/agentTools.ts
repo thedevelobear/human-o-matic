@@ -1,9 +1,9 @@
 // The chat's tools as the page runs them (the M9 plan's section 5): which the agent may call and
-// with which arguments, what the page adds itself, the approval card's words, written from the
+// with which arguments, what the page adds itself, a proposed change's lines, written from the
 // arguments alone, and what the page keeps of the engine's replies. It touches no DOM and reaches
 // the engine only through the function it is given, so `node --test` loads it.
 
-import { FILE_NAME } from "./chat.ts";
+import { FILE_NAME, needsApproval } from "./chat.ts";
 import { batch, capital, count, kitOptions, remapAnswers } from "./forms.js";
 import { described } from "./questions.js";
 import { barsLabel } from "./review.js";
@@ -29,9 +29,6 @@ export const CALLS: Record<string, string[]> = {
   remap: ["from_map", "to_map", "track", "unmapped", "substitutions"],
   kit_articulations: ["map"],
 };
-/** The calls that change the session, each run only once the user applies its card. `render` is one
- * too when it keeps another take. */
-const CHANGES = ["open_session", "update_sections", "set_hit_types", "set_style", "set_section_controls"];
 
 const NO_FILE = "no MIDI file is attached: ask the user to attach one";
 const NO_REMAP = "nothing is remapped yet: call remap first";
@@ -58,7 +55,7 @@ export interface Song {
   /** The last remap's arguments, and its summary once every note is placed. */
   remap: { args: Args; summary: Reply | null } | null;
   /** Which file was last offered for download, "humanized" or "remapped", until a call changes it and
-   * its card no longer describes it. */
+   * its line no longer describes it. */
   offered: string | null;
 }
 
@@ -72,16 +69,6 @@ export const noSong: Song = {
   remap: null,
   offered: null,
 };
-
-export function needsApproval(tool: string, input: Reply): boolean {
-  return CHANGES.includes(tool) || (tool === "render" && input?.take != null);
-}
-
-/** Whether a call waits for the user: a change for its card, and a question for its answer. The page
- * runs any other by itself. */
-export function waitsForUser(tool: string, input: Reply): boolean {
-  return tool === "ask" || needsApproval(tool, input);
-}
 
 /** The engine's call for a tool of the agent's, or why there is none: its own arguments alone, and
  * the session or the file, which the page puts in. */
@@ -207,7 +194,7 @@ export function kitName(maps: Reply | null, map: unknown): string {
   return options.find(({ value }) => value === map || value === `${map}/default`)?.label ?? String(map);
 }
 
-// The cards' words.
+// The proposed changes' words.
 
 const listed = (items: string[]) => (items.length > 1 ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}` : String(items));
 const quoted = (text: unknown) => `"${String(text)}"`;
@@ -283,10 +270,15 @@ const OPS: Record<string, (op: Reply) => string> = {
 const track = (number: unknown) => `the drums on track ${number}`;
 
 /** What a call does, a line each, in the page's own words from its arguments alone, so the user
- * approves what will run, whatever the model says of it. */
+ * approves what will run, whatever the model says of it. Arguments there are no words for are given
+ * as they are, so that no change is ever proposed without its line. */
 export function proposal(tool: string, input: Reply, song: Song, maps: Reply | null): string[] {
-  const lines = argumentWords(tool, input, song, maps);
-  return lines.length ? lines : ["Change nothing"];
+  try {
+    const lines = argumentWords(tool, input, song, maps);
+    return lines.length ? lines : ["Change nothing"];
+  } catch {
+    return [`${tool}: ${JSON.stringify(input)}`];
+  }
 }
 
 /** An argument counts unless it is null or left out: 0, false and an empty text each do something. */
@@ -342,9 +334,4 @@ export function formCall(song: Song, values: Values): { tool: string; input: Arg
 export function formMessage(lines: string[], decisions: Reply[]): string {
   const left = decisions.length ? `Still open: ${count(decisions.length, "request")}.` : "No request is left open.";
   return `From the form: ${lines.join(". ")}. ${left}`;
-}
-
-/** What a declined call returns to the agent, with what the user typed, if anything. */
-export function declined(said: string): string {
-  return `the user declined${said ? `. They said: ${quoted(said)}` : ""}`;
 }

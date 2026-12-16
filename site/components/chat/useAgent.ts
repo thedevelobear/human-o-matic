@@ -2,18 +2,8 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
 
-import {
-  type Song,
-  declined,
-  formCall,
-  formMessage,
-  needsApproval,
-  noSong,
-  proposal,
-  runTool,
-  waitsForUser,
-} from "../../lib/agentTools.ts";
-import { type Call, closed, outgoing, toolOf, waiting } from "../../lib/chat.ts";
+import { type Song, formCall, formMessage, noSong, proposal, runTool } from "../../lib/agentTools.ts";
+import { type Call, closed, needsApproval, outgoing, toolOf, waiting } from "../../lib/chat.ts";
 import { form } from "../../lib/forms.js";
 import { engineState } from "../../lib/loading.js";
 import { downloadName } from "../../lib/review.js";
@@ -23,13 +13,17 @@ import type { Asked } from "../manual/useManual";
 // How long a download's Blob URL lives after the download starts.
 const REVOKE_MS = 10_000;
 const ATTACHED = "I attached my MIDI file.";
+/** A whole message that applies what is proposed, as Enter in an empty composer does. */
+const YES = /^(y|yes|ok|okay|apply)$/i;
 
 /** A reply of the engine, its own JSON, whose shape depends on the call. */
 type Reply = any;
 
+const changes = (call: Call) => needsApproval(toolOf(call), call.input);
+
 const started = () => ({
   engine: engineState({}),
-  /** The kits, from `list_maps`, whose names the cards show. */
+  /** The kits, from `list_maps`, whose names the conversation shows. */
   maps: null as Reply | null,
   file: null as { name: string; bytes: Uint8Array } | null,
   /** Whether the file was attached since the user's last message, which the next one then says. */
@@ -40,10 +34,10 @@ const started = () => ({
   /** The forms of the requests open, and what is wrong with their last answers. */
   asked: null as Asked | null,
   wrong: "",
-  /** Every call the page has run, declined or closed, with its card's words as they then were, since
-   * they name the sections of the time. One not here the route refused, so its arguments were never
-   * checked and nothing is drawn from them. */
-  settled: {} as Record<string, string[]>,
+  /** Every call the page has run or closed: whether it ran, and a change's lines as they then were,
+   * since they name the sections of the time. One not here waits, or the route refused it, so its
+   * arguments were never checked and nothing is drawn from them. */
+  settled: {} as Record<string, { ran: boolean; lines: string[] }>,
   /** Whether a call runs on the engine. */
   busy: false,
   problem: "",
@@ -92,15 +86,18 @@ export function useAgent() {
 
   // A call that waits for no one runs as its turn comes, after those before it in the reply.
   const [first] = waiting(messages);
-  const due = status === "ready" && first && !waitsForUser(toolOf(first), first.input) ? first : null;
+  const due = status === "ready" && first && !changes(first) ? first : null;
   useEffect(() => {
     if (due) {
       run(due);
     }
   }, [due?.toolCallId]);
 
-  function set(changes: Partial<typeof page>) {
-    now.current = { ...now.current, ...changes };
+  // What the reply proposes and the user hasn't answered, all of it applied at once (ADR 0172).
+  const proposed = replying ? [] : waiting(messages).filter((call) => changes(call) && !settledAs(call));
+
+  function set(changed: Partial<typeof page>) {
+    now.current = { ...now.current, ...changed };
     setPage(now.current);
   }
 
@@ -189,10 +186,10 @@ export function useAgent() {
    * the reply, which goes back to the model when every call of its message has one. */
   function run(call: Call) {
     const { toolCallId } = call;
-    if (Object.hasOwn(now.current.settled, toolCallId)) {
+    if (settledAs(call)) {
       return;
     }
-    settle(call);
+    settle([call], true);
     queued.current.add(toolCallId);
     inTurn(async () => {
       if (!queued.current.delete(toolCallId)) {
@@ -217,20 +214,48 @@ export function useAgent() {
     );
   }
 
-  /** Keep a call's words, a change's with what the user said of it. */
-  function settle(call: Call, said = "") {
-    const { song, maps, settled } = now.current;
-    const tool = toolOf(call);
-    const lines = needsApproval(tool, call.input) ? proposal(tool, call.input, song, maps) : [];
-    set({ settled: { ...settled, [call.toolCallId]: said ? [...lines, `You: ${said}`] : lines } });
+  /** What is kept of a call, if it has run or is closed. An ID is the provider's, so any word. */
+  function settledAs({ toolCallId }: Call) {
+    const { settled } = now.current;
+    return Object.hasOwn(settled, toolCallId) ? settled[toolCallId] : undefined;
   }
 
-  function decline(call: Call, said: string) {
-    settle(call, said.trim());
-    answer(call, declined(said.trim()));
+  /** A change's lines: what it proposes, or what it was once it has run or is closed. */
+  function linesOf(call: Call): string[] {
+    const { song, maps } = now.current;
+    return settledAs(call)?.lines ?? proposal(toolOf(call), call.input, song, maps);
+  }
+
+  /** Keep what is known of calls that run now, or that are closed and never will. The one on the engine
+   * isn't closed, since it has run. */
+  function settle(calls: Call[], ran: boolean) {
+    const settled = { ...now.current.settled };
+    for (const call of calls.filter(({ toolCallId }) => toolCallId !== running.current)) {
+      settled[call.toolCallId] = { ran, lines: changes(call) ? linesOf(call) : [] };
+    }
+    set({ settled });
   }
 
   // The user's messages.
+
+  /** What Enter in the composer does, and its button: with nothing typed, or a plain yes, it applies
+   * what the reply proposes, in the reply's order, and otherwise it sends what is typed, which closes
+   * it. Nothing, while a reply comes or a call runs. */
+  function enter() {
+    const { draft, busy } = now.current;
+    const said = draft.trim();
+    if (replying || busy) {
+      return;
+    }
+    if (proposed.length && (!said || YES.test(said))) {
+      // The file just attached, if one was, is what they are applied to, so the agent hears of it.
+      set({ draft: "", attached: false });
+      waiting(messages).forEach(run);
+    } else if (said || now.current.attached) {
+      set({ draft: "" });
+      send(said);
+    }
+  }
 
   /** Send, once the call on the engine, if one is, has its reply, which then goes too. */
   function sendNext(go: () => void) {
@@ -246,14 +271,14 @@ export function useAgent() {
     }
   }
 
-  /** Send what the user typed, after word of a file attached since their last message. A call still
+  /** Send what the user says, after word of a file attached since their last message. A call still
    * waiting, for the user or for its turn, is closed by it. */
   function send(text: string) {
     const parts = [now.current.attached ? ATTACHED : "", text.trim()]
       .filter(Boolean)
       .map((each) => ({ type: "text" as const, text: each }));
     if (parts.length) {
-      waiting(messages).forEach((call) => settle(call));
+      settle(waiting(messages), false);
       queued.current.clear();
       set({ attached: false, problem: "" });
       sendNext(() => chat.sendMessage({ parts }));
@@ -265,7 +290,7 @@ export function useAgent() {
   function close(why: string) {
     queued.current.clear();
     chat.setMessages((each) => {
-      waiting(each).forEach((call) => settle(call));
+      settle(waiting(each), false);
       return [...each.slice(0, -1), ...closed(each.slice(-1), why, running.current)];
     });
   }
@@ -400,16 +425,17 @@ export function useAgent() {
     messages,
     error: chat.error,
     replying,
-    answer,
+    proposed,
     attach,
     changeForm,
-    decline,
     deleteFile,
     download,
+    enter,
+    linesOf,
     retry,
-    run,
     send,
     sendForms,
+    settledAs,
     stop: () => stop(),
     write: (draft: string) => set({ draft }),
   };

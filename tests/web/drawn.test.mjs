@@ -1,5 +1,7 @@
-// How the chat draws the conversation, by the app's own components and React: a silent section, which
-// has no pattern, and a part that can't be drawn, which takes nothing else with it.
+// How the chat draws the conversation, by the app's own components and React: a transcript, where each
+// change's line says whether it is applied; the requests' form, closed, since the agent asks the same
+// in words; a silent section, which has no pattern; and a part that can't be drawn, which takes
+// nothing else with it.
 
 import "./tsx.mjs";
 
@@ -13,16 +15,82 @@ const { createElement } = app("react");
 const { createRoot } = app("react-dom/client");
 const { renderToStaticMarkup } = app("react-dom/server");
 
-const { Guarded, Shown } = await import("../../site/components/chat/cards.tsx");
+const { CallLine, Guarded, Pattern, Sections, Turn } = await import("../../site/components/chat/Turn.tsx");
+const { RequestsForm } = await import("../../site/components/chat/Chat.tsx");
+const { MessageScrollerProvider } = await import("../../site/components/ui/message-scroller.tsx");
 
 const draw = (component, props) => renderToStaticMarkup(createElement(component, props));
 const section = (more) => ({ start: 0, bars: 8, label: "bars 1 to 8", group: "A", name: "", plays: "hats", pattern: { lines: ["hat |x.x.|"] }, ...more });
 
 test("a silent section, which get_sections gives no pattern, is drawn as silent", () => {
-  assert.match(draw(Shown, { section: section() }), /Hats.*<svg/);
-  const silent = draw(Shown, { section: section({ plays: "silent", pattern: null }) });
-  assert.match(silent, /Silent/);
-  assert.doesNotMatch(silent, /<svg/);
+  const silent = section({ start: 8, label: "bars 9 to 12", plays: "silent", pattern: null });
+
+  assert.match(draw(Pattern, { section: section() }), /<svg/);
+  assert.equal(draw(Pattern, { section: silent }), "<p>Silent: no drum plays in these bars.</p>");
+  assert.equal(words(draw(Sections, { sections: [section({ name: "verse" }), silent] })), "A: bars 1 to 8, verse, hats A: bars 9 to 12, silent");
+});
+
+/** The text of `html`, its tags as spaces. */
+const words = (html) => html.replace(/<[^>]*>/g, " ").replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/\s+/g, " ").trim();
+
+const call = (tool, state, more) => ({ type: `tool-${tool}`, toolCallId: "a", state, input: {}, ...more });
+/** What useAgent.ts holds, as far as a line of the conversation reads it. */
+const agentOf = ({ messages = [], settled, ...page } = {}) => ({
+  messages,
+  page: { song: {}, maps: null, busy: false, ...page },
+  linesOf: () => ["Set B, bars 9 to 24: energy 0.95", "It starts the song over"],
+  settledAs: () => settled,
+});
+
+test("a change's line says whether it is proposed, applied or not, and why the engine refused it", () => {
+  const line = (state, settled, more) => words(draw(CallLine, { call: call("set_style", state, more), agent: agentOf({ settled }) }));
+  const what = "Set B, bars 9 to 24: energy 0.95 It starts the song over";
+
+  assert.equal(line("input-available"), `Proposed: ${what}`);
+  assert.equal(line("input-available", { ran: true }), `Applying: ${what}`);
+  assert.equal(line("output-available", { ran: true }), `Applied: ${what}`);
+  assert.equal(line("output-error", { ran: true }, { errorText: "no song is open" }), `Not applied: ${what} Why: no song is open`);
+  // Closed by a message, which leaves it as it was here, and by Stop.
+  assert.equal(line("input-available", { ran: false }), `Not applied: ${what}`);
+  assert.equal(line("output-error", { ran: false }, { errorText: "not run: the user stopped the reply" }), `Not applied: ${what}`);
+  // The route refused it, so nothing is drawn from its arguments.
+  assert.equal(line("output-error"), "The assistant tried something it can't do here");
+});
+
+test("the user's lines are marked as theirs, and a read is one line, with the sections where they are news", () => {
+  const read = (id) => call("get_sections", "output-available", { toolCallId: id, output: { sections: [section()] } });
+  const own = { id: "u", role: "user", parts: [{ type: "text", text: "I attached my MIDI file." }, { type: "text", text: "loose" }] };
+  const reply = { id: "a", role: "assistant", parts: [{ type: "step-start" }, read("1"), { type: "text", text: "**Two** parts." }, read("2")] };
+  const agent = agentOf({ messages: [own, reply] });
+  const html = draw(Turn, { message: reply, agent });
+
+  assert.equal(words(draw(Turn, { message: own, agent })), "&gt; I attached my MIDI file. loose");
+  assert.equal(words(html), "Read 1 section A: bars 1 to 8, hats Two parts. Read 1 section");
+  assert.equal(html.match(/<details open/g).length, 1);
+});
+
+test("what the file leaves open is asked once, in the agent's words, with its form closed beside them", () => {
+  const asked = { at: 1, forms: [{ message: "What is the song's tempo in BPM?", fields: [] }], values: {} };
+  const form = createElement(RequestsForm, { agent: agentOf({ wrong: "" }), asked, idle: true });
+  const html = renderToStaticMarkup(createElement(MessageScrollerProvider, null, form));
+
+  assert.match(html, /^<details><summary[^>]*>Answer in a form<\/summary>/);
+  assert.equal(words(html), "Answer in a form What is the song's tempo in BPM? Send these answers");
+});
+
+test("a new file has one line, with what to listen for and its button, until a call changes it", () => {
+  const conversion = { changed: [{ source: "splash.1.hit", target: "drop", notes: 2 }], collisions: [], low_confidence: { read: {}, written: {} } };
+  const offer = call("offer_download", "output-available", { output: { offered: "humanized", to_kit: "gm/default", summary: { conversion, creative: null } } });
+  const line = (offered, ...after) =>
+    words(draw(CallLine, { call: offer, agent: agentOf({ song: { offered }, messages: [{ role: "assistant", parts: [offer, ...after] }] }) }));
+
+  assert.equal(
+    line("humanized"),
+    "Your new file is ready, to drag from your downloads onto the track with gm/default in your DAW. " +
+      "Listen for: 2 notes of splash.1.hit left out. Download the file",
+  );
+  assert.match(line(null), /^The file offered here has changed since\./);
+  assert.equal(line("humanized", { ...offer }), "Checked the file");
 });
 
 /** What React needs of an element to put it in a page, which keeps its text and what it holds. */

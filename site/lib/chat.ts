@@ -1,8 +1,10 @@
 // The chat's messages, for the page and its route alike: what leaves the page, what is left to run,
-// and how many calls a message of the user's has led to. It touches no DOM and no package, so
-// `node --test` loads it.
+// what changes the song, and how many calls the user's last act has led to. It touches no DOM and no
+// package, so `node --test` loads it.
 
 import type { UIMessage, UIMessageChunk } from "ai";
+
+import type { Section } from "./types";
 
 /** What the model and the engine know the user's file by: its name never leaves the page. */
 export const FILE_NAME = "your file";
@@ -19,10 +21,18 @@ export interface Call {
   errorText?: string;
 }
 
-/** How many calls of the agent's since the user last said something the model is still asked after:
- * past them, the reply is that it took too many. A start, until the evals measure what the questions
- * need (ADR 0171). */
+/** How many calls of the agent's since the user's last act the model is still asked after: past them,
+ * the reply is that it took too many. A start, until the evals measure what the questions need (ADR
+ * 0171). */
 export const MOST_CALLS = 6;
+
+/** The calls that change the session, each run only once the user applies it (ADR 0172). `render` is
+ * one too when it keeps another take. */
+const CHANGES = ["open_session", "update_sections", "set_hit_types", "set_style", "set_section_controls"];
+
+export function needsApproval(tool: string, input: any): boolean {
+  return CHANGES.includes(tool) || (tool === "render" && input?.take != null);
+}
 
 export function isCall(part: { type: string }): part is Call {
   return part.type.startsWith("tool-") || part.type === "dynamic-tool";
@@ -37,17 +47,13 @@ export function toolOf(call: Call): string {
   return call.toolName ?? call.type.slice("tool-".length);
 }
 
-/** How many calls the agent has made since the user last said something: a message, or an answer to
- * one of its questions. */
+/** How many calls the agent has made since the user last did something: wrote a message, or applied a
+ * change, which then has its reply. */
 export function callsSince(messages: UIMessage[]): number {
   const last = messages.findLastIndex(({ role }) => role === "user");
-  let calls = 0;
-  for (const part of messages.slice(last + 1).flatMap(({ parts }) => parts)) {
-    if (isCall(part)) {
-      calls = toolOf(part) === "ask" && part.state === "output-available" ? 0 : calls + 1;
-    }
-  }
-  return calls;
+  const calls = messages.slice(last + 1).flatMap(callsOf);
+  const applied = calls.findLastIndex((call) => needsApproval(toolOf(call), call.input) && call.state === "output-available");
+  return calls.length - 1 - applied;
 }
 
 /** The calls waiting for an answer, which only the last message's do: once the user writes on, an
@@ -57,10 +63,13 @@ export function waiting(messages: UIMessage[]): Call[] {
   return last?.role === "assistant" ? callsOf(last).filter(({ state }) => state === "input-available") : [];
 }
 
-/** How many questions the agent has asked with `ask`. */
-export function questionsAsked(messages: UIMessage[]): number {
-  const asked = (call: Call) => toolOf(call) === "ask" && !["input-streaming", "output-error"].includes(call.state);
-  return messages.flatMap(callsOf).filter(asked).length;
+/** Whether a `get_sections` gives another table than the one before it in the conversation, its bars,
+ * groups and names alone, so one worth showing. */
+export function newSections(messages: UIMessage[], call: Call): boolean {
+  const reads = messages.flatMap(callsOf).filter((each) => toolOf(each) === "get_sections" && each.state === "output-available");
+  const table = (read?: Call) =>
+    JSON.stringify(read?.output.sections.map(({ start, bars, group, name }: Section) => [start, bars, group, name]));
+  return table(call) !== table(reads[reads.indexOf(call) - 1]);
 }
 
 /** The messages with every call still unanswered closed with `why`, but `running`, whose answer is

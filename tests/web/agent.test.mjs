@@ -1,8 +1,8 @@
 // The chat's tool layer and its messages (ADRs 0144, 0157 and 0169 to 0172), on the pure modules the
 // page runs them from: only the agent's tools run, with their own arguments and the page's session
-// and file, a change waits for its card, whose words come from the arguments, the file's name never
-// leaves the page, and the calls since the user last said something are counted. The tools' names
-// and arguments are held to agent.json, which `build_site.py build` writes first.
+// and file, a change waits for the user, its lines come from its arguments, the file's name never
+// leaves the page, and the calls since the user's last act are counted. The tools' names and
+// arguments are held to agent.json, which `build_site.py build` writes first.
 
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -69,18 +69,15 @@ test("the page puts in the session and the file, whatever the agent names", asyn
   assert.deepEqual(missing.map(({ output }) => /^no (MIDI file is attached|song is open)/.test(output.error)), [true, true]);
 });
 
-test("each change waits for its card, and nothing else does", () => {
+test("each change waits for the user, and nothing else does", () => {
   const changes = ["open_session", "update_sections", "set_hit_types", "set_style", "set_section_controls"];
   const free = ["find_kits", "get_sections", "render", "kit_articulations", "remap", "offer_download"];
 
-  assert.deepEqual([...changes, ...free].filter((tool) => tools.needsApproval(tool, {})), changes);
-  assert.equal(tools.needsApproval("render", { take: 0 }), true);
-  // A question waits too, for its answer, which is no approval.
-  assert.deepEqual([tools.needsApproval("ask", {}), tools.waitsForUser("ask", {})], [false, true]);
-  assert.deepEqual([...changes, ...free].filter((tool) => tools.waitsForUser(tool, {})), changes);
+  assert.deepEqual([...changes, ...free].filter((tool) => chat.needsApproval(tool, {})), changes);
+  assert.equal(chat.needsApproval("render", { take: 0 }), true);
 });
 
-test("a card says what its arguments do, each of them", () => {
+test("a change's lines say what its arguments do, each of them", () => {
   const says = (tool, input, song = SONG) => tools.proposal(tool, input, song, MAPS);
 
   assert.deepEqual(
@@ -139,7 +136,7 @@ test("a card says what its arguments do, each of them", () => {
   assert.deepEqual(says("render", { section_ids: [0], take: 2 }), ["Play A, bars 1 to 8 as take 2"]);
 });
 
-test("a card says what an empty text, a 0, a false, an empty list and an empty set do, and leaves out only null", () => {
+test("a change's lines say what an empty text, a 0, a false, an empty list and an empty set do, and leaves out only null", () => {
   const says = (tool, input) => tools.proposal(tool, input, SONG, MAPS);
   const controls = { energy: 0, skip: false, creative: false, ramp: 0 };
 
@@ -163,6 +160,10 @@ test("a card says what an empty text, a 0, a false, an empty list and an empty s
   for (const [tool, input] of [["set_style", {}], ["set_hit_types", { hit_types: {}, grids: null }], ["update_sections", { ops: [] }]]) {
     assert.deepEqual(says(tool, input), ["Change nothing"], tool);
   }
+});
+
+test("a change there are no words for has its arguments as they are for its line", () => {
+  assert.deepEqual(tools.proposal("update_sections", { ops: "all" }, SONG, MAPS), ['update_sections: {"ops":"all"}']);
 });
 
 test("find_kits gives the closest kits, by a name, its spelling or its initials, and none unlike it", () => {
@@ -231,7 +232,6 @@ test("a form answers the requests with a call of its own, and the agent is told 
     "From the form: Move your file from General MIDI to General MIDI. Note 98: played as tom.1.hit. " +
       "Note 99: left out. No request is left open.",
   );
-  assert.deepEqual([tools.declined(""), tools.declined("softer")], ["the user declined", 'the user declined. They said: "softer"']);
 });
 
 const text = (said) => ({ type: "text", text: said });
@@ -239,16 +239,32 @@ const call = (tool, state, more = {}) => ({ type: `tool-${tool}`, toolCallId: `$
 const user = (...parts) => ({ id: "u", role: "user", parts });
 const assistant = (...parts) => ({ id: "a", role: "assistant", parts });
 
-test("the calls are counted since the user's last message, or their last answer to a question", () => {
+test("the calls are counted since the user's last message, or the last change they applied", () => {
   const done = call("render", "output-available");
   const invalid = { type: "dynamic-tool", toolName: "nothing", toolCallId: "x", state: "output-error", input: {} };
   const counted = (...parts) => chat.callsSince([user(text("a")), assistant(done, done), user(text("b")), assistant(...parts)]);
 
   assert.equal(counted(), 0);
   assert.equal(counted(done, text("c"), invalid, done), 3);
-  assert.equal(counted(done, done, call("ask", "output-available"), done), 1);
-  assert.equal(counted(done, call("ask", "output-error")), 2);
-  assert.equal(chat.questionsAsked([assistant(call("ask", "output-available"), call("ask", "input-available"), done)]), 2);
+  assert.equal(counted(done, done, call("set_style", "output-available"), done), 1);
+  assert.equal(counted(done, call("render", "output-available", { input: { take: 1 } })), 0);
+  // One that never ran, closed or refused, is no act of the user's.
+  assert.equal(counted(done, call("set_style", "output-error"), call("set_style", "input-available")), 3);
+});
+
+test("a read of the sections is shown where their table isn't the one before it", () => {
+  const read = (...sections) => call("get_sections", "output-available", { output: { sections } });
+  const [verse, chorus] = [section(0, 8, "A"), section(8, 8, "B")];
+  const reads = [
+    read(verse, chorus),
+    // Other facts of it, such as the controls set, are no news of the table.
+    read({ ...verse, controls: { energy: 0.5 } }, chorus),
+    read(verse, { ...chorus, name: "chorus" }),
+    read(verse),
+  ];
+  const messages = [user(text("a")), assistant(...reads.slice(0, 2)), user(text("b")), assistant(...reads.slice(2))];
+
+  assert.deepEqual(reads.map((each) => chat.newSections(messages, each)), [true, false, true, true]);
 });
 
 test("a call waits only in the last message, and leaves the page closed", () => {
@@ -268,9 +284,8 @@ test("a call waits only in the last message, and leaves the page closed", () => 
 
 test("the file's name never leaves the page, wherever the user typed it", () => {
   const name = "My Song (v2).mid";
-  const answer = call("ask", "output-available", { output: { answer: "it is my song (V2).MID" } });
-  const no = call("set_style", "output-available", { output: tools.declined(`not for ${name}`) });
-  const sent = JSON.stringify(chat.outgoing([user(text(`open ${name}, ${name}!`)), assistant(answer, no)], ["other.mid", name]));
+  const noted = call("set_section_controls", "output-available", { input: { note: "for my song (V2).MID" }, output: { note: name } });
+  const sent = JSON.stringify(chat.outgoing([user(text(`open ${name}, ${name}!`)), assistant(noted)], ["other.mid", name]));
 
   assert.doesNotMatch(sent, /my song/i);
   assert.equal(sent.split("your file").length - 1, 4);

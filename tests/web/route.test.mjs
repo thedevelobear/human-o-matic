@@ -74,7 +74,7 @@ test("the model CHAT_MODEL names is given the build's instructions and tools, an
   }
   assert.deepEqual(
     Object.keys(tools).toSorted(),
-    [...agent.tools.map(({ name }) => name), "ask", "find_kits", "kit_articulations", "offer_download"].toSorted(),
+    [...agent.tools.map(({ name }) => name), "find_kits", "kit_articulations", "offer_download"].toSorted(),
   );
 });
 
@@ -102,7 +102,7 @@ test("each call reaches the page with an ID of its own, though the provider give
   assert.equal(new Set(["call_0", ...calls.map(({ toolCallId }) => toolCallId)]).size, 3);
 });
 
-test("past the calls a message may lead to, the route says so and asks no model", async () => {
+test("past the calls an act of the user's may lead to, the route says so and asks no model", async () => {
   const call = { type: "tool-get_sections", state: "output-available", input: {}, output: { sections: [] } };
   const after = (count) => ({
     id: "a",
@@ -112,15 +112,21 @@ test("past the calls a message may lead to, the route says so and asks no model"
   const within = await post({ messages: [says("hello"), after(MOST_CALLS)] });
   const before = (await requests()).length;
   const past = await post({ messages: [says("hello"), after(MOST_CALLS + 1)] });
+  const last = (await requests()).length;
+  const { parts } = after(MOST_CALLS + 1);
+  const applied = { ...parts.pop(), type: "tool-set_style" };
+  const again = await post({ messages: [says("hello"), { id: "a", role: "assistant", parts: [...parts, applied] }] });
 
   assert.equal(within.said, "Hello.");
+  // A change the user applied is their own act, as a message is.
+  assert.equal(again.said, "Hello.");
   assert.equal(past.said, "That took too many steps; say what to do next.");
   // A step of its own, or the page would take the calls before it as answered and send them again.
   assert.deepEqual(
     past.events.map(({ type }) => type).filter((type) => /step|text-start/.test(type)),
     ["start-step", "text-start", "finish-step"],
   );
-  assert.equal((await requests()).length, before);
+  assert.equal(last, before);
 });
 
 test("each refusal is in plain words, and the key and the conversation are in none, nor on the console", async () => {

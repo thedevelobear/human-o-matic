@@ -328,6 +328,38 @@ body .tall:disabled {
   cursor: not-allowed;
 }
 
+/* What a line of the conversation opens or does, as text, a line that opens with its marker beside
+   its lines and not under it. */
+body [role="log"] summary {
+  margin-left: 1.25rem;
+  list-style-position: outside;
+  cursor: pointer;
+}
+
+.text-btn {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.text-btn:disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* At least 44 px tall for a finger, whatever its lines. */
+@media (pointer: coarse) {
+  body [role="log"] summary,
+  .text-btn {
+    padding-block: calc((2.75rem - 1lh) / 2);
+  }
+
+  body [role="log"] .field :is(input:not([type="checkbox"], [type="radio"]), select) {
+    min-height: 2.75rem;
+  }
+}
+
 /* A reply of the assistant's, drawn from its Markdown. */
 .reply > * + * {
   margin-top: 0.75rem;

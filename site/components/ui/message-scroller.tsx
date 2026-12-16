@@ -1,12 +1,13 @@
 "use client";
 
-import { MessageScroller as MessageScrollerPrimitive } from "@shadcn/react/message-scroller";
+import { MessageScroller as MessageScrollerPrimitive, useMessageScroller } from "@shadcn/react/message-scroller";
 import { cn } from "cn";
 import { ArrowDownIcon } from "lucide-react";
 import type { ComponentProps } from "react";
 
 import { Button } from "./button";
 
+export { useMessageScroller };
 export const MessageScrollerProvider = MessageScrollerPrimitive.Provider;
 
 export function MessageScroller({ className, ...props }: ComponentProps<typeof MessageScrollerPrimitive.Root>) {
