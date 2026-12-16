@@ -1,5 +1,5 @@
 // The agent's tools that are the page's own, beside those the MCP server defines (ADR 0157): what
-// the model is told of each. The page runs them (agent.ts), so none has an `execute`. The route
+// the model is told of each. The page runs them (agentTools.ts), so none has an `execute`. The route
 // alone imports this.
 
 import { tool } from "ai";

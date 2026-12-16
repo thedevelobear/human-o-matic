@@ -19,8 +19,9 @@ export interface Call {
   errorText?: string;
 }
 
-/** The most calls of the agent's one message of the user's leads to: a start, until the evals
- * measure what the questions need (ADR 0171). */
+/** How many calls of the agent's since the user last said something the model is still asked after:
+ * past them, the reply is that it took too many. A start, until the evals measure what the questions
+ * need (ADR 0171). */
 export const MOST_CALLS = 6;
 
 export function isCall(part: { type: string }): part is Call {
