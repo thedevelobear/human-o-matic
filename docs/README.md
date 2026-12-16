@@ -34,7 +34,7 @@ What was decided, specifically enough to check the code against.
 |---|---|
 | [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, and M9, the agentic chat, in progress. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. M9's PR 1 removes its feedback form, and PR 2 ports its page to React and removes the static version it describes. |
-| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 and 2 of 7, `feat/chat-shell` and `feat/manual-react`, are merged, and PR 3, `feat/chat-agent`, is in review; some choices still wait for the owner. |
+| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 and 2 of 7, `feat/chat-shell` and `feat/manual-react`, are merged, and PR 3, `feat/chat-agent`, is in progress; some choices still wait for the owner. |
 
 ### Research
 | Page | Compares |
