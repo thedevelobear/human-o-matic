@@ -329,6 +329,31 @@ test("a change applied while a form's answers run is closed by the form's messag
   assert.equal(agent().page.problem, "");
 });
 
+for (const [what, act, end] of [
+  ["Try again", (agent) => agent().retry(), [{ type: "error", errorText: "The assistant couldn't answer." }]],
+  ["Stop", (agent) => agent().stop(), []],
+  ["attaching another file", (agent) => attach(agent, "b.mid"), END],
+]) {
+  test(`${what} leaves a call that a message closed as it was, with its first reason`, async () => {
+    const agent = await opening([...styles(21), ...END]);
+    route.replies.push([...styles(22), ...end]);
+    await say(agent, "go on");
+    const [before, shown] = [route.sent.at(-1), partsOf(agent, "set_style")[0]];
+    assert.equal(told(21), "not run: the user wrote the next message instead");
+
+    await act(agent);
+    await letGo();
+    if (what !== "Try again") {
+      await say(agent, "hello");
+    }
+
+    assert.equal(route.sent.length, 4);
+    assert.deepEqual(route.sent.at(-1).slice(0, before.length), before);
+    assert.notEqual(told(22), told(21));
+    assert.deepEqual(partsOf(agent, "set_style")[0], shown);
+  });
+}
+
 test("deleting the file clears what was typed and not sent, which may hold its name", async () => {
   const agent = await opened();
   await attach(agent, "a.mid");

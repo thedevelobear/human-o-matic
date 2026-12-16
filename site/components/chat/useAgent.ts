@@ -260,12 +260,13 @@ export function useAgent() {
     }
   }
 
-  /** Close the calls waiting, for the user or for their turn, so that none runs after this. */
+  /** Close the calls waiting, for the user or for their turn, so that none runs after this. Only the
+   * last message's still are: a message closed any before it, for a reason they keep. */
   function close(why: string) {
     queued.current.clear();
     chat.setMessages((each) => {
       waiting(each).forEach((call) => settle(call));
-      return closed(each, why, running.current);
+      return [...each.slice(0, -1), ...closed(each.slice(-1), why, running.current)];
     });
   }
 
