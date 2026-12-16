@@ -271,10 +271,11 @@ const track = (number: unknown) => `the drums on track ${number}`;
 
 /** What a call does, a line each, in the page's own words from its arguments alone, so the user
  * approves what will run, whatever the model says of it. Arguments there are no words for are given
- * as they are, so that no change is ever proposed without its line. */
-export function proposal(tool: string, input: Reply, song: Song, maps: Reply | null): string[] {
+ * as they are, so that no change is ever proposed without its line. `open` is whether a song is open
+ * by the time it runs, which a call before it may open. */
+export function proposal(tool: string, input: Reply, song: Song, maps: Reply | null, open = Boolean(song.session)): string[] {
   try {
-    const lines = argumentWords(tool, input, song, maps);
+    const lines = argumentWords(tool, input, song, maps, open);
     return lines.length ? lines : ["Change nothing"];
   } catch {
     return [`${tool}: ${JSON.stringify(input)}`];
@@ -282,7 +283,7 @@ export function proposal(tool: string, input: Reply, song: Song, maps: Reply | n
 }
 
 /** An argument counts unless it is null or left out: 0, false and an empty text each do something. */
-function argumentWords(tool: string, input: Reply, song: Song, maps: Reply | null): string[] {
+function argumentWords(tool: string, input: Reply, song: Song, maps: Reply | null, open: boolean): string[] {
   const { from_map, to_map, bpm } = input;
   switch (tool) {
     case "open_session":
@@ -290,7 +291,7 @@ function argumentWords(tool: string, input: Reply, song: Song, maps: Reply | nul
         `Open your file, made for ${kitName(maps, from_map)}, to play through ${kitName(maps, to_map ?? from_map)}` +
           (bpm != null ? `, at ${bpm} BPM` : "") +
           (input.track != null ? `, ${track(input.track)}` : ""),
-        ...(song.session ? ["It starts the song over: every answer and change so far is dropped"] : []),
+        ...(open ? ["It starts the song over: every answer and change so far is dropped"] : []),
       ];
     case "remap":
       return [

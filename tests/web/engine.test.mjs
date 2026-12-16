@@ -195,6 +195,39 @@ test("the chat's tools make calls the engine takes, from finding a kit to both d
   assert.ok((await ask("remap", { ...state.remap.args, download: true }, true)) instanceof Uint8Array);
 });
 
+test("a change's line names the bars it would set, once the sections are edited and once the song is opened again", async () => {
+  const { call } = await engine();
+  const tools = await import("../../site/lib/agentTools.ts");
+  const ask = async (name, args, file) => JSON.parse(call({ call: name, args }, file ? fourGroups() : undefined));
+  let state = tools.noSong;
+  const run = async (tool, input) => {
+    const done = await tools.runTool(tool, input, { engine: ask, song: state, hasFile: true });
+    assert.equal(done.output.error, undefined, `${tool}: ${done.output.error}`);
+    state = done.song;
+  };
+  const input = { section_ids: [0], controls: { energy: 0.9 } };
+  const line = () => tools.proposal("set_section_controls", input, state, null)[0];
+  /** The bars that the engine sets for that line. */
+  const set = async () => {
+    const { sections } = await ask("set_section_controls", { session_id: state.session, ...input });
+    return sections.map(({ label }) => label).join();
+  };
+
+  await run("open_session", { from_map: "gm" });
+  const [{ bars }, second] = state.sections;
+  for (const [op, length] of [
+    [{ op: "split", at: 1 }, 1],
+    [{ op: "merge", start: 1 }, bars],
+    [{ op: "merge", start: bars }, bars + second.bars],
+  ]) {
+    await run("update_sections", { ops: [op] });
+    const label = length === 1 ? "bar 1" : `bars 1 to ${length}`;
+    assert.deepEqual([line(), await set()], [`Set A, ${label}: energy 0.90`, label]);
+  }
+  await run("open_session", { from_map: "gm" });
+  assert.equal(line(), `Set A, bars 1 to ${bars}: energy 0.90`);
+});
+
 test("the presets under Pyodide equal vocabulary.md's rows at their starting points", async () => {
   const { call } = await engine();
 

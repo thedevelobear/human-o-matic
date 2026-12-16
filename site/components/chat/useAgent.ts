@@ -3,7 +3,7 @@ import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } fro
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
 
 import { type Song, formCall, formMessage, noSong, proposal, runTool } from "../../lib/agentTools.ts";
-import { type Call, closed, needsApproval, outgoing, toolOf, waiting } from "../../lib/chat.ts";
+import { type Call, closed, madeBefore, needsApproval, outgoing, toolOf, waiting } from "../../lib/chat.ts";
 import { form } from "../../lib/forms.js";
 import { engineState } from "../../lib/loading.js";
 import { downloadName } from "../../lib/review.js";
@@ -38,6 +38,8 @@ const started = () => ({
    * since they name the sections of the time. One not here waits, or the route refused it, so its
    * arguments were never checked and nothing is drawn from them. */
   settled: {} as Record<string, { ran: boolean; lines: string[] }>,
+  /** The change that the user applied and that waits again, its line no longer the one they saw. */
+  again: "",
   /** Whether a call runs on the engine. */
   busy: false,
   problem: "",
@@ -95,6 +97,8 @@ export function useAgent() {
 
   // What the reply proposes and the user hasn't answered, all of it applied at once (ADR 0172).
   const proposed = replying ? [] : waiting(messages).filter((call) => changes(call) && !settledAs(call));
+  const seen = new Map(proposed.map((call) => [call.toolCallId, linesOf(call)]));
+  const shown = JSON.stringify([...seen]);
 
   function set(changed: Partial<typeof page>) {
     now.current = { ...now.current, ...changed };
@@ -183,7 +187,9 @@ export function useAgent() {
   }
 
   /** Run a call of the agent's as its turn comes, unless it has run or is closed by then, and give it
-   * the reply, which goes back to the model when every call of its message has one. */
+   * the reply, which goes back to the model when every call of its message has one. A change runs only
+   * if its lines still are the ones the user saw, since a change before it may have moved the sections
+   * they name. If not, it is proposed again with its new lines, and every call after it waits too. */
   function run(call: Call) {
     const { toolCallId } = call;
     if (settledAs(call)) {
@@ -192,9 +198,16 @@ export function useAgent() {
     settle([call], true);
     queued.current.add(toolCallId);
     inTurn(async () => {
-      if (!queued.current.delete(toolCallId)) {
+      if (!queued.current.has(toolCallId)) {
         return;
       }
+      if (changes(call) && JSON.stringify(written(call)) !== JSON.stringify(seen.get(toolCallId))) {
+        const settled = Object.entries(now.current.settled).filter(([id]) => !queued.current.has(id));
+        queued.current.clear();
+        set({ settled: Object.fromEntries(settled), again: toolCallId });
+        return;
+      }
+      queued.current.delete(toolCallId);
       running.current = toolCallId;
       try {
         await answer(call, await runHere(toolOf(call), call.input));
@@ -222,8 +235,14 @@ export function useAgent() {
 
   /** A change's lines: what it proposes, or what it was once it has run or is closed. */
   function linesOf(call: Call): string[] {
+    return settledAs(call)?.lines ?? written(call);
+  }
+
+  /** A change's lines from the sections as they are now. */
+  function written(call: Call): string[] {
     const { song, maps } = now.current;
-    return settledAs(call)?.lines ?? proposal(toolOf(call), call.input, song, maps);
+    const opens = madeBefore(messages, call).some((each) => toolOf(each) === "open_session" && (each.state !== "output-error" || settledAs(each)));
+    return proposal(toolOf(call), call.input, song, maps, opens || Boolean(song.session));
   }
 
   /** Keep what is known of calls that run now, or that are closed and never will. The one on the engine
@@ -426,6 +445,8 @@ export function useAgent() {
     error: chat.error,
     replying,
     proposed,
+    /** Whether what is proposed waits for a second OK, its lines having changed since the first. */
+    again: proposed[0]?.toolCallId === page.again,
     attach,
     changeForm,
     deleteFile,

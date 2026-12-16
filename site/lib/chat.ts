@@ -63,6 +63,14 @@ export function waiting(messages: UIMessage[]): Call[] {
   return last?.role === "assistant" ? callsOf(last).filter(({ state }) => state === "input-available") : [];
 }
 
+/** The calls made before `call` in the same step of its reply, so before any of them had its answer. */
+export function madeBefore(messages: UIMessage[], { toolCallId }: Call): Call[] {
+  const isIt = (part: { type: string }) => isCall(part) && part.toolCallId === toolCallId;
+  const parts: { type: string }[] = messages.findLast((message) => message.parts.some(isIt))?.parts ?? [];
+  const before = parts.slice(0, parts.findLastIndex(isIt));
+  return before.slice(before.findLastIndex(({ type }) => type === "step-start") + 1).filter(isCall);
+}
+
 /** Whether a `get_sections` gives another table than the one before it in the conversation, its bars,
  * groups and names alone, so one worth showing. */
 export function newSections(messages: UIMessage[], call: Call): boolean {

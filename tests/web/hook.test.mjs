@@ -36,6 +36,9 @@ const { ownIds } = await import("../../site/lib/chat.ts");
  * `release` is called. */
 const engine = { asked: [], held: false, waiting: [] };
 const release = () => engine.waiting.splice(0).forEach((answer) => answer());
+const section = (start, bars, group = "A") => ({ start, bars, label: "", group });
+/** What `open_session` finds. */
+const SECTIONS = [section(0, 4), section(4, 4, "B")];
 const TEMPO = { kind: "tempo", message: "How fast?", options: [], details: {} };
 const ANSWERS = {
   list_maps: () => ({ libraries: [] }),
@@ -44,7 +47,12 @@ const ANSWERS = {
   open_session: ({ track, bpm }) =>
     track === 1 && !bpm
       ? { decisions: [TEMPO] }
-      : { session_id: "0123456789ab", to_kit: "gm/default", sections: [], decisions: [] },
+      : { session_id: "0123456789ab", to_kit: "gm/default", sections: SECTIONS, decisions: [] },
+  // A merge makes one section of them all, a split cuts the first, and a rename moves none.
+  update_sections: ({ ops: [{ op, at }] }) => ({
+    sections: op === "merge" ? [section(0, 8)] : op === "split" ? [section(0, at), section(at, 4 - at), section(4, 4, "B")] : SECTIONS,
+  }),
+  set_section_controls: () => ({ decisions: [] }),
   // It takes no seed below 0.
   set_style: ({ seed }) => (seed < 0 ? { error: "seed -1 is below 0" } : { decisions: [] }),
   render: () => ({ decisions: [], sections: [], summary: { conversion: {}, creative: null } }),
@@ -214,6 +222,142 @@ test("Enter does nothing while a reply comes or a call runs, and keeps what is t
   assert.deepEqual([seeds(), busy().page.draft, route.sent.length], [[41], "and louder", 2]);
   await letGo();
   assert.deepEqual([told(41), route.sent.length], ["output-available", 3]);
+});
+
+for (const [op, bars] of [
+  [{ op: "merge", start: 4 }, "bars 1 to 8"],
+  [{ op: "split", at: 2 }, "bars 1 to 2"],
+]) {
+  test(`a change on sections that a ${op.op} before it moves waits with its new line, and those after it too`, async () => {
+    const louder = (id) => calls("set_section_controls", { section_ids: [id], controls: { energy: 0.9 } });
+    const agent = await opening([calls("update_sections", { ops: [op] }), louder(0), calls("remap", { from_map: "gm", to_map: "gm" }), ...styles(61), ...END]);
+    engine.held = false;
+    const lines = () => agent().proposed.map(agent().linesOf);
+    assert.deepEqual(lines().slice(1), [["Set A, bars 1 to 4: energy 0.90"], ["Play the whole song in another take, seed 61"]]);
+
+    await enter(agent);
+    // Nothing is sent, since the reply's calls aren't all answered.
+    assert.deepEqual([ran("update_sections"), ran("set_section_controls"), ran("remap"), seeds(), route.sent.length], [1, 0, 0, [], 2]);
+    assert.deepEqual(lines(), [[`Set A, ${bars}: energy 0.90`], ["Play the whole song in another take, seed 61"]]);
+    assert.equal(agent().again, true);
+
+    await enter(agent);
+    assert.deepEqual([ran("set_section_controls"), ran("remap"), seeds(), agent().proposed.length], [1, 1, [61], 0]);
+    assert.deepEqual([agent().again, route.sent.length, told(61)], [false, 3, "output-available"]);
+  });
+}
+
+test("a change waiting with its new line is closed by a message, with what ran before it told as run", async () => {
+  const agent = await opening([
+    calls("update_sections", { ops: [{ op: "merge", start: 4 }] }),
+    calls("set_section_controls", { section_ids: [0], controls: { energy: 0.9 } }),
+    ...END,
+  ]);
+  engine.held = false;
+  await enter(agent);
+  await say(agent, "no, the first four bars only");
+
+  const [merged, louder] = route.sent.at(-1).flatMap(({ parts }) => parts).filter(({ type }) => /update_sections|controls/.test(type));
+  assert.deepEqual([merged.state, louder.errorText], ["output-available", "not run: the user wrote the next message instead"]);
+  assert.deepEqual(agent().settledAs(louder), { ran: false, lines: ["Set A, bars 1 to 8: energy 0.90"] });
+  await enter(agent);
+  assert.equal(ran("set_section_controls"), 0);
+});
+
+test("a change whose line the ones before it leave as it was runs on the same Enter", async () => {
+  const agent = await opening([
+    calls("update_sections", { ops: [{ op: "rename", start: 0, name: "verse" }] }),
+    calls("set_section_controls", { section_ids: [0], controls: { energy: 0.9 } }),
+    ...END,
+  ]);
+  engine.held = false;
+  await enter(agent);
+
+  assert.deepEqual([ran("update_sections"), ran("set_section_controls"), agent().proposed.length, agent().again], [1, 1, 0, false]);
+});
+
+test("a song opened again in the reply that opens it says that it starts over, and one Enter applies it all", async () => {
+  const over = "It starts the song over: every answer and change so far is dropped";
+  const open = (to_map) => calls("open_session", { from_map: "gm", to_map });
+  const agent = await opened([open("gm"), ...styles(71), open("other"), ...END]);
+  await attach(agent, "a.mid");
+  await say(agent, "open it");
+  assert.deepEqual(agent().proposed.map((call) => agent().linesOf(call).includes(over)), [false, false, true]);
+
+  await enter(agent);
+  assert.deepEqual([ran("open_session"), seeds(), agent().proposed.length], [2, [71], 0]);
+  assert.deepEqual(partsOf(agent, "open_session").map((call) => agent().linesOf(call).includes(over)), [false, true]);
+});
+
+test("a song opened in a reply's next step, its first try having only asked for a tempo, starts nothing over", async () => {
+  const agent = await opened(
+    [calls("open_session", { from_map: "gm", track: 1 }), ...END],
+    [calls("open_session", { from_map: "gm", track: 1, bpm: 98 }), ...END],
+  );
+  await attach(agent, "a.mid");
+  await say(agent, "open it");
+  await enter(agent);
+
+  assert.deepEqual(agent().proposed.map((call) => agent().linesOf(call).length), [1]);
+});
+
+test("a yes typed before the changes were shown is sent as a message, until the user edits it", async () => {
+  for (const [edit, next] of [[null, "send"], ["ok.", "apply"], ["", "apply"]]) {
+    const agent = await opened([]);
+    let end;
+    route.replies = [new Promise((resolve) => (end = resolve))];
+    await attach(agent, "a.mid");
+    await say(agent, "open it");
+    agent().write("ok");
+    await settled();
+    assert.deepEqual([agent().replying, agent().next], [true, null]);
+    end([calls("open_session", { from_map: "gm" }), ...END]);
+    await settled();
+    assert.deepEqual([agent().proposed.length, agent().next], [1, "send"]);
+
+    if (edit !== null) {
+      agent().write(edit);
+      await settled();
+    }
+    assert.equal(agent().next, next);
+    agent().enter();
+    await settled();
+    assert.equal(ran("open_session"), next === "apply" ? 1 : 0);
+    if (next === "send") {
+      assert.equal(route.sent.at(-1).at(-1).parts[0].text, "ok");
+    }
+    root.unmount();
+  }
+});
+
+test("a yes typed as a change waited its turn isn't one to the new line it then has", async () => {
+  const agent = await opening([
+    calls("update_sections", { ops: [{ op: "merge", start: 4 }] }),
+    calls("set_section_controls", { section_ids: [0], controls: { energy: 0.9 } }),
+    ...END,
+  ]);
+  await enter(agent);
+  agent().write("yes");
+  await letGo();
+
+  assert.deepEqual([agent().again, agent().page.draft, agent().next], [true, "yes", "send"]);
+  await enter(agent);
+  assert.equal(ran("set_section_controls"), 1);
+});
+
+test("with nothing to apply or send Enter does nothing, and a yes to no change is a message", async () => {
+  const agent = await opened(says("Hello."));
+  assert.equal(agent().next, null);
+  agent().write(" ");
+  await settled();
+  assert.equal(agent().next, null);
+  agent().write("yes");
+  await settled();
+  assert.equal(agent().next, "send");
+  await attach(agent, "a.mid");
+  agent().write("");
+  await settled();
+  assert.equal(agent().next, "send");
 });
 
 test("a change the engine refuses is told with its reason, and stops none after it", async () => {

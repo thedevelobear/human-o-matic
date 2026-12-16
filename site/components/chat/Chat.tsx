@@ -169,7 +169,7 @@ export function Chat() {
           )}
           <p>
             {proposed.length > 0 &&
-              `Proposed: ${proposed.flatMap(agent.linesOf).join(". ")}. To apply all of it, press Enter in the empty ` +
+              `${agent.again ? "The sections have changed, so these wait for you again. " : ""}Proposed: ${proposed.flatMap(agent.linesOf).join(". ")}. To apply all of it, press Enter in the empty ` +
                 "message field, or its Apply button. If not, write what to change."}
           </p>
           <p>{form && "You can also answer about your file in a form, the last thing in the conversation."}</p>
