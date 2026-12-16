@@ -309,6 +309,14 @@ test("the agentic mode says where what is typed goes, and its log is announced b
   }
 });
 
+test("`pnpm start` and `pnpm dev` listen on this computer alone, where the chat spends the owner's key", async () => {
+  const { scripts } = JSON.parse(await readFile(new URL("package.json", app), "utf8"));
+
+  for (const name of ["start", "dev"]) {
+    assert.match(scripts[name], /next \w+ -H 127\.0\.0\.1$/, name);
+  }
+});
+
 test("/manual and /chat lead to the pages of their modes", async () => {
   for (const path of ["/manual", "/chat"]) {
     const { status, headers } = await served(path);
