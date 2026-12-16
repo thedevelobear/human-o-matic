@@ -296,7 +296,9 @@ test("the agentic mode says where what is typed goes, and its log is announced b
   const log = elements.find(({ at }) => at.role === "log");
   const files = elements.filter(({ tag, at }) => tag === "input" && at.type === "file");
 
-  assert.deepEqual([log.at["aria-live"], log.at["aria-busy"], log.at["aria-label"]], ["off", "false", "The conversation"]);
+  assert.deepEqual([log.at["aria-live"], log.at["aria-busy"], log.at["aria-label"]], ["off", "false", "Messages"]);
+  // What scrolls is a region that the keyboard reaches.
+  assert.ok(log.within.some(({ at }) => at.role === "region" && at["aria-label"] === "The conversation" && at.tabindex === "0"));
   assert.ok(elements.some(({ at }) => at["aria-live"] === "polite" && at.class === "sr-only"));
   assert.equal(files.length, 1);
   for (const path of ["/", "/chat/"]) {

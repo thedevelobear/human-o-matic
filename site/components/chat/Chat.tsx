@@ -1,14 +1,27 @@
 "use client";
 
 import type { UIMessage } from "ai";
+import { ArrowUpIcon, PaperclipIcon, SquareIcon } from "lucide-react";
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
 
 import { proposal, waitsForUser } from "../../lib/agentTools.ts";
 import { type Call, callsOf, isCall, questionsAsked, toolOf, waiting } from "../../lib/chat.ts";
 import { count } from "../../lib/forms.js";
-import { Brand, CARD, HEADING, MAIN } from "../Page";
+import { Brand, CARD, HEADING } from "../Page";
 import { Modal, QUIET } from "../manual/Modal";
 import { Requests } from "../manual/Requests";
+import { Button } from "../ui/button";
+import { InputGroup, InputGroupAddon, InputGroupTextarea } from "../ui/input-group";
+import { Bubble, Message, MessageContent } from "../ui/message";
+import {
+  MessageScroller,
+  MessageScrollerButton,
+  MessageScrollerContent,
+  MessageScrollerItem,
+  MessageScrollerProvider,
+  MessageScrollerViewport,
+} from "../ui/message-scroller";
+import { Markdown } from "./Markdown.ts";
 import { CallCard } from "./cards";
 import { useAgent } from "./useAgent";
 
@@ -22,31 +35,18 @@ export function Chat() {
   const { engine, file, song, asked } = page;
   const [draft, setDraft] = useState("");
   const log = useRef<HTMLDivElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const deleting = useRef<HTMLDialogElement>(null);
   const mode = useRef<HTMLDialogElement>(null);
 
-  // Keep the end of the conversation in view, unless the user has scrolled up to read, and always
-  // once they write.
-  const atEnd = useRef(true);
-  useEffect(() => {
-    const look = () => {
-      atEnd.current = window.innerHeight + window.scrollY > document.documentElement.scrollHeight - 120;
-    };
-    window.addEventListener("scroll", look, { passive: true });
-    return () => window.removeEventListener("scroll", look);
-  }, []);
   const live = replying ? [] : waiting(messages).filter((call) => waitsForUser(toolOf(call), call.input));
-  useEffect(() => {
-    if (messages.length && (atEnd.current || messages.at(-1)!.role === "user")) {
-      window.scrollTo(0, document.documentElement.scrollHeight);
-    }
-  }, [messages, live.length, asked?.at, error]);
-  // A card's buttons go once it is answered. The focus they had goes to the conversation.
+  // A card's buttons go once it is answered, and Send and Stop take turns. The focus they had goes
+  // to the conversation.
   useEffect(() => {
     if (messages.length && document.activeElement === document.body) {
       log.current!.focus({ preventScroll: true });
     }
-  }, [live.length]);
+  }, [live.length, replying]);
   const calls = messages.flatMap(callsOf);
   const latest = (call: Call) => calls.findLast((each) => toolOf(each) === toolOf(call) && each.state === "output-available") === call;
   const bars = song.sections.reduce((sum, section) => sum + section.bars, 0);
@@ -67,10 +67,13 @@ export function Chat() {
   };
 
   return (
-    <div className="w-full max-w-4xl min-h-screen mx-auto px-4 sm:px-6 pt-6 sm:pt-8 flex flex-col">
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-4">
-        <Brand />
-        <div className="flex flex-wrap items-center gap-3">
+    <div className="w-full max-w-4xl h-dvh mx-auto px-4 sm:px-6 pt-6 sm:pt-8 flex flex-col">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-4">
+        {/* On a phone the file's name takes the brand's place, to leave the height to the conversation. */}
+        <div className={file ? "max-sm:sr-only" : undefined}>
+          <Brand />
+        </div>
+        <div className="flex flex-wrap items-center gap-3 max-sm:grow max-sm:justify-between">
           {file && (
             <p className="font-mono text-sm min-w-0">
               {file.name}
@@ -103,72 +106,88 @@ export function Chat() {
         </div>
       </header>
 
-      <main className="grow flex flex-col">
-        <h2 className={`${HEADING} mb-2`}>Talk it through</h2>
-        <p className="mb-4 text-sm text-ink/75">
-          What you type goes to an AI provider, which may train on it. Your MIDI file stays on your computer, and the
-          assistant gets facts about it, never its name.
-        </p>
-        {questions > 0 && <p className="mb-4 font-mono text-sm">Questions so far: {questions}</p>}
+      <main className="grow min-h-0 flex flex-col">
+        {questions > 0 && <p className="mb-2 font-mono text-sm">Questions so far: {questions}</p>}
 
-        <div ref={log} role="log" aria-live="off" aria-label="The conversation" aria-busy={replying} tabIndex={-1} className="flex flex-col gap-5">
-          {messages.length === 0 && (
-            <p className={CARD}>
-              Attach a drum MIDI file, up to 512 KB, and say the feel you want, such as &quot;loose, like a live
-              drummer, and the chorus should hit harder&quot;. The assistant asks about the rest, and changes nothing
-              before your OK.
-            </p>
-          )}
-          {messages.map((message) => (
-            <article
-              key={message.id}
-              aria-label={message.role === "user" ? "You" : "The assistant"}
-              className={
-                message.role === "user"
-                  ? "self-end max-w-[85%] retro-box bg-parchment rounded-2xl px-4 py-3"
-                  : "flex flex-col gap-3 items-stretch"
-              }
-            >
-              {message.parts.map((part, at) =>
-                isCall(part) ? (
-                  <CallCard
-                    key={part.toolCallId}
-                    call={part}
-                    agent={agent}
-                    live={live.includes(part)}
-                    latest={latest(part)}
-                  />
-                ) : part.type === "text" ? (
-                  <p key={at} className="whitespace-pre-wrap">
-                    {part.text}
+        <MessageScrollerProvider autoScroll>
+          {/* On a window too short for it all, the page itself scrolls. */}
+          <MessageScroller className="grow min-h-64">
+            <MessageScrollerViewport ref={log} aria-label="The conversation">
+              {/* Silent: what is said of it is below, each reply once it is whole. */}
+              <MessageScrollerContent aria-live="off" aria-label="Messages" aria-busy={replying} className="pr-2 pb-4">
+                <MessageScrollerItem>
+                  <h2 className={`${HEADING} mb-2`}>Talk it through</h2>
+                  <p className="text-sm text-ink/75">
+                    What you type goes to an AI provider, which may train on it. Your MIDI file stays on your computer,
+                    and the assistant gets facts about it, never its name.
                   </p>
-                ) : null,
-              )}
-            </article>
-          ))}
-        </div>
+                </MessageScrollerItem>
+                {messages.length === 0 && (
+                  <MessageScrollerItem>
+                    <p className={CARD}>
+                      Attach a drum MIDI file, up to 512 KB, and say the feel you want, such as &quot;loose, like a
+                      live drummer, and the chorus should hit harder&quot;. The assistant asks about the rest, and
+                      changes nothing before your OK.
+                    </p>
+                  </MessageScrollerItem>
+                )}
+                {messages.map((message) => {
+                  const own = message.role === "user";
+                  return (
+                    <MessageScrollerItem key={message.id} messageId={message.id} scrollAnchor={own}>
+                      <Message role="article" aria-label={own ? "You" : "The assistant"} align={own ? "end" : "start"}>
+                        <MessageContent>
+                          {message.parts.map((part, at) =>
+                            isCall(part) ? (
+                              <CallCard
+                                key={part.toolCallId}
+                                call={part}
+                                agent={agent}
+                                live={live.includes(part)}
+                                latest={latest(part)}
+                              />
+                            ) : part.type !== "text" ? null : own ? (
+                              <Bubble key={at} className="whitespace-pre-wrap">
+                                {part.text}
+                              </Bubble>
+                            ) : (
+                              <Markdown key={at}>{part.text}</Markdown>
+                            ),
+                          )}
+                        </MessageContent>
+                      </Message>
+                    </MessageScrollerItem>
+                  );
+                })}
+                {asked && (
+                  // Anchored, so that a form longer than the window is seen from its start.
+                  <MessageScrollerItem messageId="requests" scrollAnchor>
+                    <form aria-labelledby="requests-title" className={CARD} onSubmit={agent.sendForms}>
+                      <h3 id="requests-title" className="font-display font-bold text-lg mb-3">
+                        To settle about your file
+                      </h3>
+                      <Requests
+                        asked={asked}
+                        prefix="requests"
+                        onChange={agent.changeForm}
+                        onKits={() => idle && agent.send("I want to read the file with another kit.")}
+                      />
+                      <p role="alert" className="font-bold text-[#B91C3C] mb-3 empty:hidden">
+                        {page.wrong}
+                      </p>
+                      <button type="submit" className="retro-btn btn tall" disabled={!idle}>
+                        Send these answers
+                      </button>
+                    </form>
+                  </MessageScrollerItem>
+                )}
+              </MessageScrollerContent>
+            </MessageScrollerViewport>
+            <MessageScrollerButton />
+          </MessageScroller>
+        </MessageScrollerProvider>
 
-        {asked && (
-          <form aria-labelledby="requests-title" className={`${CARD} mt-5`} onSubmit={agent.sendForms}>
-            <h3 id="requests-title" className="font-display font-bold text-lg mb-3">
-              To settle about your file
-            </h3>
-            <Requests
-              asked={asked}
-              prefix="requests"
-              onChange={agent.changeForm}
-              onKits={() => idle && agent.send("I want to read the file with another kit.")}
-            />
-            <p role="alert" className="font-bold text-[#B91C3C] mb-3 empty:hidden">
-              {page.wrong}
-            </p>
-            <button type="submit" className="retro-btn btn tall" disabled={!idle}>
-              Send these answers
-            </button>
-          </form>
-        )}
-
-        <p role="alert" className="font-bold text-[#B91C3C] mt-4 empty:hidden">
+        <p role="alert" className="font-bold text-[#B91C3C] mt-2 empty:hidden">
           {page.problem || (error && error.message)}
         </p>
         {error && (
@@ -176,20 +195,20 @@ export function Chat() {
             Try again
           </button>
         )}
-        <p role="status" className="mt-4 font-mono text-sm text-ink/75 empty:hidden">
+        <p role="status" className="mt-2 font-mono text-sm text-ink/75 empty:hidden">
           {page.said}
         </p>
         {/* What a screen reader hears of the conversation, each once it is whole. */}
         <div aria-live="polite" className="sr-only">
-          <p>{replying ? "" : lastWords(messages.at(-1))}</p>
+          {!replying && <Markdown>{lastWords(messages.at(-1))}</Markdown>}
           <p>{live.map((call) => announced(call, agent)).join(" ")}</p>
           <p>{asked && `${count(asked.forms.length, "request")} to settle about your file, in a form.`}</p>
         </div>
-        <p className="mt-4 font-mono text-sm text-ink/75 empty:hidden">
+        <p className="mt-2 font-mono text-sm text-ink/75 empty:hidden">
           {replying ? "The assistant is replying" : page.busy ? "Working on your file" : ""}
         </p>
 
-        <form className="composer" onSubmit={send}>
+        <form className="pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]" onSubmit={send}>
           {engine.phase !== "ready" && (
             <p className="font-mono text-xs text-ink/75 mb-2">
               {engine.text}{" "}
@@ -200,46 +219,48 @@ export function Chat() {
               )}
             </p>
           )}
-          <label htmlFor="say" className="sr-only">
-            Describe the feel you want
-          </label>
-          <textarea
-            id="say"
-            rows={2}
-            value={draft}
-            placeholder="Describe the feel you want"
-            className="placeholder:text-ink/75"
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                event.currentTarget.form!.requestSubmit();
-              }
-            }}
+          <input
+            ref={picker}
+            type="file"
+            accept=".mid,.midi"
+            aria-label="Your MIDI file"
+            hidden
+            onChange={(event) => agent.attach(event.currentTarget)}
           />
-          <div className="flex flex-wrap items-center gap-3 mt-2">
-            <label className="attach retro-btn btn tall">
-              {file ? "Attach another MIDI file" : "Attach a MIDI file"}
-              <input
-                type="file"
-                accept=".mid,.midi"
-                className="sr-only"
-                disabled={page.busy}
-                onChange={(event) => agent.attach(event.currentTarget)}
-              />
-            </label>
-            {page.attached && <span className="font-mono text-xs">Attached, sent with your next message as &quot;my file&quot;</span>}
-            <span className="grow" />
-            {replying ? (
-              <button type="button" className="retro-btn btn tall" onClick={agent.stop}>
-                Stop
-              </button>
-            ) : (
-              <button type="submit" className={`next ${MAIN}`} disabled={!canSend}>
-                Send
-              </button>
-            )}
-          </div>
+          <InputGroup>
+            <InputGroupTextarea
+              id="say"
+              aria-label="Describe the feel you want"
+              placeholder="Describe the feel you want"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.currentTarget.form!.requestSubmit();
+                }
+              }}
+            />
+            <InputGroupAddon>
+              <Button variant="outline" disabled={page.busy} onClick={() => picker.current!.click()}>
+                <PaperclipIcon aria-hidden="true" />
+                {file ? "Attach another MIDI file" : "Attach a MIDI file"}
+              </Button>
+              {page.attached && <span className="font-mono text-xs">Attached, sent with your next message as &quot;my file&quot;</span>}
+              {/* A key each, so that a click on Stop can't end on Send, which would submit the draft. */}
+              {replying ? (
+                <Button key="stop" variant="outline" className="ml-auto" onClick={agent.stop}>
+                  <SquareIcon aria-hidden="true" />
+                  Stop
+                </Button>
+              ) : (
+                <Button key="send" type="submit" className="ml-auto" disabled={!canSend}>
+                  <ArrowUpIcon aria-hidden="true" />
+                  Send
+                </Button>
+              )}
+            </InputGroupAddon>
+          </InputGroup>
         </form>
       </main>
 

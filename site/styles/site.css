@@ -16,6 +16,14 @@
   --font-display: var(--font-fredoka), sans-serif;
   --font-sans: var(--font-space-grotesk), sans-serif;
   --font-mono: var(--font-space-mono), monospace;
+  /* The site's palette under the names that shadcn/ui's parts use. */
+  --color-background: var(--color-cream);
+  --color-foreground: var(--color-ink);
+  --color-primary: var(--sunset-orange);
+  --color-primary-foreground: var(--color-ink);
+  --color-muted: var(--color-parchment);
+  --color-muted-foreground: var(--ink-muted);
+  --color-input: var(--color-ink);
 }
 
 @layer base {
@@ -320,37 +328,38 @@ body .tall:disabled {
   cursor: not-allowed;
 }
 
-/* The composer, at the bottom of the window, above a phone's home bar, over what scrolls by. */
-.composer {
-  position: sticky;
-  bottom: 0;
-  margin: auto -0.25rem 0;
-  padding: 1rem 0.25rem max(1rem, env(safe-area-inset-bottom));
-  background: var(--color-parchment);
+/* A reply of the assistant's, drawn from its Markdown. */
+.reply > * + * {
+  margin-top: 0.75rem;
 }
 
-.composer textarea {
+.reply :is(ul, ol) {
+  padding-left: 1.5rem;
+  list-style: disc;
+}
+
+.reply ol {
+  list-style: decimal;
+}
+
+.reply h3 {
+  font-weight: 700;
+}
+
+.reply :is(code, pre) {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+/* Wider than a phone, these scroll by themselves. */
+.reply :is(pre, table) {
   display: block;
-  width: 100%;
-  padding: 0.5rem 0.75rem;
-  border: 2px solid var(--color-ink);
-  border-radius: 0.75rem;
-  background-color: var(--color-cream);
-  resize: vertical;
+  overflow-x: auto;
 }
 
-/* The file picker's input is inside its label, which shows the focus for it. */
-.attach {
-  cursor: pointer;
-}
-
-.attach:has(:focus-visible) {
-  outline: 2px solid var(--focus-violet);
-}
-
-.attach:has(:disabled) {
-  color: var(--ink-muted);
-  cursor: not-allowed;
+.reply :is(th, td) {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--color-ink);
 }
 
 /* "Change mode" and "Delete my file now": a popover on a phone, and in the header where it is
