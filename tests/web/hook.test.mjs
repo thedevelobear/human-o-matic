@@ -1,0 +1,255 @@
+// The chat's flow, `site/components/chat/useAgent.ts`, run as the page runs it, by the app's own
+// React and AI SDK, with a stand-in for the engine's worker and one for the route. A call runs once,
+// on the file it was made for, and nothing is sent by itself once that file is gone. No page is
+// drawn, so React needs of the DOM only what is here.
+
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { afterEach, test } from "node:test";
+import { setImmediate as turn } from "node:timers/promises";
+
+// Loaded before there is a document, since React looks one over as it loads.
+const app = createRequire(new URL("../../site/package.json", import.meta.url));
+const { createElement } = app("react");
+const { createRoot } = app("react-dom/client");
+
+/** The names of the files the page has saved. */
+const saved = [];
+globalThis.window = globalThis;
+globalThis.HTMLIFrameElement = class {};
+globalThis.document = {
+  nodeType: 9,
+  addEventListener() {},
+  body: { append() {} },
+  createElement: () => ({
+    click() {
+      saved.push(this.download);
+    },
+    remove() {},
+  }),
+};
+
+const { useAgent } = await import("../../site/components/chat/useAgent.ts");
+const { ownIds } = await import("../../site/lib/chat.ts");
+
+/** The worker's stand-in: it keeps each call, and answers it with ANSWERS, while `held` only once
+ * `release` is called. */
+const engine = { asked: [], held: false, waiting: [] };
+const release = () => engine.waiting.splice(0).forEach((answer) => answer());
+const ANSWERS = {
+  list_maps: () => ({ libraries: [] }),
+  open_session: () => ({ session_id: "0123456789ab", to_kit: "gm/default", sections: [], decisions: [] }),
+  set_style: () => ({ decisions: [] }),
+  render: () => ({ decisions: [], sections: [], summary: { conversion: {}, creative: null } }),
+  remap: ({ to_map, download }) => (download ? new Uint8Array(1) : { decisions: [], summary: { to_kit: to_map } }),
+  download: () => new Uint8Array(1),
+};
+globalThis.Worker = class {
+  postMessage({ id, request: { call, args } }) {
+    const reply = ANSWERS[call](args);
+    const data = { id, out: reply instanceof Uint8Array ? reply : JSON.stringify(reply) };
+    engine.asked.push({ call, args });
+    engine.waiting.push(() => this.onmessage({ data }));
+    if (!engine.held) {
+      queueMicrotask(release);
+    }
+  }
+  terminate() {}
+};
+
+/** The route's stand-in: it keeps each conversation sent, and streams the next of `replies`, which
+ * stays open when it has no end. */
+const route = { sent: [], replies: [] };
+globalThis.fetch = async (_, { body }) => {
+  const { messages } = JSON.parse(body);
+  route.sent.push(messages);
+  const parts = [{ type: "start" }, { type: "start-step" }, ...(route.replies.shift() ?? says("Done."))];
+  const events = new ReadableStream({
+    start(stream) {
+      parts.forEach((part) => stream.enqueue(part));
+      if (["finish", "error"].includes(parts.at(-1).type)) {
+        stream.close();
+      }
+    },
+  })
+    .pipeThrough(ownIds(messages))
+    .pipeThrough(new TransformStream({ transform: (part, out) => out.enqueue(`data: ${JSON.stringify(part)}\n\n`) }))
+    .pipeThrough(new TextEncoderStream());
+  return new Response(events, { headers: { "content-type": "text/event-stream" } });
+};
+const END = [{ type: "finish-step" }, { type: "finish" }];
+const says = (delta) => [{ type: "text-start", id: "0" }, { type: "text-delta", id: "0", delta }, { type: "text-end", id: "0" }, ...END];
+const calls = (toolName, input = {}, toolCallId = crypto.randomUUID()) => ({ type: "tool-input-available", toolCallId, toolName, input });
+
+let root;
+afterEach(() => root.unmount());
+
+/** The hook as the page holds it: `agent()` is what it last returned. */
+async function opened(...replies) {
+  Object.assign(engine, { asked: [], held: false, waiting: [] });
+  Object.assign(route, { sent: [], replies });
+  saved.length = 0;
+  let agent;
+  root = createRoot({ nodeType: 1, tagName: "DIV", ownerDocument: document, addEventListener() {} });
+  root.render(createElement(() => ((agent = useAgent()), null)));
+  await settled();
+  return () => agent;
+}
+
+/** Every reply and drawing under way done with: by turns of the event loop and not by the clock,
+ * since nothing here waits on anything else. */
+async function settled() {
+  for (let left = 200; left; left--) {
+    await turn();
+  }
+}
+
+const attach = (agent, name) => agent().attach({ files: [new File(["x"], name)], value: name });
+const partsOf = (agent, tool) => agent().messages.flatMap(({ parts }) => parts).filter(({ type }) => type === `tool-${tool}`);
+const ran = (tool) => engine.asked.filter(({ call }) => call === tool).length;
+
+async function say(agent, text) {
+  agent().send(text);
+  await settled();
+}
+
+test("a call that needs no one runs once, and its reply goes back by itself", async () => {
+  // An ID every object has a property of.
+  const agent = await opened([calls("remap", { from_map: "gm", to_map: "gm" }, "constructor"), ...END]);
+  await attach(agent, "a.mid");
+  await say(agent, "move it");
+
+  assert.equal(ran("remap"), 1);
+  assert.equal(partsOf(agent, "remap")[0].state, "output-available");
+  assert.equal(route.sent.length, 2);
+});
+
+test("a change runs once, by its card, and not after it is declined", async () => {
+  const agent = await opened([calls("open_session", { from_map: "gm" }), calls("open_session", { from_map: "gm" }), ...END]);
+  await attach(agent, "a.mid");
+  await say(agent, "open it");
+  const [first, second] = partsOf(agent, "open_session");
+  assert.equal(ran("open_session"), 0);
+
+  agent().run(first);
+  agent().run(first);
+  agent().decline(second, "");
+  agent().run(second);
+  await settled();
+
+  assert.equal(ran("open_session"), 1);
+});
+
+test("attaching another file closes the calls waiting, and none then runs", async () => {
+  const agent = await opened([calls("open_session", { from_map: "gm" }), ...END]);
+  await attach(agent, "a.mid");
+  await say(agent, "open it");
+  const [card] = partsOf(agent, "open_session");
+
+  await attach(agent, "b.mid");
+  agent().run(card);
+  await settled();
+
+  assert.equal(ran("open_session"), 0);
+  assert.match(partsOf(agent, "open_session")[0].errorText, /not run: the user attached another file/);
+  assert.equal(agent().page.settled[card.toolCallId].length, 1);
+  assert.equal(route.sent.length, 1);
+});
+
+test("the first file leaves the calls waiting, since they are about no other", async () => {
+  const agent = await opened([calls("ask", { question: "Which kit?", options: [] }), ...END]);
+  await say(agent, "open it");
+  await attach(agent, "a.mid");
+  await settled();
+
+  assert.equal(partsOf(agent, "ask")[0].state, "input-available");
+});
+
+for (const [what, act] of [
+  ["deleting the file", (agent) => agent().deleteFile()],
+  ["attaching another", (agent) => attach(agent, "b.mid")],
+]) {
+  for (const count of [1, 2]) {
+    test(`${what} while ${count} of a reply's changes run sends nothing until the user writes`, async () => {
+      const changes = Array.from({ length: count }, () => calls("open_session", { from_map: "gm" }));
+      const agent = await opened([...changes, ...END]);
+      await attach(agent, "a.mid");
+      await say(agent, "open it");
+      engine.held = true;
+      partsOf(agent, "open_session").forEach((call) => agent().run(call));
+      await settled();
+
+      await act(agent);
+      engine.held = false;
+      release();
+      await settled();
+
+      // The second waited its turn, and the file it was for has gone.
+      assert.equal(ran("open_session"), 1);
+      assert.deepEqual([route.sent.length, agent().error, agent().page.song.session], [1, undefined, null]);
+      await say(agent, "hello");
+      assert.equal(route.sent.length, 2);
+      assert.equal(route.sent[1].at(-1).parts.at(-1).text, "hello");
+    });
+  }
+}
+
+test("two replies that give their calls the same ID have both run, each with its own output", async () => {
+  const reply = (to_map) => [calls("remap", { from_map: "gm", to_map }, "call_0"), ...END];
+  const agent = await opened(reply("gm"), says("Done."), reply("other"));
+  await attach(agent, "a.mid");
+  await say(agent, "move it");
+  await say(agent, "now to the other");
+
+  assert.deepEqual(partsOf(agent, "remap").map(({ output }) => output?.summary.to_kit), ["gm", "other"]);
+  assert.equal(ran("remap"), 2);
+});
+
+test("a new conversation runs a call whose ID the one before it had", async () => {
+  const reply = [calls("remap", { from_map: "gm", to_map: "gm" }, "call_0"), ...END];
+  const agent = await opened(reply, says("Done."), reply);
+  await attach(agent, "a.mid");
+  await say(agent, "move it");
+  await agent().deleteFile();
+  await attach(agent, "a.mid");
+  await say(agent, "move it");
+
+  assert.equal(ran("remap"), 2);
+  assert.equal(partsOf(agent, "remap")[0].state, "output-available");
+});
+
+for (const [what, act, why] of [
+  ["Stop", (agent) => agent().stop(), /not run: the user stopped the reply/],
+  ["attaching another file", (agent) => attach(agent, "b.mid"), /not run: the user attached another file/],
+]) {
+  test(`${what} ends a reply still coming, and its calls never run`, async () => {
+    const agent = await opened([calls("remap", { from_map: "gm", to_map: "gm" }), calls("open_session", { from_map: "gm" })]);
+    await attach(agent, "a.mid");
+    await say(agent, "open it");
+    assert.equal(agent().replying, true);
+
+    await act(agent);
+    await settled();
+
+    assert.deepEqual([agent().replying, agent().error, route.sent.length], [false, undefined, 1]);
+    assert.deepEqual([ran("remap"), ran("open_session")], [0, 0]);
+    for (const tool of ["remap", "open_session"]) {
+      assert.match(partsOf(agent, tool)[0].errorText, why);
+    }
+  });
+}
+
+test("a proposed change closed by Try again keeps its words", async () => {
+  const agent = await opened([calls("open_session", { from_map: "gm" }), { type: "error", errorText: "The assistant couldn't answer." }]);
+  await attach(agent, "a.mid");
+  await say(agent, "open it");
+  const [card] = partsOf(agent, "open_session");
+  assert.equal(agent().error.message, "The assistant couldn't answer.");
+
+  agent().retry();
+  await settled();
+
+  assert.deepEqual([route.sent.length, agent().error], [2, undefined]);
+  assert.match(partsOf(agent, "open_session")[0].errorText, /not run: the reply broke off/);
+  assert.equal(agent().page.settled[card.toolCallId].length, 1);
+});

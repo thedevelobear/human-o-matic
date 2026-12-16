@@ -41,7 +41,7 @@ export function CallCard(props: Props) {
   const { call, live, latest } = props;
   const tool = toolOf(call);
   const changes = needsApproval(tool, call.input);
-  if (call.state === "output-error" && !(call.toolCallId in props.agent.page.settled)) {
+  if (call.state === "output-error" && !Object.hasOwn(props.agent.page.settled, call.toolCallId)) {
     return <p className={QUIET}>The assistant tried something it can&apos;t do here</p>;
   }
   if (call.state === "input-streaming") {

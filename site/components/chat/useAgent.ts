@@ -64,7 +64,6 @@ export function useAgent() {
   const unanswered = useRef(new Map<number, (reply: Reply) => void>());
   const calls = useRef(0);
   const draws = useRef(0);
-  const seen = useRef(new Set<string>());
   // The calls run one after another, each on what the page learned from the one before.
   const last = useRef<Promise<void>>(Promise.resolve());
 
@@ -145,10 +144,17 @@ export function useAgent() {
     });
   }
 
-  /** `work` once the work before it is done. */
+  /** Whether `file`, which some work was for, is no longer the page's: the work is then dropped. */
+  const gone = (file: typeof page.file) => Boolean(file) && now.current.file !== file;
+
+  /** `work` once the work before it is done, unless its file is gone by then. */
   function inTurn(work: () => Promise<void>) {
+    const { file } = now.current;
     last.current = last.current
       .then(() => {
+        if (gone(file)) {
+          return;
+        }
         set({ busy: true });
         return work();
       })
@@ -158,29 +164,33 @@ export function useAgent() {
 
   // The agent's calls.
 
-  /** Run a tool, and keep what the page learns from it, unless the file has changed meanwhile. */
-  async function runHere(tool: string, input: Reply): Promise<Reply> {
+  /** Run a tool, and keep what the page learns from it: its reply, or null once its file is gone. */
+  async function runHere(tool: string, input: Reply): Promise<Reply | null> {
     const { file, song } = now.current;
     const done = await runTool(tool, input, { engine, song, hasFile: Boolean(file) });
-    if (now.current.file !== file) {
-      return { error: "the user has changed the file since" };
+    const { decisions } = done.song;
+    const changed = decisions !== song.decisions;
+    const asked = changed && decisions.length ? await requestForms(decisions) : null;
+    if (gone(file)) {
+      return null;
     }
-    if (done.song.decisions !== song.decisions) {
-      set({ asked: done.song.decisions.length ? await requestForms(done.song.decisions) : null, wrong: "" });
-    }
-    set({ song: done.song });
+    set({ song: done.song, ...(changed && { asked, wrong: "" }) });
     return done.output;
   }
 
-  /** Run a call of the agent's, once, and give it the reply, which goes back to the model when
-   * every call of its message has one. */
+  /** Run a call of the agent's, unless it has run or was closed, and give it the reply, which goes
+   * back to the model when every call of its message has one. */
   function run(call: Call) {
-    if (seen.current.has(call.toolCallId)) {
+    if (Object.hasOwn(now.current.settled, call.toolCallId)) {
       return;
     }
-    seen.current.add(call.toolCallId);
     settle(call);
-    inTurn(async () => answer(call, await runHere(toolOf(call), call.input)));
+    inTurn(async () => {
+      const output = await runHere(toolOf(call), call.input);
+      if (output) {
+        answer(call, output);
+      }
+    });
   }
 
   function answer(call: Call, output: Reply) {
@@ -221,18 +231,24 @@ export function useAgent() {
     }
   }
 
-  /** Stop the reply, and close the calls it made, so none runs after it. */
-  async function stop() {
-    await chat.stop();
+  /** Close the calls waiting, so that none runs after this. */
+  function close(why: string) {
     chat.setMessages((each) => {
       waiting(each).forEach((call) => settle(call));
-      return closed(each, "not run: the user stopped the reply");
+      return closed(each, why);
     });
+  }
+
+  /** End the reply, if one is coming, and close the calls it made. The reply writes nothing more once
+   * it is told to stop, so nothing here waits for its end, and no click can come between. */
+  function stop(why = "the user stopped the reply") {
+    chat.stop();
+    close(`not run: ${why}`);
   }
 
   /** Send the conversation again after an error. */
   function retry() {
-    chat.setMessages((each) => closed(each, "not run: the reply broke off"));
+    close("not run: the reply broke off");
     chat.sendMessage();
   }
 
@@ -251,6 +267,9 @@ export function useAgent() {
     // So that the same file can be chosen again.
     picker.value = "";
     const { names, file: before } = now.current;
+    if (before) {
+      stop("the user attached another file");
+    }
     set({
       file: { name: file.name, bytes },
       attached: true,
@@ -266,12 +285,13 @@ export function useAgent() {
     }
   }
 
-  async function deleteFile() {
-    set({ ...started(), said: "Your file is deleted: the engine that held it has ended, and starts again." });
-    startEngine();
-    await chat.stop();
+  function deleteFile() {
+    // Before the engine ends, which answers the calls it was running.
+    chat.stop();
     chat.setMessages([]);
     chat.clearError();
+    set({ ...started(), said: "Your file is deleted: the engine that held it has ended, and starts again." });
+    startEngine();
   }
 
   async function requestForms(decisions: Reply[]): Promise<Asked> {
@@ -296,10 +316,10 @@ export function useAgent() {
     const { tool, input } = formCall(song, asked!.values);
     const lines = proposal(tool, input, song, maps);
     inTurn(async () => {
-      const { error } = await runHere(tool, input);
-      if (error) {
-        set({ wrong: error });
-      } else {
+      const output = await runHere(tool, input);
+      if (output?.error) {
+        set({ wrong: output.error });
+      } else if (output) {
         send(formMessage(lines, now.current.song.decisions));
       }
     });
@@ -314,7 +334,7 @@ export function useAgent() {
         kind === "remapped"
           ? await engine("remap", { ...song.remap?.args, download: true }, true)
           : await engine("download", { session_id: song.session });
-      if (!file || now.current.file !== file) {
+      if (!file || gone(file)) {
         return;
       }
       if (!(out instanceof Uint8Array)) {
@@ -347,6 +367,6 @@ export function useAgent() {
     run,
     send,
     sendForms,
-    stop,
+    stop: () => stop(),
   };
 }
