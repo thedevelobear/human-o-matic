@@ -213,3 +213,4 @@ What was decided, specifically enough to check the code against.
 | [0166](decisions/0166-the-fonts-come-through-next-font-from-the-site-itself.md) | The fonts come through `next/font`, from the site itself | Accepted |
 | [0167](decisions/0167-the-engine-is-served-at-engine-for-both-modes-its-worker-a-plain-file.md) | The engine is served at `/engine/` for both modes, its worker a plain file | Accepted |
 | [0168](decisions/0168-the-manual-page-is-react-components-over-one-hook-with-the-pure-modules-and-one-stylesheet.md) | The manual page is React components over one hook, with the pure modules and one stylesheet | Accepted |
+| [0175](decisions/0175-a-hook-keeps-agents-from-reading-env-files.md) | A hook keeps Claude Code's agents from reading `.env` and `.env.local` | Proposed |
