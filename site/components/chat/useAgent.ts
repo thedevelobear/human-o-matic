@@ -353,15 +353,19 @@ export function useAgent() {
       set({ problem: `${file.name} isn't a .mid or .midi file` });
       return;
     }
-    const bytes = new Uint8Array(await file.arrayBuffer());
+    const data = await file.arrayBuffer().catch(() => null);
     // So that the same file can be chosen again.
     picker.value = "";
+    if (!data) {
+      set({ problem: `${file.name} couldn't be read. It may have been moved or deleted, so choose it again.` });
+      return;
+    }
     const { names, file: before } = now.current;
     if (before) {
       stop("the user attached another file");
     }
     set({
-      file: { name: file.name, bytes },
+      file: { name: file.name, bytes: new Uint8Array(data) },
       attached: true,
       names: [...names, file.name],
       song: noSong,

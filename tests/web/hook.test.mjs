@@ -579,6 +579,22 @@ for (const [what, act, end] of [
   });
 }
 
+test("a file that can't be read says so, and leaves the one before it, its song and its changes as they were", async () => {
+  const agent = await opening([...styles(81), ...END]);
+  engine.held = false;
+  const picker = { files: [{ name: "gone.mid", arrayBuffer: () => Promise.reject(new DOMException("", "NotReadableError")) }], value: "gone.mid" };
+  await agent().attach(picker);
+  await settled();
+
+  assert.equal(agent().page.problem, "gone.mid couldn't be read. It may have been moved or deleted, so choose it again.");
+  assert.deepEqual([picker.value, agent().page.file.name, agent().proposed.length], ["", "a.mid", 1]);
+  await enter(agent);
+  assert.deepEqual(seeds(), [81]);
+  await attach(agent, "b.mid");
+  await settled();
+  assert.equal(agent().page.problem, "");
+});
+
 test("deleting the file clears what was typed and not sent, which may hold its name", async () => {
   const agent = await opened();
   await attach(agent, "a.mid");
