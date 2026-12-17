@@ -504,27 +504,36 @@ def _clip(sound: _Sound) -> None:
 
 
 def _one_by_one(sounds: list[_Sound]) -> Iterator[_Sound]:
-    """The sounds with each note of a trill one of its own, hammered on or pulled off. The last
-    is the sound itself, which the next one on its string may follow."""
+    """The sounds with each strike of a trill or of tremolo picking one of its own, since a
+    keyswitch changes every note struck while it is held. The first has the slide in, and the last
+    the slide out or on. A trill's are hammered on and pulled off. The last is the sound itself,
+    which the next one on its string may follow."""
     for sound in sounds:
-        if sound.trill is not None:
-            pitches = sound.pitch, sound.trill
-            *earlier, start = sound.start, *sound.cuts
-            after, sound.cuts, sound.trill = sound.after, (), None
-            for place, (begin, end) in enumerate(pairwise((*earlier, start))):
-                after = replace(
+        if sound.cuts:
+            trill, ticks = sound.trill, (sound.start, *sound.cuts)
+            pitches = sound.pitch, sound.pitch if trill is None else trill
+            first = sound.stretches[0]
+            into, between, out = (_sliding(first, flags) for flags in (0xF0, 0xC0, 0xCF))
+            sound.cuts, sound.trill = (), None
+            for place, (start, end) in enumerate(pairwise(ticks)):
+                strike = replace(
                     sound,
                     pitch=pitches[place % 2],
-                    start=begin,
+                    start=start,
                     end=end,
-                    after=after,
-                    slurred=sound.slurred or place > 0,
+                    stretches=[between if place else into],
                 )
-                yield after
-            if earlier:
-                sound.pitch, sound.start = pitches[len(earlier) % 2], start
-                sound.after, sound.slurred = after, True
+                yield strike
+                sound.after, sound.slurred = (None, False) if trill is None else (strike, True)
+            sound.pitch, sound.start = pitches[(len(ticks) - 1) % 2], ticks[-1]
+            sound.stretches[0] = out
         yield sound
+
+
+def _sliding(stretch: _Stretch, flags: int) -> _Stretch:
+    """The same with only these of its note's slides."""
+    note = stretch.note
+    return _Stretch(note.model_copy(update={"slide": note.slide & flags}), stretch.slot)
 
 
 # The converter

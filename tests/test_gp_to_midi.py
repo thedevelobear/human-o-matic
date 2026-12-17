@@ -930,6 +930,27 @@ def test_keys_come_before_their_notes_and_are_let_go_before_the_next_without_the
     assert ended == [(1920, {28, 52, 59, 103, 104}), (2880, {57, 104}), (BAR, {33, 52, 103})]
 
 
+def test_a_key_changes_no_strike_of_a_tremolo_beside_its_note() -> None:
+    """The tremolo's second beat is struck with the muted note, then once more without it."""
+    picked = (beat("Half", note(4, 5), tremolo="1/2"), beat("Half"))
+    muted = (beat("Quarter"), beat("Quarter", *[note(s, 3, palm_muted=True) for s in (0, 1)]))
+    read = song(
+        track("Guitar", "electricGuitar", GUITAR, (Bar(voices=(picked, muted, None, None)),))
+    )
+    keys, played, said = through_odin(read)
+    assert [n[1] for n in played if n[0] == 76] == [0, 480, 960, 1440]
+    assert keys == [(28, 960, 1440, 100)]
+    assert said == [module.ONE_KEY]
+
+
+def test_only_the_first_strike_of_a_tremolo_slides_in_and_only_the_last_slides_out() -> None:
+    picked = beat("Quarter", note(2, 5, slide=16 + 4), tremolo="1/4")
+    keys, played, said = through_odin(guitar(picked, beat("Half")))
+    assert [n[1] for n in played] == [0, 240, 480, 720]
+    assert [n[:3] for n in keys] == [(3, 0, 240), (1, 720, 960)]
+    assert said == []
+
+
 def test_notes_that_ask_for_two_techniques_play_one_and_are_listed() -> None:
     _, _, said = through_odin(guitar(beat("Quarter", note(2, 7, slide=16 + 4))))
     assert said == [module.ONE_TECHNIQUE]
