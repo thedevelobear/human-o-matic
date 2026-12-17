@@ -6,7 +6,7 @@ from bisect import bisect_left
 from collections.abc import Mapping
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal
 
 import numpy as np
 import pytest
@@ -40,14 +40,14 @@ from human_o_matic.guitarpro.gpif import (
     Song,
     Staff,
     Tempo,
-    Track,
+    Voice,
     read_gp,
 )
 from human_o_matic.guitarpro.guitars import guitars
 from human_o_matic.guitarpro.to_midi import Change, Choice, Drums, harmonic_pitch, to_midi
 from human_o_matic.maps.loader import built_in_maps, find_kit
 from human_o_matic.midi.io import MidiSong, parse_midi
-from human_o_matic.midi.tempo import META_TEMPO, META_TIME_SIGNATURE, tempo_map
+from human_o_matic.midi.tempo import META_TEMPO, META_TIME_SIGNATURE, FloatArray, tempo_map
 from human_o_matic.normalize.answers import AnswerError
 from human_o_matic.normalize.pipeline import normalize
 from midi_files import messages
@@ -316,9 +316,9 @@ def test_the_wheel_costs_nothing_for_ties_with_no_time_of_their_own(
     calls: list[int] = []
     interp = np.interp
 
-    def counted(x: Any, *points: Any) -> Any:
+    def counted(x: FloatArray, shares: list[float], semitones: list[float]) -> FloatArray:
         calls.append(len(x))
-        return interp(x, *points)
+        return interp(x, shares, semitones)
 
     monkeypatch.setattr(np, "interp", counted)
     bent = {"bend": curve(0, 0, 50, 50, 50, 100, 100), "slide": 16 + 8}
@@ -1090,24 +1090,30 @@ def test_a_note_odin_iii_would_take_for_a_key_is_refused_by_bar(pitch: int, play
         to_midi(read, {0: ODIN})
 
 
-def _in_reach(value: Any) -> Any:
-    """A song, or a part of one, with every pitch moved to one that Odin III plays."""
-    if isinstance(value, tuple):
-        return tuple(_in_reach(item) for item in cast("tuple[object, ...]", value))
-    if isinstance(value, Note):
-        # A natural harmonic is sent up to two octaves above its open string.
-        natural = value.harmonic and value.harmonic_type in (None, "Natural")
-        moved: dict[str, Any] = {"midi": 24 + value.midi % (41 if natural else 65)}
-        if natural:
-            moved["fret"] = 0
-        if value.trill is not None:
-            moved["trill"] = 24 + value.trill % 65
-        return value.model_copy(update=moved)
-    parts = {Song: "tracks", Track: "staves", Staff: "bars", Bar: "voices", Beat: "notes"}
-    name = parts.get(type(value))
-    return (
-        value if name is None else value.model_copy(update={name: _in_reach(getattr(value, name))})
-    )
+def _moved(note: Note) -> Note:
+    """With its pitches moved to ones that Odin III plays."""
+    # A natural harmonic is sent up to two octaves above its open string.
+    natural = note.harmonic and note.harmonic_type in (None, "Natural")
+    moved = {"midi": 24 + note.midi % (41 if natural else 65)}
+    if natural:
+        moved["fret"] = 0
+    if note.trill is not None:
+        moved["trill"] = 24 + note.trill % 65
+    return note.model_copy(update=moved)
+
+
+def _in_reach(read: Song) -> Song:
+    def voice(beats: Voice | None) -> Voice | None:
+        return beats and tuple(
+            b.model_copy(update={"notes": tuple(map(_moved, b.notes))}) for b in beats
+        )
+
+    def staff(each: Staff) -> Staff:
+        bars = (b.model_copy(update={"voices": tuple(map(voice, b.voices))}) for b in each.bars)
+        return each.model_copy(update={"bars": tuple(bars)})
+
+    tracks = (t.model_copy(update={"staves": tuple(map(staff, t.staves))}) for t in read.tracks)
+    return read.model_copy(update={"tracks": tuple(tracks)})
 
 
 @given(read=songs(), reach=st.sampled_from((True, True, True, False)))
