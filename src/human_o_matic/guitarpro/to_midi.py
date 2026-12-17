@@ -13,7 +13,7 @@ import math
 import re
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from itertools import accumulate, pairwise, zip_longest
@@ -37,6 +37,7 @@ from human_o_matic.guitarpro.gpif import (
 )
 from human_o_matic.guitarpro.guitars import Guitar
 from human_o_matic.instruments.additions import FLAM_MS
+from human_o_matic.maps.convert import DROP
 from human_o_matic.maps.kit import DrumKit
 from human_o_matic.maps.loader import find_kit
 from human_o_matic.midi import io as midi
@@ -177,28 +178,35 @@ class Converted:
     """A drum track with open questions has none."""
     changes: tuple[Change, ...]
     drums: dict[int, RemapReport]
-    """How each drum track's notes were placed in its kit."""
+    """How each drum track's notes were placed in its kit, before those that met were made one."""
     decisions: dict[int, tuple[DecisionRequest, ...]]
     """What each drum track's kit can't play, asked as a remap asks it."""
+    refused: dict[int, str]
+    """Why each guitar track with a note its guitar can't play has no file."""
 
 
 def to_midi(song: Song, choices: Mapping[int, Choice]) -> Converted:
     """The files of the tracks in `choices`, by their index in the song. Any other is skipped.
 
-    Raises `GpFileError` for a song no MIDI file can hold, or a note its guitar can't play,
-    `AnswerError` or `ValueError` for an answer its drums don't fit, and `ValueError` for a track
-    that isn't in the song or a drum track without a kit, or a kit without a drum track.
+    Raises `GpFileError` for a song no MIDI file can hold, `AnswerError` or `ValueError` for an
+    answer its drums don't fit, and `ValueError` for a track that isn't in the song or a drum track
+    without a kit, or a kit without a drum track.
     """
     converter = _Converter(song)
     files: dict[int, bytes] = {}
     reports: dict[int, RemapReport] = {}
     decisions: dict[int, tuple[DecisionRequest, ...]] = {}
+    refused: dict[int, str] = {}
     for index, choice in sorted(choices.items()):
         if not 0 <= index < len(song.tracks):
             raise ValueError(f"the song has no track {index + 1}")
         if (song.tracks[index].instrument == "drumKit") != isinstance(choice, Drums):
             raise ValueError(f"track {index + 1} and what plays it aren't both drums")
-        found = converter.file(index, choice)
+        try:
+            found = converter.file(index, choice)
+        except _OutOfReachError as error:
+            refused[index] = str(error)
+            continue
         if isinstance(choice, Drums) and found.notes:
             remapped = remap(
                 found,
@@ -208,14 +216,32 @@ def to_midi(song: Song, choices: Mapping[int, Choice]) -> Converted:
                 unmapped=choice.unmapped,
                 substitutions=choice.substitutions,
             )
-            found, reports[index] = remapped.song, remapped.report
+            reports[index] = remapped.report
             if remapped.decisions:
-                decisions[index] = remapped.decisions
+                decisions[index] = tuple(_asked(request) for request in remapped.decisions)
                 continue
+            converter.list_swaps(index, found, choice, remapped.report)
+            found = replace(remapped.song, notes=converter.met(index, remapped.song.notes))
         files[index] = midi.midi_bytes(found)
     return Converted(
-        files=files, changes=converter.log.changes(), drums=reports, decisions=decisions
+        files=files,
+        changes=converter.log.changes(),
+        drums=reports,
+        decisions=decisions,
+        refused=refused,
     )
+
+
+class _OutOfReachError(GpFileError):
+    """A note of a track is outside its guitar's range."""
+
+
+def _asked(request: DecisionRequest) -> DecisionRequest:
+    """A drum track's request, without the other kit to read the file with that a remap offers:
+    Guitar Pro has one."""
+    if request.kind != "unmapped_notes":
+        return request
+    return request.model_copy(update={"message": UNNAMED_DRUMS, "answer_with": ("unmapped",)})
 
 
 class _Log:
@@ -400,6 +426,11 @@ RASGUEADO = "A rasgueado is played as one brush"
 TRILL_SPEED = "A trill's own speed isn't read: it is played in 32nds"
 NO_DRUM = "A drum sound with no number is left out"
 NO_FLAM = "A drum's grace hit has no room before the song's first beat"
+MET = "Drums struck at once that the kit plays with one note are one note, the louder"
+UNNAMED_DRUMS = (
+    "This app has no name for some of the track's drum sounds, given here by their numbers in "
+    "Guitar Pro. What does each play?"
+)
 NO_TARGET = "A slide with no note to slide to isn't played"
 WIDE_SLIDE = "A slide is wider than the pitch wheel's range: the next note is struck anew"
 WIDE_BEND = "A bend stops at the end of the pitch wheel's range"
@@ -617,10 +648,39 @@ class _Converter:
             format=0,
             ppq=PPQ,
             source_ppq=PPQ,
-            notes=tuple(sorted(notes, key=lambda note: (note.start, note.order))),
+            notes=_in_order(notes),
             events=tuple(sorted(events, key=lambda event: event.tick)),
             track_ends=(self.starts[-1],),
         )
+
+    # Drums, once a kit plays them
+
+    def list_swaps(
+        self, index: int, read: midi.MidiSong, choice: Drums, report: RemapReport
+    ) -> None:
+        """List the drums that the kit plays as others, and those left out."""
+        source = find_kit(DRUMS_KIT)
+        played = {row.source: row.target for row in report.conversion.changed}
+        bars: defaultdict[tuple[int, int, int], set[int]] = defaultdict(set)
+        for note in read.notes:
+            bars[note.pitch, note.velocity, note.channel].add(self._bar(note))
+        for (pitch, velocity, channel), found in bars.items():
+            names = [m.articulation.name for m in source.read(pitch, velocity, channel)]
+            name = "|".join(names) or choice.unmapped[pitch]
+            target = played.get(name)
+            if name == DROP:
+                name, target = f"Drum sound {pitch}", DROP
+            if target is not None:
+                what = "left out" if target == DROP else f"played as {target}"
+                for bar in found:
+                    self.log.add(f"{name} is {what}", index, bar)
+
+    def met(self, index: int, notes: Iterable[midi.Note]) -> tuple[midi.Note, ...]:
+        """The notes as their kit plays them, where those of several drums can be on one pitch."""
+        return _in_order(self._once(index, [(note, self._bar(note)) for note in notes], MET))
+
+    def _bar(self, note: midi.Note) -> int:
+        return bisect_right(self.starts, note.start) - 1
 
     # What every file says
 
@@ -869,40 +929,50 @@ class _Converter:
         one's string. At one tick they go from the lowest string up, each key just before its
         note."""
         # A string's key has no bar, since two at once are nothing to list.
-        found: list[tuple[int, int, int, int, int, int | None]] = []
+        found: list[tuple[midi.Note, int | None]] = []
+
+        def made(pitch: int, start: int, end: int, velocity: int, order: int) -> midi.Note:
+            return midi.Note(
+                track=0,
+                channel=channel,
+                pitch=pitch,
+                start=start,
+                end=max(end, start + 1),
+                velocity=velocity,
+                order=order,
+            )
+
         for sound in sounds:
             order = 2 - 2 * min(sound.number, MAX_STRINGS) + 2 * MAX_STRINGS
             ends = pairwise((sound.start, *sound.cuts, sound.end))
             for place, (start, end) in enumerate(ends):
                 other = place % 2 and sound.trill is not None
                 pitch = sound.trill if other and sound.trill is not None else sound.pitch
-                end = max(end, start + 1)
-                found.append((pitch, start, end, sound.velocity, order, sound.bar))
+                found.append((made(pitch, start, end, sound.velocity, order), sound.bar))
             if guitar is not None and 1 <= sound.number <= len(guitar.strings):
-                key, end = guitar.strings[sound.number - 1], max(sound.end, sound.start + 1)
-                found.append((key, sound.start, end, KEY_VELOCITY, order - 1, None))
-        found.sort(key=lambda item: item[:5])
+                key = guitar.strings[sound.number - 1]
+                found.append((made(key, sound.start, sound.end, KEY_VELOCITY, order - 1), None))
+        return self._once(index, found, UNISON)
+
+    def _once(
+        self, index: int, found: list[tuple[midi.Note, int | None]], what: str
+    ) -> list[midi.Note]:
+        """The notes with each pitch sounding once at a time. Of those struck at once on one, the
+        loudest stays, as long as the longest, which is listed as `what` in the bar it came with. A
+        note ends where its pitch is struck again."""
+        found.sort(key=lambda item: _by_pitch(item[0]))
         notes: list[midi.Note] = []
-        for pitch, start, end, velocity, order, bar in found:
-            last = notes[-1] if notes and notes[-1].pitch == pitch else None
-            if last is not None and last.start == start:
-                if bar is not None:
-                    self.log.add(UNISON, index, bar)
-                velocity = max(velocity, last.velocity)
-                notes.pop()
-            elif last is not None and last.end > start:
-                notes[-1] = replace(last, end=start)
-            notes.append(
-                midi.Note(
-                    track=0,
-                    channel=channel,
-                    pitch=pitch,
-                    start=start,
-                    end=end,
-                    velocity=velocity,
-                    order=order,
-                )
-            )
+        for note, bar in found:
+            last = notes[-1] if notes else None
+            if last is not None and (last.channel, last.pitch) == (note.channel, note.pitch):
+                if last.start == note.start:
+                    if bar is not None:
+                        self.log.add(what, index, bar)
+                    note = replace(note, velocity=max(note.velocity, last.velocity))
+                    notes.pop()
+                elif last.end > note.start:
+                    notes[-1] = replace(last, end=note.start)
+            notes.append(note)
         return notes
 
     # A guitar's keyswitches
@@ -918,7 +988,7 @@ class _Converter:
             sound.pitch += guitar.transpose
             if not guitar.lowest <= sound.pitch <= guitar.highest:
                 name = self.song.tracks[index].name[:MAX_NAME]
-                raise GpFileError(
+                raise _OutOfReachError(
                     f"{guitar.name} can't play a note in bar {sound.bar + 1} of {name}: it would "
                     f"be note {sound.pitch}, outside {guitar.lowest} to {guitar.highest}"
                 )
@@ -1056,6 +1126,14 @@ class _Converter:
             if now and (after is None or back < following):
                 now = 0
                 yield _bend(back, now)
+
+
+def _by_pitch(note: midi.Note) -> tuple[int, ...]:
+    return note.channel, note.pitch, note.start, note.end, note.velocity, note.order
+
+
+def _in_order(notes: Iterable[midi.Note]) -> tuple[midi.Note, ...]:
+    return tuple(sorted(notes, key=lambda note: (note.start, note.order)))
 
 
 def _meta(tick: int, kind: int, data: bytes) -> midi.Event:
