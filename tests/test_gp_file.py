@@ -33,16 +33,20 @@ from gp_files import (
 from human_o_matic.guitarpro import gpif
 from human_o_matic.guitarpro.gpif import (
     MAX_EVENTS,
+    MAX_TRACKS,
     MAX_UNZIPPED,
+    MAX_X_PROPERTIES,
     MAX_ZIPPED,
     SCORE,
     Bar,
     Beat,
     Curve,
+    Fermata,
     GpFileError,
     MasterBar,
     Note,
     Rhythm,
+    Section,
     Song,
     Staff,
     Tempo,
@@ -181,6 +185,26 @@ def test_an_empty_text_is_kept() -> None:
     assert voice[0].free_text == ""
 
 
+def test_swing_a_pickup_bar_a_section_and_fermatas_are_read() -> None:
+    """In the form alphaTab's source gives them. No file Guitar Pro saved has one."""
+    marks = """<Section><Letter><![CDATA[A]]></Letter><Text><![CDATA[Verse]]></Text></Section>
+    <TripletFeel>Triplet8th</TripletFeel>
+    <Fermatas><Fermata><Type>Medium</Type><Length>0.5</Length><Offset>1/4</Offset></Fermata>
+    </Fermatas><Bars>"""
+    xml = score(master_bars=MASTER_BAR.replace("<Bars>", marks))
+    read, unread = read_gp(zipped(xml.replace("<MasterTrack>", "<MasterTrack><Anacrusis />")))
+    assert read.anacrusis
+    assert read.master_bars == (
+        MasterBar(
+            section=Section(letter="A", text="Verse"),
+            triplet_feel="Triplet8th",
+            fermatas=(Fermata(type="Medium", length=0.5, offset="1/4"),),
+        ),
+    )
+    assert unread == ()
+    assert not read_gp(zipped(score()))[0].anacrusis
+
+
 # What a read reports
 
 
@@ -211,6 +235,11 @@ def test_an_empty_text_is_kept() -> None:
             score(master_bars=MASTER_BAR.replace("<Bars>", "<FreeTime /><Bars>")),
             Unread(what="FreeTime", bars=(0,)),
             id="master bar",
+        ),
+        pytest.param(
+            score(master_bars=MASTER_BAR.replace("<Bars>", "<TripletFeel>New</TripletFeel><Bars>")),
+            Unread(what="TripletFeel New", bars=(0,)),
+            id="new swing",
         ),
         pytest.param(
             score(bars=BAR.replace("<Voices>", "<Ottavia>8va</Ottavia><Voices>")),
@@ -433,6 +462,20 @@ def test_a_small_file_that_plays_too_many_notes_is_refused() -> None:
     )
     with pytest.raises(GpFileError, match=TOO_MANY):
         read_gp(zipped(xml))
+
+
+def test_too_many_tracks_are_refused() -> None:
+    lead = track("Lead", "electricGuitar", GUITAR, (bar(),))
+    assert len(read_gp(write_gp(song(*[lead] * MAX_TRACKS)))[0].tracks) == MAX_TRACKS
+    with pytest.raises(GpFileError, match="over 64 tracks"):
+        read_gp(write_gp(song(*[lead] * (MAX_TRACKS + 1))))
+
+
+def test_a_beat_with_too_many_extended_properties_is_refused() -> None:
+    more = '<XProperty id="687935489"><Int>60</Int></XProperty>' * (MAX_X_PROPERTIES + 1)
+    beats = BEATS.replace("<Notes>", f"<XProperties>{more}</XProperties><Notes>")
+    with pytest.raises(GpFileError, match="XProperties"):
+        read_gp(zipped(score(beats=beats)))
 
 
 def test_too_many_empty_bars_are_refused() -> None:
@@ -726,6 +769,17 @@ def songs(draw: st.DrawFn) -> Song:
         accidental_count=st.integers(-7, 7),
         mode=st.sampled_from(("Major", "Minor")),
         transpose_as=_maybe(st.just("Sharps")),
+        section=_maybe(_made(Section, letter=TEXT, text=TEXT)),
+        triplet_feel=_maybe(st.sampled_from(("NoTripletFeel", "Triplet8th", "Scottish16th"))),
+        fermatas=st.lists(
+            _made(
+                Fermata,
+                type=_maybe(st.sampled_from(("Short", "Medium", "Long"))),
+                length=POINT,
+                offset=st.sampled_from(("", "0/1", "3/4")),
+            ),
+            max_size=2,
+        ).map(tuple),
     )
     tempos = _made(
         Tempo,
@@ -741,6 +795,7 @@ def songs(draw: st.DrawFn) -> Song:
         tracks=tuple(draw(st.lists(tracks, min_size=1, max_size=3))),
         master_bars=tuple(draw(st.lists(master_bars, min_size=count, max_size=count))),
         tempos=tuple(draw(st.lists(tempos, max_size=2))),
+        anacrusis=draw(st.booleans()),
     )
 
 

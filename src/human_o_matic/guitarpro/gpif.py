@@ -6,10 +6,11 @@ under the file's own names, so `Beat.fadding` is the file's `Fadding`. Guitar Pr
 specification: the names are those of real files and of alphaTab's source, as section 10 of
 `docs/plans/2026-12-17-guitar-pro.md` lists them.
 
-A read keeps the music: bars, voices, beats, notes, every technique, tunings, the tempo map, keys
-and time signatures. It passes over what no conversion uses (`PASSED_OVER`): how the score looks and
-sounds in Guitar Pro, a track's changes of sound in the middle of the song included, and its title,
-artist, album and credits. Everything else it doesn't know it gives as `Unread`.
+A read keeps the music: bars, voices, beats, notes, every technique, tunings, the tempo map, keys,
+time signatures, swing, a pickup bar, fermatas and sections. It passes over what no conversion uses
+(`PASSED_OVER`): how the score looks and sounds in Guitar Pro, a track's changes of sound in the
+middle of the song included, and its title, artist, album and credits. Everything else it doesn't
+know it gives as `Unread`.
 `ConcertPitch` and `TransposedPitch` only spell a note's `Midi`, so they are passed over too, and
 written with sharps.
 
@@ -48,6 +49,11 @@ MAX_EVENTS = 1_000_000
 one long voice from every bar, so the size of the file alone doesn't bound the work. The largest
 real song has under 20,000."""
 MAX_STRINGS = 16
+MAX_TRACKS = 64
+"""Each track becomes a row on the page and a file. The largest real song has 14."""
+MAX_X_PROPERTIES = 64
+"""The most extended properties of a beat or a note, since they are read each time it is played.
+Real ones have two at most."""
 
 SCORE = "Content/score.gpif"
 KNOWN_ENTRIES = {
@@ -173,6 +179,7 @@ type Steps = Annotated[int, Field(ge=-127, le=127)]
 type Count = Annotated[int, Field(ge=1, le=128)]
 """A number of a time signature or a tuplet."""
 type Amount = Annotated[float, Field(ge=-10_000, le=10_000)]
+type XProperties = Annotated[tuple[XProperty, ...], Field(max_length=MAX_X_PROPERTIES)]
 type Strength = Literal["Slight", "Wide"]
 type Direction = Literal["Up", "Down"]
 
@@ -262,7 +269,7 @@ class Note(_Part):
     vibrato: Strength | None = None
     trill: Midi | None = None
     """The pitch it alternates with."""
-    x_properties: tuple[XProperty, ...] = ()
+    x_properties: XProperties = ()
 
 
 class Beat(_Part):
@@ -289,7 +296,7 @@ class Beat(_Part):
     wah: Literal["Open", "Closed"] | None = None
     golpe: Literal["Finger", "Thumb"] | None = None
     free_text: str | None = None
-    x_properties: tuple[XProperty, ...] = ()
+    x_properties: XProperties = ()
 
 
 type Voice = tuple[Beat, ...]
@@ -322,6 +329,20 @@ class Track(_Part):
     staves: tuple[Staff, ...]
 
 
+class Section(_Part):
+    """A part of the song, from its bar on, such as A, Verse."""
+
+    letter: str = ""
+    text: str = ""
+
+
+class Fermata(_Part):
+    type: Literal["Short", "Medium", "Long"] | None = None
+    length: Amount | None = None
+    offset: str = ""
+    """Where it is in the bar, as a fraction."""
+
+
 class MasterBar(_Part):
     """What every track's bar shares."""
 
@@ -330,6 +351,22 @@ class MasterBar(_Part):
     """Sharps when positive, flats when negative."""
     mode: str = "Major"
     transpose_as: str | None = None
+    section: Section | None = None
+    """Set where a section starts."""
+    triplet_feel: (
+        Literal[
+            "NoTripletFeel",
+            "Triplet8th",
+            "Triplet16th",
+            "Dotted8th",
+            "Dotted16th",
+            "Scottish8th",
+            "Scottish16th",
+        ]
+        | None
+    ) = None
+    """How its pairs of eighths or of sixteenths are swung."""
+    fermatas: tuple[Fermata, ...] = ()
 
 
 class Tempo(_Part):
@@ -354,6 +391,8 @@ class Song(_Part):
     tracks: tuple[Track, ...]
     master_bars: tuple[MasterBar, ...]
     tempos: tuple[Tempo, ...]
+    anacrusis: bool = False
+    """The first bar is a pickup, which lasts as long as its beats."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -487,10 +526,12 @@ class _Reader:
         known = {"MasterTrack", "Tracks", "MasterBars", "Bars", "Voices", "Beats", "Notes"}
         self._report(_unknown(self.score, known | {"Rhythms"}))
         master_track = _child(self.score, "MasterTrack")
-        self._report(_unknown(master_track, {"Tracks", "Automations"}))
+        self._report(_unknown(master_track, {"Tracks", "Automations", "Anacrusis"}))
         order = _ids(master_track, "Tracks")
         if sorted(order) != sorted(self.tracks.items) or not order:
             raise GpFileError("the score's list of tracks doesn't match its tracks")
+        if len(order) > MAX_TRACKS:
+            raise GpFileError(f"the song has over {MAX_TRACKS} tracks")
         tracks = [self.tracks.get(track) for track in order]
         staves = [track.findall("Staves/Staff") for track in tracks]
         track_of = [index for index, found in enumerate(staves) for _ in found]
@@ -523,6 +564,7 @@ class _Reader:
             ),
             master_bars=tuple(master_bars),
             tempos=self._tempos(master_track, len(master_bars)),
+            anacrusis=master_track.find("Anacrusis") is not None,
         )
         unread = (
             Unread(what=what, track=track, bars=tuple(sorted(bars)))
@@ -555,14 +597,35 @@ class _Reader:
             _refuse("an alternate ending", index)
         if element.find("Directions/Jump") is not None:
             _refuse("a jump", index)
-        known = {"Key", "Time", "Bars", "XProperties", "Repeat"}
+        known = {
+            "Key",
+            "Time",
+            "Bars",
+            "XProperties",
+            "Repeat",
+            "Section",
+            "TripletFeel",
+            "Fermatas",
+        }
         _, others = _x_properties(element.find("XProperties"))
         others |= _unknown(element, known)
-        key = element.find("Key")
-        fields: dict[str, object] = {"Time": tuple(_text(element, "Time").split("/", 2))}
+        key, section = element.find("Key"), element.find("Section")
+        feel = element.findtext("TripletFeel")
+        where = f"bar {index + 1}"
+        fields: dict[str, object] = {
+            "Time": tuple(_text(element, "Time").split("/", 2)),
+            "Fermatas": tuple(
+                _part(Fermata, _texts(fermata), f"{where}'s fermata", others)
+                for fermata in element.iterfind("Fermatas/Fermata")
+            ),
+        }
         if key is not None:
-            fields |= {child.tag: child.text or "" for child in key}
-        part = _part(MasterBar, fields, f"bar {index + 1}", others)
+            fields |= _texts(key)
+        if section is not None:
+            fields["Section"] = _part(Section, _texts(section), f"{where}'s section", others)
+        if feel is not None:
+            fields["TripletFeel"] = feel
+        part = _part(MasterBar, fields, where, others)
         self._report(others, None, index)
         return part
 
@@ -745,6 +808,11 @@ def _child(element: Element, tag: str) -> Element:
 
 def _text(element: Element, path: str) -> str:
     return element.findtext(path) or ""
+
+
+def _texts(element: Element) -> dict[str, object]:
+    """Each child's text, by its name."""
+    return {child.tag: child.text or "" for child in element}
 
 
 def _unknown(element: Element, known: Container[str]) -> set[str]:
@@ -1006,6 +1074,7 @@ def _score(song: Song) -> str:
             "MasterTrack",
             _tag("Tracks", _joined(range(len(song.tracks)))),
             _tag("Automations", *map(_tempo_xml, song.tempos)),
+            _tag("Anacrusis") if song.anacrusis else "",
         ),
         _tag("AudioTracks"),
         _tag("Tracks", *(_track_xml(track, i) for i, track in enumerate(song.tracks))),
@@ -1145,6 +1214,14 @@ def _tempo_xml(tempo: Tempo) -> str:
 
 def _master_bar_xml(bar: MasterBar, bars: list[int]) -> str:
     transpose_as = _tag("TransposeAs", escape(bar.transpose_as)) if bar.transpose_as else ""
+    section = ""
+    if bar.section is not None:
+        letter, text = _cdata(bar.section.letter), _cdata(bar.section.text)
+        section = _tag("Section", _tag("Letter", letter), _tag("Text", text))
+    fermatas = [
+        _tag("Fermata", *(_value(name, value) for name, value in _set_fields(f, set()).items()))
+        for f in bar.fermatas
+    ]
     return _tag(
         "MasterBar",
         _tag(
@@ -1155,6 +1232,9 @@ def _master_bar_xml(bar: MasterBar, bars: list[int]) -> str:
         ),
         _tag("Time", f"{bar.time[0]}/{bar.time[1]}"),
         _tag("Bars", _joined(bars)),
+        section,
+        _tag("TripletFeel", bar.triplet_feel) if bar.triplet_feel else "",
+        _tag("Fermatas", *fermatas) if fermatas else "",
     )
 
 
