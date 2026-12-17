@@ -30,6 +30,7 @@ from gp_files import (
     track,
     what_it_says,
 )
+from human_o_matic.guitarpro import gpif
 from human_o_matic.guitarpro.gpif import (
     MAX_EVENTS,
     MAX_UNZIPPED,
@@ -217,6 +218,24 @@ def test_an_empty_text_is_kept() -> None:
             id="bar",
         ),
         pytest.param(
+            score(voices='<Voice id="0"><Beats>0 1</Beats><Feathered /></Voice>'),
+            Unread(what="Feathered", track=0, bars=(0,)),
+            id="voice",
+        ),
+        pytest.param(
+            score(
+                tempo="<Value>120 2</Value></Automation><Automation><Type>Tempo</Type>"
+                "<Bar>7</Bar><Position>0</Position><Value>90 2</Value>"
+            ),
+            Unread(what="Automation Tempo", bars=(7,)),
+            id="tempo after the last bar",
+        ),
+        pytest.param(
+            score(notes=NOTE.replace("<Properties>", "<Accent>32</Accent><Properties>")),
+            Unread(what="Accent 32", track=0, bars=(0,)),
+            id="new flag",
+        ),
+        pytest.param(
             score(beats=BEATS.replace("<Notes>", "<DeadSlapped /><Notes>")),
             Unread(what="DeadSlapped", track=0, bars=(0,)),
             id="beat",
@@ -258,6 +277,12 @@ def test_what_the_song_does_not_hold_is_reported(xml: str, expected: Unread) -> 
 def test_every_bar_with_the_same_beat_is_reported_once() -> None:
     xml = score(master_bars=MASTER_BAR * 3, beats=BEATS.replace("<Notes>", "<Slashed /><Notes>"))
     assert read_gp(zipped(xml))[1] == (Unread(what="Slashed", track=0, bars=(0, 1, 2)),)
+
+
+def test_what_is_in_no_bar_is_reported_once() -> None:
+    xml = score(top="<New />" * 3, track="<Automations>" + "<Automation />" * 3 + "</Automations>")
+    unread = Unread(what="New"), Unread(what="Automation ", track=0)
+    assert read_gp(zipped(xml))[1] == unread
 
 
 def test_a_file_in_the_zip_the_app_does_not_know_is_reported() -> None:
@@ -316,11 +341,20 @@ LAUGHS = '<!DOCTYPE GPIF [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">
             "document type",
             id="outside entity",
         ),
+        pytest.param(
+            zipped('<?xml version="1.0" encoding="zzz"?><GPIF />'), "encoding", id="encoding"
+        ),
         pytest.param(b" " * (MAX_ZIPPED + 1), "over 2 MB", id="too big"),
         pytest.param(zipped(b" " * (MAX_UNZIPPED + 1)), "over 32 MB", id="zip bomb"),
         pytest.param(zipped(score(), method=zipfile.ZIP_LZMA), "compressed", id="LZMA"),
         pytest.param(zipped(score(notes="")), "Note '0'", id="no such note"),
         pytest.param(zipped(score(rhythms="")), "Rhythm '0'", id="no such rhythm"),
+        pytest.param(zipped(score(notes=NOTE * 2)), "two Notes", id="one ID twice"),
+        pytest.param(
+            zipped(score().replace("<Tracks><Track", '<Tracks><Track id="0" /><Track')),
+            "two Tracks",
+            id="one track's ID twice",
+        ),
         pytest.param(zipped(score(master_bars="")), "no bars", id="no bars"),
         pytest.param(
             zipped(score(master_bars=MASTER_BAR.replace(">0<", ">0 0<"))), "staff", id="bars"
@@ -335,6 +369,38 @@ LAUGHS = '<!DOCTYPE GPIF [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">
         pytest.param(zipped(score(notes=NOTE.replace(">43<", "><"))), "bad Midi", id="no pitch"),
         pytest.param(
             zipped(score(tempo="<Value>inf 2</Value>")), "tempo has a bad", id="endless tempo"
+        ),
+        pytest.param(
+            zipped(score(master_bars=MASTER_BAR.replace("4/4", f"{10**22}/4"))),
+            "bad Time",
+            id="long bar",
+        ),
+        pytest.param(
+            zipped(
+                score(
+                    rhythms='<Rhythm id="0"><NoteValue>Half</NoteValue>'
+                    f'<PrimaryTuplet num="{10**21}" den="2" /></Rhythm>'
+                )
+            ),
+            "bad PrimaryTuplet",
+            id="tuplet",
+        ),
+        pytest.param(zipped(score(tempo="<Value>1e308 2</Value>")), "bad Bpm", id="fast tempo"),
+        pytest.param(zipped(score(tempo="<Value>1e-320 2</Value>")), "bad Bpm", id="slow tempo"),
+        pytest.param(zipped(score(tempo="<Value>120 7</Value>")), "bad Unit", id="tempo's unit"),
+        pytest.param(
+            zipped(score().replace("<Position>0<", "<Position>5<")), "bad Position", id="position"
+        ),
+        pytest.param(
+            zipped(score(notes=NOTE.replace("<String>0<", "<String>999<"))),
+            "bad String",
+            id="string",
+        ),
+        pytest.param(
+            zipped(score().replace("40 45", "40 " * 20)), "bad Tuning", id="too many strings"
+        ),
+        pytest.param(
+            zipped(score(notes=NOTE.replace("<Fret>3<", "<Fret>999<"))), "bad Fret", id="fret"
         ),
     ],
 )
@@ -353,6 +419,10 @@ def test_the_size_is_counted_and_not_taken_from_the_zip() -> None:
         read_gp(lying)
 
 
+TOO_MANY = "over 1,000,000 bars, beats and notes"
+HALF = MAX_EVENTS // 2 + 1
+
+
 def test_a_small_file_that_plays_too_many_notes_is_refused() -> None:
     """Each bar refers to the same long voice, so the file stays small."""
     beats = 2_000
@@ -361,8 +431,61 @@ def test_a_small_file_that_plays_too_many_notes_is_refused() -> None:
         master_bars=MASTER_BAR * bars,
         voices=f'<Voice id="0"><Beats>{"1 " * beats}</Beats></Voice>',
     )
-    with pytest.raises(GpFileError, match="1,000,000 beats and notes"):
+    with pytest.raises(GpFileError, match=TOO_MANY):
         read_gp(zipped(xml))
+
+
+def test_too_many_empty_bars_are_refused() -> None:
+    """The song's bar counts, and each staff's, though nothing is played in either."""
+    empty = BAR.replace("<Voices>0", "<Voices>-1")
+    with pytest.raises(GpFileError, match=TOO_MANY):
+        read_gp(zipped(score(master_bars=MASTER_BAR * HALF, bars=empty)))
+
+
+@pytest.mark.parametrize("beats", [["9 " * 2 * HALF], ["0 " * HALF, "9 " * HALF]])
+def test_too_many_references_are_refused_before_they_are_followed(beats: list[str]) -> None:
+    """In one beat or over two. Note 9 isn't in the file, which is what following it would say."""
+    xml = score(
+        voices=f'<Voice id="0"><Beats>{" ".join(map(str, range(len(beats))))}</Beats></Voice>',
+        beats="".join(
+            f'<Beat id="{i}"><Rhythm ref="0" /><Notes>{notes}</Notes></Beat>'
+            for i, notes in enumerate(beats)
+        ),
+    )
+    with pytest.raises(GpFileError, match=TOO_MANY):
+        read_gp(zipped(xml))
+
+
+def test_names_left_unread_in_many_beats_count_too() -> None:
+    """A thousand beats share a rhythm with a thousand unknown names, which each beat takes on."""
+    names = "".join(f"<New{i} />" for i in range(1_001))
+    xml = score(
+        voices=f'<Voice id="0"><Beats>{" ".join(map(str, range(1_000)))}</Beats></Voice>',
+        beats="".join(f'<Beat id="{i}"><Rhythm ref="0" /></Beat>' for i in range(1_000)),
+        rhythms=f'<Rhythm id="0"><NoteValue>Half</NoteValue>{names}</Rhythm>',
+    )
+    with pytest.raises(GpFileError, match=TOO_MANY):
+        read_gp(zipped(xml))
+
+
+def test_each_item_is_read_once_however_often_it_is_used(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Otherwise a small file with one large bar, used by every bar, takes minutes."""
+    xml = score(
+        master_bars=MASTER_BAR * 3,
+        voices='<Voice id="0"><Beats>0 1 0 1</Beats></Voice>',
+        beats=BEATS.replace("<Notes>0<", "<Notes>0 0<"),
+    )
+    get = gpif._Items.get
+    read: list[tuple[str, str]] = []
+
+    def counted(items: gpif._Items, item: str) -> Element:
+        read.append((items.kind, item))
+        return get(items, item)
+
+    monkeypatch.setattr(gpif._Items, "get", counted)
+    read_gp(zipped(xml))
+    once = [("Track", "0"), ("Bar", "0"), ("Voice", "0"), ("Beat", "0"), ("Beat", "1")]
+    assert sorted(read) == sorted([*once, ("Note", "0"), ("Rhythm", "0")])
 
 
 @given(data=st.data())

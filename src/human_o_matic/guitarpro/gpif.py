@@ -7,8 +7,9 @@ specification: the names are those of real files and of alphaTab's source, as se
 `docs/plans/2026-12-17-guitar-pro.md` lists them.
 
 A read keeps the music: bars, voices, beats, notes, every technique, tunings, the tempo map, keys
-and time signatures. It passes over how the score looks and sounds in Guitar Pro (`PASSED_OVER`),
-and gives everything else it doesn't know as `Unread`, so nothing is dropped silently.
+and time signatures. It passes over what no conversion uses (`PASSED_OVER`): how the score looks and
+sounds in Guitar Pro, a track's changes of sound in the middle of the song included, and its title,
+artist, album and credits. Everything else it doesn't know it gives as `Unread`.
 `ConcertPitch` and `TransposedPitch` only spell a note's `Midi`, so they are passed over too, and
 written with sharps.
 
@@ -24,7 +25,7 @@ import tomllib
 import zipfile
 import zlib
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Container, Iterable, Mapping
 from dataclasses import dataclass
 from functools import cache
 from io import BytesIO
@@ -43,8 +44,10 @@ from human_o_matic.resources import data_dir
 MAX_ZIPPED = 2 * 1024 * 1024
 MAX_UNZIPPED = 32 * 1024 * 1024
 MAX_EVENTS = 1_000_000
-"""The most beats and notes a song plays. A few bytes can refer to one long voice from every bar,
-so the size of the file alone doesn't bound the work. The largest real song has under 20,000."""
+"""The most bars, beats and notes a song plays, each staff's bars counted. A few bytes can refer to
+one long voice from every bar, so the size of the file alone doesn't bound the work. The largest
+real song has under 20,000."""
+MAX_STRINGS = 16
 
 SCORE = "Content/score.gpif"
 KNOWN_ENTRIES = {
@@ -104,7 +107,9 @@ PASSED_OVER = {
     "ConcertPitch",
     "TransposedPitch",
 }
-"""What a read leaves out without saying so: how the score looks and sounds in Guitar Pro."""
+"""What a read leaves out without saying so, since no conversion uses it: how the score looks and
+sounds in Guitar Pro, and its title, artist, album and credits, in `Score`. A track's changes of
+sound, its `Sound` automations, are left out the same way."""
 
 OFTEN_EMPTY = {
     "AudioTracks",
@@ -138,6 +143,8 @@ NOTE_PROPERTIES = {
     "Tapped": "Enable",
 }
 """The note's fields the file keeps as a `Property`, each with the tag of its value."""
+FLAGS = {"Accent", "Slide"}
+"""The note's fields that are words added up as a number."""
 
 BEAT_PROPERTIES = {
     "Brush": "Direction",
@@ -159,8 +166,13 @@ type XProperty = tuple[str, str, str]
 """An extended property: its ID, the tag of its value and the value. Guitar Pro keeps a brush's
 length and a trill's speed in them, so each is kept as it is."""
 
+# No number is left without a limit: a hostile one would otherwise reach whatever reads the song.
 type Midi = Annotated[int, Field(ge=0, le=127)]
-type Count = Annotated[int, Field(ge=1)]
+type Steps = Annotated[int, Field(ge=-127, le=127)]
+"""So many frets, semitones, octaves, sharps or flats."""
+type Count = Annotated[int, Field(ge=1, le=128)]
+"""A number of a time signature or a tuplet."""
+type Amount = Annotated[float, Field(ge=-10_000, le=10_000)]
 type Strength = Literal["Slight", "Wide"]
 type Direction = Literal["Up", "Down"]
 
@@ -202,13 +214,13 @@ class Curve(_Part):
     """The points of a bend or of the tremolo bar. A value of 100 is a whole tone, and an offset is
     a percentage of the length. The middle value is held between the two middle offsets."""
 
-    origin_value: float | None = None
-    origin_offset: float | None = None
-    middle_value: float | None = None
-    middle_offset1: float | None = None
-    middle_offset2: float | None = None
-    destination_value: float | None = None
-    destination_offset: float | None = None
+    origin_value: Amount | None = None
+    origin_offset: Amount | None = None
+    middle_value: Amount | None = None
+    middle_offset1: Amount | None = None
+    middle_offset2: Amount | None = None
+    destination_value: Amount | None = None
+    destination_offset: Amount | None = None
 
 
 class Note(_Part):
@@ -217,15 +229,15 @@ class Note(_Part):
     midi: Midi
     """The pitch as it sounds, of the fretted note for a harmonic. On a drum track, the drum's
     number in Guitar Pro's own list."""
-    string: int | None = Field(default=None, ge=0)
+    string: int | None = Field(default=None, ge=0, lt=MAX_STRINGS)
     """Counted from 0, the lowest."""
-    fret: int | None = None
+    fret: Steps | None = None
     """Below 0 where a track was tuned up under notes it already had, as a real file has."""
-    instrument_articulation: int = Field(default=0, ge=0)
+    instrument_articulation: int = Field(default=0, ge=0, le=999)
     """The drum's place in its track's `articulations`. 0 on any other track."""
     tie_origin: bool = False
     tie_destination: bool = False
-    accent: int = 0
+    accent: int = Field(default=0, ge=0, le=31)
     """Flags: 1 staccato, 2 staccatissimo, 4 heavy accent, 8 accent, 16 tenuto."""
     anti_accent: Literal["Normal"] | None = None
     """A ghost note."""
@@ -237,14 +249,14 @@ class Note(_Part):
     hopo_destination: bool = False
     tapped: bool = False
     left_hand_tapped: bool = False
-    slide: int = 0
+    slide: int = Field(default=0, ge=0, le=255)
     """Flags: 1 shift, 2 legato, 4 out downwards, 8 out upwards, 16 in from below, 32 in from
     above, 64 pick scrape down, 128 pick scrape up."""
     harmonic: bool = False
     harmonic_type: (
         Literal["NoHarmonic", "Natural", "Artificial", "Pinch", "Tap", "Semi", "Feedback"] | None
     ) = None
-    harmonic_fret: float | None = None
+    harmonic_fret: Amount | None = None
     bended: bool = False
     bend: Curve | None = None
     vibrato: Strength | None = None
@@ -291,9 +303,9 @@ class Bar(_Part):
 
 
 class Staff(_Part):
-    tuning: tuple[Midi, ...]
+    tuning: tuple[Midi, ...] = Field(max_length=MAX_STRINGS)
     """Each string's open pitch, from the lowest. All 0 on a drum track."""
-    capo_fret: int = Field(default=0, ge=0)
+    capo_fret: Midi = 0
     bars: tuple[Bar, ...]
     """One for each of the song's `master_bars`."""
 
@@ -302,10 +314,10 @@ class Track(_Part):
     name: str
     instrument: str
     """Guitar Pro's type of instrument, such as `electricGuitar`, and `drumKit` for drums."""
-    articulations: tuple[int | None, ...] = (None,)
+    articulations: tuple[Midi | None, ...] = (None,)
     """On a drum track, the number of each drum sound it has, which the `guitar-pro` map names."""
-    chromatic: int = 0
-    octave: int = 0
+    chromatic: Steps = 0
+    octave: Steps = 0
     """With `chromatic`, how far from its sound the score is written: -1 for a guitar."""
     staves: tuple[Staff, ...]
 
@@ -314,7 +326,7 @@ class MasterBar(_Part):
     """What every track's bar shares."""
 
     time: tuple[Count, Count] = (4, 4)
-    accidental_count: int = 0
+    accidental_count: Steps = 0
     """Sharps when positive, flats when negative."""
     mode: str = "Major"
     transpose_as: str | None = None
@@ -324,10 +336,10 @@ class Tempo(_Part):
     """A tempo from a place in a bar on."""
 
     bar: int = Field(ge=0)
-    position: float = Field(ge=0)
+    position: float = Field(ge=0, le=1)
     """How far into the bar, where 1 is its end."""
-    bpm: float = Field(gt=0)
-    unit: int = 2
+    bpm: float = Field(ge=1, le=1000)
+    unit: int = Field(default=2, ge=1, le=5)
     """What a beat of it is: 1 an eighth, 2 a quarter, 3 a dotted quarter, 4 a half, 5 a dotted
     half."""
     linear: bool = False
@@ -378,7 +390,7 @@ def read_gp(data: bytes) -> tuple[Song, tuple[Unread, ...]]:
     return _Reader(score, unread).song()
 
 
-def _unzipped(data: bytes) -> tuple[Element, list[Unread]]:
+def _unzipped(data: bytes) -> tuple[Element, list[str]]:
     """The score's XML, and the names in the zip no score has."""
     if len(data) > MAX_ZIPPED:
         raise GpFileError(f"the file is over {MAX_ZIPPED // 1024 // 1024} MB")
@@ -406,13 +418,19 @@ def _unzipped(data: bytes) -> tuple[Element, list[Unread]]:
         raise GpFileError(f"not a file saved by Guitar Pro 7 or later: {error}") from error
     except ElementTree.ParseError as error:
         raise GpFileError(f"the score is not readable XML: {error}") from error
-    except (zlib.error, struct.error, EOFError, OSError, ValueError, RuntimeError) as error:
+    except (
+        zlib.error,
+        struct.error,
+        EOFError,
+        LookupError,  # An encoding Python doesn't have.
+        OSError,
+        ValueError,
+        RuntimeError,
+    ) as error:
         reason = str(error) or type(error).__name__
         raise GpFileError(f"not a readable .gp file: {reason}") from error
     return root, [
-        Unread(what=name)
-        for name in names
-        if name not in KNOWN_ENTRIES and not name.startswith(LAYOUT_FOLDERS)
+        name for name in names if name not in KNOWN_ENTRIES and not name.startswith(LAYOUT_FOLDERS)
     ]
 
 
@@ -421,7 +439,10 @@ class _Items:
 
     def __init__(self, score: Element, tag: str) -> None:
         self.kind = tag[:-1]
-        self.items = {item.get("id", ""): item for item in score.iterfind(f"{tag}/{self.kind}")}
+        found = score.findall(f"{tag}/{self.kind}")
+        self.items = {item.get("id", ""): item for item in found}
+        if len(self.items) < len(found):
+            raise GpFileError(f"two {tag} of the score have the same ID")
 
     def get(self, item: str) -> Element:
         found = self.items.get(item)
@@ -443,49 +464,50 @@ class _Read[T]:
 class _Reader:
     """Puts the score's lists together. Each item is read once, however often it is used."""
 
-    def __init__(self, score: Element, unread: list[Unread]) -> None:
+    def __init__(self, score: Element, unread: list[str]) -> None:
         self.score = score
-        self.unread = unread
-        """What belongs to no one bar."""
-        self.in_bars: defaultdict[tuple[str, int | None], set[int]] = defaultdict(set)
-        """The bars of everything else unread, by its name and its track."""
+        self.unread: defaultdict[tuple[str, int | None], set[int]] = defaultdict(set)
+        """The bars of everything unread, by its name and its track. None when it is in no bar."""
+        self._report(unread)
+        self.work = 0
+        """The references followed to read the score's items, and the names left unread in them."""
+        self.tracks = _Items(score, "Tracks")
         self.bars = _Items(score, "Bars")
         self.voices = _Items(score, "Voices")
         self.beats = _Items(score, "Beats")
         self.notes = _Items(score, "Notes")
         self.rhythms = _Items(score, "Rhythms")
+        self.read_bars: dict[str, _Read[Bar]] = {}
         self.read_voices: dict[str, _Read[Voice]] = {}
         self.read_beats: dict[str, _Read[Beat]] = {}
         self.read_notes: dict[str, _Read[Note]] = {}
+        self.read_rhythms: dict[str, _Read[Rhythm]] = {}
 
     def song(self) -> tuple[Song, tuple[Unread, ...]]:
         known = {"MasterTrack", "Tracks", "MasterBars", "Bars", "Voices", "Beats", "Notes"}
-        self._rest(self.score, known | {"Rhythms"})
+        self._report(_unknown(self.score, known | {"Rhythms"}))
         master_track = _child(self.score, "MasterTrack")
-        self._rest(master_track, {"Tracks", "Automations"})
-        by_id = {track.get("id"): track for track in self.score.iterfind("Tracks/Track")}
-        order = _text(master_track, "Tracks").split()
-        if sorted(order) != sorted(by_id, key=str) or not order:
+        self._report(_unknown(master_track, {"Tracks", "Automations"}))
+        order = _ids(master_track, "Tracks")
+        if sorted(order) != sorted(self.tracks.items) or not order:
             raise GpFileError("the score's list of tracks doesn't match its tracks")
-        tracks = [by_id[track] for track in order]
+        tracks = [self.tracks.get(track) for track in order]
         staves = [track.findall("Staves/Staff") for track in tracks]
         track_of = [index for index, found in enumerate(staves) for _ in found]
         columns: list[list[Bar]] = [[] for _ in track_of]
         master_bars: list[MasterBar] = []
-        work = 0
+        played = 0
         for index, element in enumerate(self.score.iterfind("MasterBars/MasterBar")):
+            played = _within(played + 1 + len(columns))
             master_bars.append(self._master_bar(element, index))
-            bars = _text(element, "Bars").split()
+            bars = _ids(element, "Bars")
             if len(bars) != len(columns):
                 raise GpFileError(f"bar {index + 1} doesn't have one bar for each staff")
             for bar, column, track in zip(bars, columns, track_of, strict=True):
                 read = self._bar(bar, index)
-                work += read.events + len(read.unread)
-                if work > MAX_EVENTS:
-                    raise GpFileError(f"the song has over {MAX_EVENTS:,} beats and notes")
+                played = _within(played + read.events + len(read.unread))
                 column.append(read.part)
-                for what in read.unread:
-                    self.in_bars[what, track].add(index)
+                self._report(read.unread, track, index)
         if not master_bars:
             raise GpFileError("the score has no bars")
         filled = iter(columns)
@@ -500,28 +522,30 @@ class _Reader:
                 for index, (track, found) in enumerate(zip(tracks, staves, strict=True))
             ),
             master_bars=tuple(master_bars),
-            tempos=self._tempos(master_track),
+            tempos=self._tempos(master_track, len(master_bars)),
         )
-        self.unread.extend(
+        unread = (
             Unread(what=what, track=track, bars=tuple(sorted(bars)))
-            for (what, track), bars in self.in_bars.items()
+            for (what, track), bars in self.unread.items()
         )
         return song, tuple(
-            sorted(self.unread, key=lambda u: (-1 if u.track is None else u.track, u.bars, u.what))
+            sorted(unread, key=lambda u: (-1 if u.track is None else u.track, u.bars, u.what))
         )
 
-    def _rest(
-        self, element: Element, known: Iterable[str], track: int | None = None, bar: int = -1
-    ) -> None:
-        """Note the children of an element that are neither known nor passed over."""
-        for child in element:
-            name = child.get("name", child.tag) if child.tag == "Property" else child.tag
-            if name in known or not _says_something(name, child):
-                continue
-            if bar < 0:
-                self.unread.append(Unread(what=name, track=track))
-            else:
-                self.in_bars[name, track].add(bar)
+    def _report(self, names: Iterable[str], track: int | None = None, *bars: int) -> None:
+        """Note what is left unread, once for each name and track."""
+        for name in names:
+            self.unread[name, track].update(bars)
+
+    def _read[T](self, part: T, unread: set[str], events: int = 0) -> _Read[T]:
+        self.work = _within(self.work + len(unread))
+        return _Read(part, frozenset(unread), events)
+
+    def _refs(self, element: Element, tag: str) -> list[str]:
+        """The items a beat or a voice refers to, counted before any of them is read."""
+        ids = _ids(element, tag)
+        self.work = _within(self.work + len(ids))
+        return ids
 
     def _master_bar(self, element: Element, index: int) -> MasterBar:
         repeat = element.find("Repeat")
@@ -531,23 +555,23 @@ class _Reader:
             _refuse("an alternate ending", index)
         if element.find("Directions/Jump") is not None:
             _refuse("a jump", index)
-        self._rest(element, {"Key", "Time", "Bars", "XProperties", "Repeat"}, bar=index)
+        known = {"Key", "Time", "Bars", "XProperties", "Repeat"}
         _, others = _x_properties(element.find("XProperties"))
+        others |= _unknown(element, known)
         key = element.find("Key")
-        fields: dict[str, object] = {"Time": tuple(_text(element, "Time").split("/"))}
+        fields: dict[str, object] = {"Time": tuple(_text(element, "Time").split("/", 2))}
         if key is not None:
             fields |= {child.tag: child.text or "" for child in key}
         part = _part(MasterBar, fields, f"bar {index + 1}", others)
-        for what in others:
-            self.in_bars[what, None].add(index)
+        self._report(others, None, index)
         return part
 
-    def _tempos(self, master_track: Element) -> tuple[Tempo, ...]:
+    def _tempos(self, master_track: Element, bars: int) -> tuple[Tempo, ...]:
         tempos: list[Tempo] = []
         for element in master_track.iterfind("Automations/Automation"):
             kind = _text(element, "Type")
             if kind != "Tempo":
-                self.unread.append(Unread(what=f"Automation {kind}"))
+                self._report([f"Automation {kind}"])
                 continue
             fields: dict[str, object] = {
                 child.tag: child.text or ""
@@ -558,23 +582,27 @@ class _Reader:
             bpm, _, unit = _text(element, "Value").strip().partition(" ")
             fields |= {"Bpm": bpm, "Unit": unit or "2"}
             unread: set[str] = set()
-            tempos.append(_part(Tempo, fields, "a tempo", unread))
-            self.unread.extend(Unread(what=what) for what in sorted(unread))
+            tempo = _part(Tempo, fields, "a tempo", unread)
+            if tempo.bar < bars:
+                tempos.append(tempo)
+            else:
+                self._report(["Automation Tempo"], None, tempo.bar)
+            self._report(unread)
         return tuple(tempos)
 
     def _track(self, element: Element, index: int, staves: tuple[Staff, ...]) -> Track:
         if not staves:
             raise GpFileError(f"track {index + 1} has no staff")
         known = {"Name", "InstrumentSet", "Transpose", "Staves", "Automations"}
-        self._rest(element, known, track=index)
+        self._report(_unknown(element, known), index)
         for automation in element.iterfind("Automations/Automation"):
             kind = _text(automation, "Type")
             if kind != "Sound":
                 bar = _text(automation, "Bar")
-                bars = (int(bar),) if re.fullmatch("[0-9]{1,6}", bar) else ()
-                self.unread.append(Unread(what=f"Automation {kind}", track=index, bars=bars))
+                bars = [int(bar)] if re.fullmatch("[0-9]{1,6}", bar) else []
+                self._report([f"Automation {kind}"], index, *bars)
         numbers = [
-            _text(articulation, "InputMidiNumbers").split()
+            _text(articulation, "InputMidiNumbers").split(maxsplit=1)
             for articulation in element.iterfind(
                 "InstrumentSet/Elements/Element/Articulations/Articulation"
             )
@@ -591,46 +619,49 @@ class _Reader:
 
     def _staff(self, element: Element, track: int, bars: Iterable[Bar]) -> Staff:
         properties = _child(element, "Properties")
-        self._rest(properties, {"Tuning", "CapoFret"}, track=track)
-        self._rest(element, {"Properties"}, track=track)
+        self._report(_unknown(properties, {"Tuning", "CapoFret"}), track)
+        self._report(_unknown(element, {"Properties"}), track)
         fields: dict[str, object] = {
-            "Tuning": tuple(_text(properties, "Property[@name='Tuning']/Pitches").split()),
+            "Tuning": tuple(
+                _text(properties, "Property[@name='Tuning']/Pitches").split(maxsplit=MAX_STRINGS)
+            ),
             "CapoFret": _text(properties, "Property[@name='CapoFret']/Fret") or 0,
             "Bars": tuple(bars),
         }
         return _part(Staff, fields, f"track {track + 1}'s staff", set())
 
     def _bar(self, bar: str, index: int) -> _Read[Bar]:
-        element = self.bars.get(bar)
-        if element.find("SimileMark") is not None:
-            _refuse("a sign that repeats the bar before it", index)
-        slots = _text(element, "Voices").split()
-        if len(slots) != VOICES:
-            raise GpFileError(f"Bar {bar[:20]!r} doesn't have {VOICES} voices")
-        voices = [None if slot == NO_VOICE else self._voice(slot) for slot in slots]
-        unread = {
-            child.tag
-            for child in element
-            if child.tag not in ("Clef", "Voices", "XProperties")
-            and _says_something(child.tag, child)
-        }
-        _, others = _x_properties(element.find("XProperties"))
-        return _Read(
-            Bar(
+        if bar not in self.read_bars:
+            element = self.bars.get(bar)
+            if element.find("SimileMark") is not None:
+                _refuse("a sign that repeats the bar before it", index)
+            slots = _ids(element, "Voices")
+            if len(slots) != VOICES:
+                raise GpFileError(f"Bar {bar[:20]!r} doesn't have {VOICES} voices")
+            voices = [None if slot == NO_VOICE else self._voice(slot) for slot in slots]
+            _, unread = _x_properties(element.find("XProperties"))
+            unread |= _unknown(element, {"Clef", "Voices", "XProperties"})
+            part = Bar(
                 clef=_text(element, "Clef") or "G2",
                 voices=tuple(voice and voice.part for voice in voices),
-            ),
-            frozenset(unread.union(others, *(voice.unread for voice in voices if voice))),
-            sum(voice.events for voice in voices if voice),
-        )
+            )
+            self.read_bars[bar] = self._read(
+                part,
+                unread.union(*(voice.unread for voice in voices if voice)),
+                sum(voice.events for voice in voices if voice),
+            )
+        return self.read_bars[bar]
 
     def _voice(self, voice: str) -> _Read[Voice]:
         if voice not in self.read_voices:
-            beats = [self._beat(beat) for beat in _text(self.voices.get(voice), "Beats").split()]
-            self.read_voices[voice] = _Read(
-                tuple(beat.part for beat in beats),
-                frozenset[str]().union(*(beat.unread for beat in beats)),
-                sum(beat.events for beat in beats),
+            element = self.voices.get(voice)
+            refs = self._refs(element, "Beats")
+            beats = {beat: self._beat(beat) for beat in dict.fromkeys(refs)}
+            unread = _unknown(element, {"Beats"})
+            self.read_voices[voice] = self._read(
+                tuple(beats[beat].part for beat in refs),
+                unread.union(*(beat.unread for beat in beats.values())),
+                sum(beats[beat].events for beat in refs),
             )
         return self.read_voices[voice]
 
@@ -639,17 +670,36 @@ class _Reader:
             element = self.beats.get(beat)
             unread: set[str] = set()
             fields = _fields(element, Beat, unread, {"Notes", "Rhythm", "Whammy"})
-            notes = [self._note(note) for note in _text(element, "Notes").split()]
-            unread.update(*(note.unread for note in notes))
-            rhythm = self.rhythms.get(_child(element, "Rhythm").get("ref", ""))
-            fields |= {"Notes": tuple(n.part for n in notes), "Rhythm": _rhythm(rhythm, unread)}
+            refs = self._refs(element, "Notes")
+            notes = {note: self._note(note) for note in dict.fromkeys(refs)}
+            rhythm = self._rhythm(_child(element, "Rhythm").get("ref", ""))
+            unread.update(rhythm.unread, *(note.unread for note in notes.values()))
+            fields |= {"Notes": tuple(notes[n].part for n in refs), "Rhythm": rhythm.part}
             whammy = element.find("Whammy")
             if whammy is not None:
                 points = {name[:1].upper() + name[1:]: v for name, v in whammy.attrib.items()}
                 fields["Whammy"] = _part(Curve, points, f"Beat {beat}'s Whammy", unread)
             part = _part(Beat, fields, f"Beat {beat}", unread)
-            self.read_beats[beat] = _Read(part, frozenset(unread), 1 + len(notes))
+            self.read_beats[beat] = self._read(part, unread, 1 + len(refs))
         return self.read_beats[beat]
+
+    def _rhythm(self, rhythm: str) -> _Read[Rhythm]:
+        if rhythm not in self.read_rhythms:
+            unread: set[str] = set()
+            fields: dict[str, object] = {}
+            for child in self.rhythms.get(rhythm):
+                match child.tag:
+                    case "NoteValue":
+                        fields[child.tag] = child.text
+                    case "AugmentationDot":
+                        fields[child.tag] = child.get("count")
+                    case "PrimaryTuplet":
+                        fields[child.tag] = (child.get("num"), child.get("den"))
+                    case _:
+                        unread.add(child.tag)
+            part = _part(Rhythm, fields, f"Rhythm {rhythm}", unread)
+            self.read_rhythms[rhythm] = self._read(part, unread)
+        return self.read_rhythms[rhythm]
 
     def _note(self, note: str) -> _Read[Note]:
         if note not in self.read_notes:
@@ -663,7 +713,7 @@ class _Reader:
             if tie is not None:
                 fields |= {f"Tie{name.capitalize()}": value for name, value in tie.attrib.items()}
             part = _part(Note, fields, f"Note {note}", unread)
-            self.read_notes[note] = _Read(part, frozenset(unread))
+            self.read_notes[note] = self._read(part, unread)
         return self.read_notes[note]
 
 
@@ -671,6 +721,19 @@ def _refuse(what: str, bar: int) -> NoReturn:
     raise GpFileError(
         f"bar {bar + 1} has {what}, which can't be converted: write the bars out in Guitar Pro"
     )
+
+
+def _within(count: int) -> int:
+    if count > MAX_EVENTS:
+        raise GpFileError(f"the song has over {MAX_EVENTS:,} bars, beats and notes")
+    return count
+
+
+def _ids(element: Element, tag: str) -> list[str]:
+    """The IDs in an element's text, no more of them than a song can have."""
+    ids = _text(element, tag).split(maxsplit=MAX_EVENTS)
+    _within(len(ids))
+    return ids
 
 
 def _child(element: Element, tag: str) -> Element:
@@ -682,6 +745,12 @@ def _child(element: Element, tag: str) -> Element:
 
 def _text(element: Element, path: str) -> str:
     return element.findtext(path) or ""
+
+
+def _unknown(element: Element, known: Container[str]) -> set[str]:
+    """The names of an element's children that are neither known nor passed over."""
+    children = ((e.get("name", e.tag) if e.tag == "Property" else e.tag, e) for e in element)
+    return {name for name, e in children if name not in known and _says_something(name, e)}
 
 
 def _says_something(name: str, element: Element) -> bool:
@@ -743,21 +812,6 @@ def _fields(
     return fields
 
 
-def _rhythm(element: Element, unread: set[str]) -> Rhythm:
-    fields: dict[str, object] = {}
-    for child in element:
-        match child.tag:
-            case "NoteValue":
-                fields[child.tag] = child.text
-            case "AugmentationDot":
-                fields[child.tag] = child.get("count")
-            case "PrimaryTuplet":
-                fields[child.tag] = (child.get("num"), child.get("den"))
-            case _:
-                unread.add(child.tag)
-    return _part(Rhythm, fields, f"Rhythm {element.get('id')}", unread)
-
-
 def _part[T: _Part](
     model: type[T], fields: Mapping[str, object], where: str, unread: set[str]
 ) -> T:
@@ -775,7 +829,8 @@ def _part[T: _Part](
             problems = error.errors(include_url=False)
             for problem in problems:
                 name = str(problem["loc"][0])
-                if problem["type"] not in ("literal_error", "extra_forbidden"):
+                word = problem["type"] in ("literal_error", "extra_forbidden") or name in FLAGS
+                if not word:
                     raise GpFileError(f"{where} has a bad {name}: {problem['msg']}") from error
                 unread.add(f"{name} {str(known.pop(name, ''))[:40]}".strip())
     raise GpFileError(f"{where} is not one this app knows")
