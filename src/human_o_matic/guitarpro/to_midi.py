@@ -21,6 +21,7 @@ from typing import Literal
 
 import numpy as np
 
+from human_o_matic.analyze.sections import META_MARKER
 from human_o_matic.decisions import DecisionRequest
 from human_o_matic.guitarpro.gpif import (
     MAX_EVENTS,
@@ -48,6 +49,7 @@ from human_o_matic.midi.tempo import (
     IntArray,
     TempoMap,
 )
+from human_o_matic.midi.tracks import META_TRACK_NAME
 from human_o_matic.remap import RemapReport, remap
 
 PPQ = midi.MIN_PPQ
@@ -58,7 +60,6 @@ MAX_NAME = 100
 DRUMS_KIT = "guitar-pro"
 """The map of the numbers a `.gp` file gives its drum sounds."""
 
-META_NAME, META_MARKER = 0x03, 0x06
 PITCH_WHEEL = 0xE0
 
 # How long, how loud and how far, where the file doesn't say. The dynamics, the trill, the grace
@@ -577,7 +578,7 @@ class _Converter:
         self.count(1 + len(self.shared))
         name = self.song.tracks[index].name[:MAX_NAME].encode()
         sounds = self._sounds(index, choice)
-        events = [_meta(0, META_NAME, name), *self.shared]
+        events = [_meta(0, META_TRACK_NAME, name), *self.shared]
         if not isinstance(choice, Drums):
             events += self._wheel(index, sounds, plain=choice == "plain")
         notes: list[midi.Note] = []
