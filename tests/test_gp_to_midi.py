@@ -324,6 +324,14 @@ def test_the_wheel_costs_nothing_for_ties_with_no_time_of_their_own(
     assert all(calls)
 
 
+def test_a_tie_goes_on_from_its_own_pitch_where_a_string_has_two_in_a_beat() -> None:
+    both = [note(2, 5, tie_origin=True), note(2, 9)]
+    tied = beat("Half", note(2, 5, tie_destination=True))
+    midi, said = plain(guitar(beat("Half", *both), tied))
+    assert in_bar(midi, 0) == [(55, 0, BAR, 89), (59, 0, 1920, 89)]
+    assert said == []
+
+
 def test_the_wheel_goes_back_once_the_bent_note_ends_and_another_sounds() -> None:
     """When nothing else sounds it waits for the next note, so that the end of one isn't heard to
     jump."""

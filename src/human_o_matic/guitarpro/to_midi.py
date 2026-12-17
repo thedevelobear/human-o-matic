@@ -713,14 +713,15 @@ class _Converter:
         numbers = self.song.tracks[index].articulations
         unplayed = PLAIN_UNPLAYED if plain else UNPLAYED
         slots = self._slots(index, staff, voice)
-        before: dict[int, _Sound] = {}
+        # By string, and by string and pitch.
+        before: dict[int | tuple[int, int], _Sound] = {}
         end = 0
         for slot, silent in zip(slots, _silences(slots), strict=True):
             beat, bar = slot.beat, slot.bar
             if slot.start > end:
                 before = {}
             end = slot.end
-            current: dict[int, _Sound] = {}
+            current: dict[int | tuple[int, int], _Sound] = {}
             struck: list[_Sound] = []
             self.count(len(beat.notes))
             for note in beat.notes:
@@ -743,12 +744,14 @@ class _Converter:
                 # A guitar picks the fastest tremolo itself, as its keyswitch asks.
                 picked = beat.tremolo is not None and (drums or plain or beat.tremolo != "1/8")
                 again = picked or note.trill is not None
-                held = before.get(string)
+                # A tie goes on from its own pitch, where its string has two.
+                held = before.get((string, note.midi)) if note.tie_destination else None
+                held = held or before.get(string)
                 joined = held is not None and self._joined(index, held, note, plain=plain)
                 if held is not None and joined and not again:
                     held.stretches.append(_Stretch(note, slot))
                     held.end = slot.end
-                    current[string] = held
+                    current[string] = current[string, note.midi] = held
                     continue
                 sound = _Sound(
                     string=string,
@@ -763,7 +766,7 @@ class _Converter:
                     after=held,
                     slurred=note.hopo_destination or note.tapped or note.left_hand_tapped,
                 )
-                current[string] = sound
+                current[string] = current[string, note.midi] = sound
                 sounds.append(sound)
                 if again:
                     self._strike_again(index, sound)
