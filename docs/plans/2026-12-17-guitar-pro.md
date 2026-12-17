@@ -1,8 +1,8 @@
 # human-o-matic Guitar Pro conversion: a song between Guitar Pro and the DAW
 
-> **Status:** Planned, not started. M10 of [the app's plan](2026-11-08-human-o-matic.md), built after M9 ([ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md), proposed).
+> **Status:** Active. PR 1, `feat/gp-file`, is in progress. M10 of [the app's plan](2026-11-08-human-o-matic.md) ([ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md)), built after M9's PR 3 and before its PR 4 ([ADR 0177](../decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md)), so until M9's last PR moves the site the tab runs on localhost.
 > A living document. Each PR updates the progress table and the sections its work changes. Decisions are in [`../decisions/`](../decisions/).
-> Last updated: 2026-12-17 (written).
+> Last updated: 2026-12-17 (`feat/gp-file` started, with section 9's choices answered, ADRs 0177 to 0180 proposed). Before: 2026-12-17 (written).
 
 Handoff document for an implementing agent with no prior context. Read [`AGENTS.md`](../../AGENTS.md), [the app's plan](2026-11-08-human-o-matic.md) and [ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md) first. Anything not measured or read from a source named here is marked unverified.
 
@@ -10,7 +10,7 @@ Handoff document for an implementing agent with no prior context. Read [`AGENTS.
 
 | # | PR | Needs from the owner | Status |
 |---|---|---|---|
-| 1 | `feat/gp-file`: read and write `.gp` files | The two files of section 9, and opening a written file in Guitar Pro | Not started |
+| 1 | `feat/gp-file`: read and write `.gp` files | Opening the written files in Guitar Pro, and saving the technique file again there | In progress |
 | 2 | `feat/gp-to-midi`: the engine from `.gp` to one MIDI file per track | The listening test of section 4 | Not started |
 | 3 | `feat/web-gp-to-midi`: the Guitar Pro tab, with its first form | A check in the browser | Not started |
 | 4 | `feat/midi-to-gp`: the engine from MIDI files to one `.gp` | Opening the result in Guitar Pro | Not started |
@@ -99,7 +99,7 @@ Names in the second column are the file's own, read in four real files or in alp
 
 | Technique | In the `.gp` | Written for Odin III | Read from Odin III |
 |---|---|---|---|
-| Palm mute | `PalmMuted` | 28, or 29 on an up stroke | 12, 15, 27 to 32, or velocity 15 to 34 |
+| Palm mute | `PalmMuted` | 28, or 29 on an up stroke ([ADR 0179](../decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md)) | 12, 15, 27 to 32, or velocity 15 to 34 |
 | Dead note | `Muted` | 33, 34 down, 35 up | 10, 33 to 35, or velocity up to 14 |
 | Pick stroke | `PickStroke` | 25 down, 26 up | 25, 26, and the stroke of a mute |
 | Hammer-on, pull-off | `HopoOrigin`, `HopoDestination` | 13 when the pitch rises, 14 when it falls | 13, 14, joined to the note before |
@@ -152,7 +152,7 @@ The wheel bends every note of a channel, so a chord with one bent string can't b
 - **Onsets** snap to the grid `normalize/grid.py` picks for each beat, at the BPM given. Unclear beats are asked about as they are today. In one humanized song, 840 of 1,059 drum notes were off the grid, by a median of about 5 ms and at most 40.
 - **Drum lengths** are ignored. A hit lasts until the track's next hit or the barline, written as the longest single value that fits, dotted included, then rests. Drums are never tied, so one hit in a bar of 4/4 is a whole note.
 - **Other lengths** snap to the grid, and one that ends within a 32nd of the next onset is closed up to it. A note over a barline is split and tied.
-- **One voice** a track, as in the drum tracks of the files measured.
+- **One voice** a track, as in the drum tracks of the files measured ([ADR 0180](../decisions/0180-drums-written-to-guitar-pro-take-one-voice.md)).
 - **Strings and frets:** string keys decide where there are any. Otherwise the choice that moves the hand least, with each chord's notes on strings of their own and within a four-fret stretch where possible.
 - **Crashes:** Guitar Pro has two, so a kit's third and fourth become its second, and the list says so.
 
@@ -160,7 +160,7 @@ The wheel bends every note of a channel, so a chord with one bent string can't b
 
 - A zip of `VERSION` and `Content/`, with the score in `Content/score.gpif`, as XML, and `BinaryStylesheet`, `PartConfiguration`, `LayoutConfiguration` and `Preferences.json` beside it.
 - Bars, voices, beats, notes and rhythms are flat lists that refer to each other by ID. A bend or tremolo bar value of 100 is a whole tone, and its offsets are percentages of the note.
-- Writing fills a blank project the owner saves from Guitar Pro, committed as data, so the parts this app doesn't understand are Guitar Pro's own.
+- Writing fills a blank project of this app's own, text in `data/guitarpro/blank.toml` with the fewest parts Guitar Pro needs, written from the format's facts and copied from no one's file ([ADR 0178](../decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md)).
 - alphaTab is MPL-2.0: take facts about the format from it, and no code.
 
 ## 7. Limits and safety
@@ -169,7 +169,7 @@ The largest real file measured is 220 KB, and 8 MB unzipped. The page accepts 2 
 
 ## 8. PRs, tests and the gate
 
-1. **`feat/gp-file`.** Exit: each local-only file in `private/`, and the technique file, reads and writes back with every bar, beat, note and technique equal, and the owner opens a written one in Guitar Pro.
+1. **`feat/gp-file`.** Exit: each local-only file in `private/`, and the technique file, reads and writes back with every bar, beat, note and technique equal, and the owner opens a written one in Guitar Pro. The technique file is built in the tests, opened in Guitar Pro and saved again there, and the saved copy, in Guitar Pro's own words, is what confirms each technique's stored form.
 2. **`feat/gp-to-midi`.** Exit: a test for every row of section 4's table, and for velocities and pitches staying out of the keyswitch ranges; every built-in kit converts a drum track or asks; the same file and choices give the same bytes.
 3. **`feat/web-gp-to-midi`.** Exit: the form goes from a file to the zip with only the questions that came up, natively and under Pyodide the same bytes, and no request carries the file. The time to read the 8 MB score under Pyodide is measured.
 4. **`feat/midi-to-gp`.** Exit: section 5's rules each have a test; a property test that a song taken from `.gp` to MIDI and back keeps every onset, pitch, string and length, and each technique or its nearest in section 4; the result opens in Guitar Pro.
@@ -179,10 +179,15 @@ The largest real file measured is 220 KB, and 8 MB unzipped. The page accepts 2 
 
 ## 9. Inputs only the owner can supply
 
-1. A blank project saved by Guitar Pro, with one guitar, bass, drum and keyboard track.
-2. A technique file saved by Guitar Pro, with each technique of section 4 once in a bar of its own.
+1. Opening each written file in Guitar Pro: first a blank project and the technique file, both made by this app.
+2. Saving the technique file again in Guitar Pro. That copy is tracked as `tests/guitarpro/techniques.gp`, once it is checked for names, addresses and paths ([ADR 0178](../decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md)).
 3. Section 4's listening test.
-4. Two choices, with what the plan assumes until answered: a palm mute plays as 28, the semi-closed one their songs use; and drums take one voice, not separate hands and feet.
+
+Answered: a palm mute plays as 28, or 29 on an up stroke ([ADR 0179](../decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md)), and drums take one voice, not separate hands and feet ([ADR 0180](../decisions/0180-drums-written-to-guitar-pro-take-one-voice.md)).
+
+**The technique file** is in 4/4, with each technique's name as a text on its bar's first beat. The guitar track has one bar for each of: 1 palm mute; 2 dead note; 3 pick stroke down, then up; 4 hammer-on; 5 pull-off; 6 tapping; 7 left-hand tapping; 8 legato slide; 9 shift slide; 10 slide out downwards; 11 slide out upwards; 12 slide in from below; 13 slide in from above; 14 pick scrape down; 15 pick scrape up; 16 bend; 17 bend and release; 18 pre-bend; 19 pre-bend and release; 20 tremolo bar dip; 21 tremolo bar dive; 22 slight vibrato; 23 wide vibrato; 24 slight tremolo bar vibrato; 25 wide tremolo bar vibrato; 26 natural harmonic; 27 artificial harmonic; 28 pinch harmonic; 29 tap harmonic; 30 semi harmonic; 31 feedback harmonic; 32 tremolo picking, one note at each speed; 33 trill; 34 grace note before the beat; 35 grace note on the beat; 36 brush down, then up; 37 arpeggio down, then up; 38 rasgueado; 39 slap; 40 pop; 41 let ring; 42 staccato; 43 ghost note, accent, heavy accent; 44 eight eighth notes from *ppp* to *fff*; 45 crescendo hairpin; 46 decrescendo hairpin; 47 wah open, then closed; 48 golpe, finger then thumb; 49 fade in, fade out, volume swell; 50 a dotted quarter, a triplet and a note tied into bar 51; 51 the end of that tie.
+
+The drum track has: 1 ghost, accent and heavy accent on the snare; 2 a flam as a grace note; 3 rimshot and side stick; 4 closed, half-open and open hi-hat; 5 a choked crash; 6 tremolo on the snare.
 
 ## 10. Sources
 

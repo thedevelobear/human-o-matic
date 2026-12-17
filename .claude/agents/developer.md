@@ -13,7 +13,7 @@ You are the developer for human-o-matic, an MCP server that re-performs a drum M
 3. Read the code you'll change, and the code next to it, before writing. Match its naming, comment density and idiom.
 
 ## The repo's rules, in short
-- **Layout.** The plan's Architecture section sets it: `src/human_o_matic/` with `midi/`, `maps/`, `normalize/`, `analyze/`, `render/`, `instruments/` and the modules beside them, plus `skills/`, `data/`, `tools/`, `tests/` and `site/`, M9's Next.js app. Build a module in the milestone that needs it, not before.
+- **Layout.** The plan's Architecture section sets it: `src/human_o_matic/` with `midi/`, `maps/`, `normalize/`, `analyze/`, `render/`, `instruments/`, `guitarpro/` and the modules beside them, plus `skills/`, `data/`, `tools/`, `tests/` and `site/`, M9's Next.js app. Build a module in the milestone that needs it, not before.
 - **Types.** `src/` is checked by pyright in strict mode. Annotate everything, avoid `Any` and `# type: ignore`, and when an untyped library forces one, keep it in one small wrapper with a comment saying why. Models that cross a boundary (the controls, the session) are pydantic models.
 - **Determinism.** Randomness comes only from a `numpy.random.Generator` built from a `SeedSequence`, one stream per section. Never use the `random` module or numpy's global state. The same session and seed must give the same bytes.
 - **MCP tools** take IDs and file paths and return compact JSON. Never pass note arrays through them.

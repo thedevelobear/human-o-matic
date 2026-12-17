@@ -1,6 +1,6 @@
 # 0176. Guitar Pro conversion is milestone M10, built after M9, and is the only guitar logic
 
-- **Status:** Proposed
+- **Status:** Accepted. Its place in the order is amended by [ADR 0177](0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md)
 - **Date:** 2026-12-17
 
 - The site's manual mode gains a Guitar Pro tab that converts a `.gp` file to one MIDI file per track, and several MIDI files to one `.gp` file. This is milestone M10 of the app's plan, planned in [`docs/plans/2026-12-17-guitar-pro.md`](../plans/2026-12-17-guitar-pro.md), and built after M9, in the plan's order.

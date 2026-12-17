@@ -1,6 +1,6 @@
 # 0173. The route reads its model from CHAT_MODEL, with no default, and says in the chat when it or the key is missing
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - `site/app/api/chat/route.ts` passes the ID in the environment variable `CHAT_MODEL` to AI Gateway. The code names no model, until the evals choose one. The gateway's key is `AI_GATEWAY_API_KEY`, which the AI SDK reads itself. Locally both are in `site/.env.local`. Git ignores every `.env*` file.
