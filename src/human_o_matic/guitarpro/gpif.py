@@ -44,10 +44,10 @@ from human_o_matic.resources import data_dir
 
 MAX_ZIPPED = 2 * 1024 * 1024
 MAX_UNZIPPED = 32 * 1024 * 1024
-MAX_EVENTS = 1_000_000
+MAX_EVENTS = 100_000
 """The most bars, beats and notes a song plays, each staff's bars counted. A few bytes can refer to
 one long voice from every bar, so the size of the file alone doesn't bound the work. The largest
-real song has under 20,000."""
+real song has under 20,000 (ADR 0191)."""
 MAX_STRINGS = 16
 MAX_TRACKS = 64
 """Each track becomes a row on the page and a file. The largest real song has 14."""

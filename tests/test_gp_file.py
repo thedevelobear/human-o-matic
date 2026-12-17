@@ -448,7 +448,7 @@ def test_the_size_is_counted_and_not_taken_from_the_zip() -> None:
         read_gp(lying)
 
 
-TOO_MANY = "over 1,000,000 bars, beats and notes"
+TOO_MANY = "over 100,000 bars, beats and notes"
 HALF = MAX_EVENTS // 2 + 1
 
 
