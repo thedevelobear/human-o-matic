@@ -799,7 +799,10 @@ class _Converter:
                     bar_length = self.starts[bar + 1] - self.starts[bar]
                     ringing.append((sound, min(silent, slot.start + bar_length)))
             _spread(slot, struck)
-            before = before | current if beat.grace_notes else current
+            if beat.grace_notes:
+                before.update(current)
+            else:
+                before = current
 
     def _joined(self, index: int, held: _Sound, note: Note, *, plain: bool) -> bool:
         """Whether the note goes on from the one before it on its string, tied or slid to, with
