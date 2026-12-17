@@ -35,7 +35,7 @@ What was decided, specifically enough to check the code against.
 | [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, M9, the agentic chat, paused after its PR 3, and M10, the Guitar Pro conversion, in progress. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. M9's PR 1 removes its feedback form, and PR 2 ports its page to React and removes the static version it describes. |
 | [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 to 3 of 7, `feat/chat-shell`, `feat/manual-react` and `feat/chat-agent`, are merged, and PR 4 waits for M10's gate; some choices still wait for the owner. |
-| [2026-12-17-guitar-pro](plans/2026-12-17-guitar-pro.md) | Active. M10, the Guitar Pro conversion, built after M9's PR 3 and before its PR 4: a tab that converts a `.gp` file to one MIDI file per track, for drum kits, Odin III or plain MIDI, and MIDI files to one `.gp` file. PR 1 of 5, `feat/gp-file`, is merged, and PR 2, `feat/gp-to-midi`, is in review. |
+| [2026-12-17-guitar-pro](plans/2026-12-17-guitar-pro.md) | Active. M10, the Guitar Pro conversion, built after M9's PR 3 and before its PR 4: a tab that converts a `.gp` file to one MIDI file per track, for drum kits, Odin III or plain MIDI, and MIDI files to one `.gp` file. PRs 1 and 2 of 5, `feat/gp-file` and `feat/gp-to-midi`, are merged, and PR 3, `feat/web-gp-to-midi`, is in progress. |
 
 ### Research
 | Page | Compares |
@@ -227,9 +227,9 @@ What was decided, specifically enough to check the code against.
 | [0179](decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md) | A Guitar Pro palm mute plays Odin III's semi-closed mute | Accepted |
 | [0180](decisions/0180-drums-written-to-guitar-pro-take-one-voice.md) | Drums written to Guitar Pro take one voice | Accepted |
 | [0181](decisions/0181-a-gp-file-s-titles-credits-and-sound-changes-are-passed-over.md) | A .gp file's titles, credits and sound changes are passed over | Accepted |
-| [0182](decisions/0182-a-guitar-pro-bar-with-a-swing-feel-is-written-swung.md) | A Guitar Pro bar with a swing feel is written swung | Proposed |
-| [0183](decisions/0183-a-guitar-pro-pickup-bar-is-written-as-a-full-bar-with-silence-first.md) | A Guitar Pro pickup bar is written as a full bar, with silence first | Proposed |
-| [0184](decisions/0184-a-guitar-pro-fermata-is-listed-and-never-played.md) | A Guitar Pro fermata is listed and never played | Proposed |
-| [0185](decisions/0185-plain-midi-bends-within-two-semitones-and-sends-no-range-message.md) | Plain MIDI bends within two semitones and sends no range message | Proposed |
-| [0186](decisions/0186-a-drum-s-grace-notes-from-guitar-pro-are-a-flam-25-ms-before-the-hit.md) | A drum's grace notes from Guitar Pro are a flam, 25 ms before the hit | Proposed |
-| [0187](decisions/0187-a-drum-s-ghost-note-from-guitar-pro-is-51-89-of-its-beat-s-velocity.md) | A drum's ghost note from Guitar Pro is 51/89 of its beat's velocity | Proposed |
+| [0182](decisions/0182-a-guitar-pro-bar-with-a-swing-feel-is-written-swung.md) | A Guitar Pro bar with a swing feel is written swung | Accepted |
+| [0183](decisions/0183-a-guitar-pro-pickup-bar-is-written-as-a-full-bar-with-silence-first.md) | A Guitar Pro pickup bar is written as a full bar, with silence first | Accepted |
+| [0184](decisions/0184-a-guitar-pro-fermata-is-listed-and-never-played.md) | A Guitar Pro fermata is listed and never played | Accepted |
+| [0185](decisions/0185-plain-midi-bends-within-two-semitones-and-sends-no-range-message.md) | Plain MIDI bends within two semitones and sends no range message | Accepted |
+| [0186](decisions/0186-a-drum-s-grace-notes-from-guitar-pro-are-a-flam-25-ms-before-the-hit.md) | A drum's grace notes from Guitar Pro are a flam, 25 ms before the hit | Accepted |
+| [0187](decisions/0187-a-drum-s-ghost-note-from-guitar-pro-is-51-89-of-its-beat-s-velocity.md) | A drum's ghost note from Guitar Pro is 51/89 of its beat's velocity | Accepted |

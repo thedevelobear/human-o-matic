@@ -1,6 +1,6 @@
 # 0184. A Guitar Pro fermata is listed and never played
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 A fermata changes neither the timing nor the tempo map. The list of changes names its bar, once for the whole song.

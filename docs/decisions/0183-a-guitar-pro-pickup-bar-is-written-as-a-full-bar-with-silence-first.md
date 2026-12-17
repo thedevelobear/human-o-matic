@@ -1,6 +1,6 @@
 # 0183. A Guitar Pro pickup bar is written as a full bar, with silence first
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 A song's pickup bar becomes a full bar of its time signature, with silence first and the pickup's notes at its end. It is as long as its longest voice with notes, in any track. No short time signature is added.
