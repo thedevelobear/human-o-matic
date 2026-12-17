@@ -672,8 +672,13 @@ class _Converter:
                         add_graces(graces, bar, slot)
                         graces = []
                     slots.append(slot)
+                elif graces:
+                    self.log.add(LONG_BAR, index, bar)
+                    graces = []
                 at += 1
-            if graces:
+            if graces and places[-1] > full:
+                self.log.add(LONG_BAR, index, bar)
+            elif graces:
                 add_graces(graces, bar, ticks[-1])
         _set_levels(slots)
         return slots

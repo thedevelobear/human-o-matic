@@ -472,6 +472,16 @@ def test_a_short_bar_ends_in_silence_and_a_long_one_is_cut_at_its_line() -> None
     assert out.changes == (Change(what=module.LONG_BAR, track=0, bars=(1,)),)
 
 
+@pytest.mark.parametrize("cut", [(beat("Half", note(0, 2)),), (beat("Half"),), ()])
+def test_the_graces_of_a_beat_past_the_bar_line_are_cut_with_it(cut: tuple[Beat, ...]) -> None:
+    """Or of none, after a bar that is too long already."""
+    grace = beat("32nd", note(0, 9), grace_notes="BeforeBeat")
+    long = beat("Whole", note(0, 1)) if cut else beat("Whole", note(0, 1), dots=1)
+    midi, said = plain(guitar(long, grace, *cut, then=(bar(),)))
+    assert in_bar(midi, 0) == [(41, 0, BAR, 89)]
+    assert said == [module.LONG_BAR]
+
+
 def test_only_rests_past_the_bar_line_are_nothing_to_list() -> None:
     _, said = plain(guitar(beat("Whole", note(0, 0)), beat("Half")))
     assert said == []
