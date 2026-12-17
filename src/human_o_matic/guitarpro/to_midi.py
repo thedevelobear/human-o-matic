@@ -70,6 +70,9 @@ DYNAMICS = {"PPP": 2, "PP": 3, "P": 4, "MP": 5, "MF": 6, "F": 7, "FF": 8, "FFF":
 """In tenths of MIDI's loudest velocity. A ghost note is one softer, an accent one louder and a
 heavy accent two. In plain MIDI a hammered or pulled note is one softer. Not alphaTab's: a hairpin
 with no new dynamic after it ends one louder or softer."""
+DRUM_GHOST = Fraction(51, 89)
+"""A drum's ghost note keeps this much of its beat's velocity instead, at any dynamic under the
+60% that Re-perform reads as a ghost (ADR 0187)."""
 DEFAULT_TEMPO = 500_000
 """The microseconds of a quarter in a MIDI file that gives no tempo, which is 120 BPM."""
 GRACE_TICKS = {1: PPQ // 8, 2: PPQ // 16}
@@ -440,10 +443,12 @@ def harmonic_pitch(note: Note) -> int:
     return note.midi - (note.fret or 0 if natural else 0) + round(12 * math.log2(partial))
 
 
-def _velocity(slot: _Slot, note: Note, *, softer: bool) -> int:
+def _velocity(slot: _Slot, note: Note, *, drums: bool, softer: bool) -> int:
+    ghost = note.anti_accent is not None
     steps = 2 * bool(note.accent & 4) + bool(note.accent & 8)
-    steps -= (note.anti_accent is not None) + softer
-    return min(max(round(127 * (slot.level + steps) / 10), 1), 127)
+    steps -= softer + (ghost and not drums)
+    velocity = min(max(round(127 * (slot.level + steps) / 10), 1), 127)
+    return max(round(velocity * DRUM_GHOST), 1) if ghost and drums else velocity
 
 
 def _silences(slots: list[_Slot]) -> list[int]:
@@ -731,7 +736,9 @@ class _Converter:
                 sound = _Sound(
                     string=string,
                     pitch=pitch,
-                    velocity=_velocity(slot, note, softer=plain and note.hopo_destination),
+                    velocity=_velocity(
+                        slot, note, drums=drums, softer=plain and note.hopo_destination
+                    ),
                     start=slot.start,
                     end=slot.end,
                     stretches=[_Stretch(note, slot)],

@@ -543,7 +543,7 @@ def drum_file(out: module.Converted) -> MidiSong:
 
 DRUMS: dict[str, Played] = {
     "ghost, accent, heavy accent": [
-        (38, 0, 960, 76),
+        (38, 0, 960, 51),
         (38, 960, 1920, 102),
         (38, 1920, 2880, 114),
         # The flam of the next bar, 25 ms at 120 BPM.
@@ -600,6 +600,25 @@ def test_re_perform_reads_a_converted_flam_as_graces_of_its_main_hit(
     score = normalize(midi, find_kit("guitar-pro")).score
     (struck,) = [n for n in score.notes if n.source == main]
     assert [n.source for n in score.graces(struck)] == early
+
+
+@pytest.mark.parametrize(
+    ("dynamic", "ghost", "normal"),
+    [
+        *(("PPP", 14, 25), ("PP", 22, 38), ("P", 29, 51), ("MP", 37, 64)),
+        *(("MF", 44, 76), ("F", 51, 89), ("FF", 58, 102), ("FFF", 65, 114)),
+    ],
+)
+def test_re_perform_reads_converted_ghosts_as_soft_and_the_backbeat_as_normal(
+    dynamic: str, ghost: int, normal: int
+) -> None:
+    """A backbeat on 2 and 4 with six ghosts around it, so the ghosts outnumber it."""
+    kinds = ("Normal", "Normal", None, "Normal", "Normal", "Normal", None, "Normal")
+    snares = (beat("Eighth", drum(SNARE, anti_accent=kind), dynamic=dynamic) for kind in kinds)
+    read = song(track("Drums", "drumKit", (0,) * 6, (bar(*snares),) * 4))
+    score = normalize(drum_file(drums(read)), find_kit("guitar-pro")).score
+    found = {(n.source.velocity, n.hit_type) for n in score.notes}
+    assert found == {(ghost, "soft"), (normal, "normal")}
 
 
 def test_a_drum_s_grace_before_the_song_s_first_beat_is_listed() -> None:
