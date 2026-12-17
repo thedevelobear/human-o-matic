@@ -82,6 +82,11 @@ body [tabindex="-1"]:focus {
   outline: none;
 }
 
+/* The chat's message field has none either: its caret shows the focus. */
+#say:focus-visible {
+  outline: none;
+}
+
 /* Hard retro borders and offset shadows */
 .retro-box {
   border: 2.5px solid var(--color-ink);
