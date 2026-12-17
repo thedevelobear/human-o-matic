@@ -207,6 +207,23 @@ test("from a file to the zip, with only the questions that came up, each track's
   assert.ok(engine.asked.filter(({ call }) => call.startsWith("gp_")).every(({ file }) => file.length > 0));
 });
 
+test("while only questions are open there is no result and no download, and they can be sent", async () => {
+  const manual = await opened();
+  await pick(manual, "gp-score", "song.gp");
+  manual().chooseInstrument(0, "plain");
+  manual().chooseInstrument(1, "gm/default");
+  await settled();
+  await convert(manual);
+
+  const asking = draw(manual);
+  assert.deepEqual(manual().page.gp.refused, {});
+  assert.equal(manual().page.status.text, "4 questions came up: answer below, then convert.");
+  assert.equal(manual().page.gp.made, null);
+  assert.match(asking, /id="gp-done"[^>]* hidden=""/);
+  assert.match(asking, /id="gp-get"[^>]* hidden=""/);
+  assert.doesNotMatch(asking, /id="gp-run"[^>]* (?:hidden|disabled)=""/);
+});
+
 test("an instrument chosen drops its own track's answers, the list and a reply under way, and a skipped track isn't sent", async () => {
   const manual = await opened();
   await pick(manual, "gp-score", "song.gp");
