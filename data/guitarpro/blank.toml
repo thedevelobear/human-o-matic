@@ -109,7 +109,7 @@ staff = """
 """
 
 # Guitar Pro's drum kit, in its order: a drum note names its sound by its place in this list,
-# counted from 0.
+# counted from 0. The list is kept as facts of the format, from alphaTab's description of it.
 drums = [
   # element, type, soundbank, sound, staff line, noteheads, symbol's place, symbol, MIDI number in,
   # RSE sound, MIDI number out
