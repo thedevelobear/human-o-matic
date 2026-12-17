@@ -32,9 +32,10 @@ What was decided, specifically enough to check the code against.
 ### Plans
 | Plan | Status |
 |---|---|
-| [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, and M9, the agentic chat, in progress. |
+| [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, M9, the agentic chat, in progress, and M10, the Guitar Pro conversion, planned. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. M9's PR 1 removes its feedback form, and PR 2 ports its page to React and removes the static version it describes. |
 | [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 and 2 of 7, `feat/chat-shell` and `feat/manual-react`, are merged, and PR 3, `feat/chat-agent`, is in review; some choices still wait for the owner. |
+| [2026-12-17-guitar-pro](plans/2026-12-17-guitar-pro.md) | Planned. M10, the Guitar Pro conversion, built after M9: a tab that converts a `.gp` file to one MIDI file per track, for drum kits, Odin III or plain MIDI, and MIDI files to one `.gp` file. |
 
 ### Research
 | Page | Compares |
@@ -220,3 +221,4 @@ What was decided, specifically enough to check the code against.
 | [0173](decisions/0173-the-route-reads-its-model-from-chat-model-with-no-default-and-says-in-the-chat-when-it-or-the-key-is-missing.md) | The route reads its model from CHAT_MODEL, with no default, and says in the chat when it or the key is missing | Proposed |
 | [0174](decisions/0174-the-chat-s-log-messages-and-composer-are-ai-elements-parts-copied-into-site-with-streamdown-for-a-reply-s-markdown.md) | The chat's log, messages and composer are AI Elements' parts copied into site/, with streamdown for a reply's Markdown | Proposed |
 | [0175](decisions/0175-a-hook-keeps-agents-from-reading-env-files.md) | A hook keeps Claude Code's agents from reading `.env` and `.env.local` | Accepted |
+| [0176](decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md) | Guitar Pro conversion is milestone M10, built after M9, and is the only guitar logic | Proposed |
