@@ -1,0 +1,674 @@
+"""A `.gp` song as MIDI files. Each technique is read from `tests/guitarpro/techniques.gp`, which
+Guitar Pro itself saved, and each tick is counted at 960 to a quarter."""
+
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any, Literal
+
+import pytest
+from hypothesis import given
+
+from gp_files import (
+    BASS,
+    DRUM_TECHNIQUES,
+    GUITAR,
+    GUITAR_TECHNIQUES,
+    bar,
+    beat,
+    curve,
+    drum,
+    note,
+    song,
+    track,
+)
+from human_o_matic.analyze.sections import META_MARKER
+from human_o_matic.guitarpro import to_midi as module
+from human_o_matic.guitarpro.gpif import (
+    Bar,
+    Beat,
+    Fermata,
+    GpFileError,
+    MasterBar,
+    Section,
+    Song,
+    Tempo,
+    read_gp,
+)
+from human_o_matic.guitarpro.to_midi import Change, Choice, Drums, harmonic_pitch, to_midi
+from human_o_matic.maps.loader import built_in_maps, find_kit
+from human_o_matic.midi.io import MidiSong, parse_midi
+from human_o_matic.midi.tempo import META_TEMPO, META_TIME_SIGNATURE
+from human_o_matic.normalize.answers import AnswerError
+from test_gp_file import songs
+
+PRIVATE_GP = Path(__file__).resolve().parents[1] / "private" / "gp"
+TECHNIQUES = read_gp((Path(__file__).parent / "guitarpro" / "techniques.gp").read_bytes())[0]
+BAR = 3840
+
+type Played = list[tuple[int, int, int, int]]
+"""Each note's pitch, start and end from its bar line, and velocity."""
+
+
+def in_bar(midi: MidiSong, number: int) -> Played:
+    """The notes struck in a bar of 4/4."""
+    line = number * BAR
+    return [
+        (n.pitch, n.start - line, n.end - line, n.velocity)
+        for n in midi.notes
+        if line <= n.start < line + BAR
+    ]
+
+
+def wheel(midi: MidiSong) -> list[tuple[int, float]]:
+    """Each move of the pitch wheel, in semitones when its range is 2."""
+    return [
+        (event.tick, ((event.data[0] | event.data[1] << 7) - 8192) / 4096)
+        for event in midi.events
+        if event.status == 0xE0
+    ]
+
+
+def wheel_at(midi: MidiSong, tick: int) -> float:
+    return next((value for at, value in reversed(wheel(midi)) if at <= tick), 0.0)
+
+
+def meta(midi: MidiSong, kind: int) -> list[tuple[int, bytes]]:
+    return [(event.tick, event.data) for event in midi.events if event.meta_type == kind]
+
+
+def bpms(midi: MidiSong) -> list[tuple[int, float]]:
+    """Each tempo, in quarters a minute."""
+    return [
+        (tick, round(60_000_000 / int.from_bytes(data, "big"), 2))
+        for tick, data in meta(midi, META_TEMPO)
+    ]
+
+
+def guitar(*beats: Beat, then: tuple[Bar, ...] = ()) -> Song:
+    return song(track("Guitar", "electricGuitar", GUITAR, (bar(*beats), *then)))
+
+
+def with_bars(read: Song, *master_bars: MasterBar, **fields: Any) -> Song:
+    return read.model_copy(update={"master_bars": master_bars, **fields})
+
+
+def plain(read: Song) -> tuple[MidiSong, list[str]]:
+    """The first track as plain MIDI, and what was listed."""
+    out = to_midi(read, {0: "plain"})
+    return parse_midi(out.files[0]), [change.what for change in out.changes]
+
+
+# Plain MIDI, technique by technique
+
+BRUSHED = [(40, 0), (47, 16), (52, 32), (56, 48), (59, 64), (64, 80)]
+PLAIN: dict[str, tuple[Played, str | None]] = {
+    "palm mute": ([(40, at, at + 960, 95) for at in range(0, BAR, 960)], "palm mute"),
+    "dead note": ([(40, at, at + 960, 95) for at in range(0, BAR, 960)], "dead note"),
+    "pick stroke down, up": ([(40, 0, 1920, 95), (40, 1920, 3840, 95)], "pick stroke"),
+    "hammer-on": ([(55, 0, 960, 95), (57, 960, 1920, 79)], None),
+    "pull-off": ([(57, 0, 960, 95), (55, 960, 1920, 79)], None),
+    "tapping": ([(57, 0, 1920, 95)], "tapped"),
+    "left-hand tapping": ([(57, 0, 1920, 95)], "tapped"),
+    "pick scrape down": ([(57, 0, 1920, 95)], "pick scrape"),
+    "pick scrape up": ([(57, 0, 1920, 95)], "pick scrape"),
+    "natural harmonic": ([(62, 0, 1920, 95)], "harmonic"),
+    "artificial harmonic": ([(67, 0, 1920, 95)], "harmonic"),
+    "pinch harmonic": ([(67, 0, 1920, 95)], "harmonic"),
+    "tap harmonic": ([(67, 0, 1920, 95)], "harmonic"),
+    "semi harmonic": ([(67, 0, 1920, 95)], "harmonic"),
+    "feedback harmonic": ([(67, 0, 1920, 95)], "harmonic"),
+    "tremolo picking at each speed": (
+        [(57, at, at + 480, 95) for at in (0, 480)]
+        + [(57, at, at + 240, 95) for at in range(960, 1920, 240)]
+        + [(57, at, at + 120, 95) for at in range(1920, 2880, 120)],
+        None,
+    ),
+    "grace note on the beat": ([(55, 0, 120, 95), (57, 120, 1920, 95)], None),
+    "brush down, up": (
+        [(pitch, at, 1920, 95) for pitch, at in BRUSHED]
+        + [(pitch, 1920 + 80 - at, 3840, 95) for pitch, at in reversed(BRUSHED)],
+        None,
+    ),
+    "arpeggio down, up": (
+        [(pitch, 4 * at, 1920, 95) for pitch, at in BRUSHED]
+        + [(pitch, 1920 + 320 - 4 * at, 3840, 95) for pitch, at in reversed(BRUSHED)],
+        None,
+    ),
+    "rasgueado": ([(pitch, at, 1920, 95) for pitch, at in BRUSHED], "rasgueado"),
+    "slap": ([(40, 0, 1920, 95)], "slapped"),
+    "pop": ([(40, 0, 1920, 95)], "popped"),
+    # Each rings until its string plays again, until the voice rests, or for a bar.
+    "let ring": (
+        [(40, 0, 3840, 95), (47, 960, 4800, 95), (52, 1920, 3840, 95), (56, 2880, 5760, 95)],
+        None,
+    ),
+    "staccato": ([(57, 0, 960, 95)], None),
+    "ghost note, accent, heavy accent": (
+        [(57, 0, 960, 79), (57, 960, 1920, 111), (57, 1920, 2880, 127)],
+        None,
+    ),
+    "ppp to fff": ([(57, 480 * i, 480 * i + 480, 15 + 16 * i) for i in range(8)], None),
+    "crescendo": ([(57, 960 * i, 960 * i + 960, 95 + 4 * i) for i in range(4)], None),
+    "decrescendo": ([(57, 960 * i, 960 * i + 960, 95 - 4 * i) for i in range(4)], None),
+    "wah open, closed": ([(57, 0, 1920, 95), (57, 1920, 3840, 95)], "wah"),
+    "golpe finger, thumb": ([(57, 0, 1920, 95), (57, 1920, 3840, 95)], "golpe"),
+    "fade in, fade out, volume swell": (
+        [(57, 960 * i, 960 * i + 960, 95) for i in range(3)],
+        "fade",
+    ),
+    # A dotted quarter, a triplet of eighths, and a dotted quarter tied to a half in the next bar.
+    "dotted quarter, triplet, tie": (
+        [(57, 0, 1440, 95)]
+        + [(pitch, at, at + 320, 95) for pitch, at in ((55, 1440), (57, 1760), (59, 2080))]
+        + [(59, 2400, 5760, 95)],
+        None,
+    ),
+    "the end of the tie": ([], None),
+}
+WHEEL: dict[str, dict[int, float]] = {
+    "slide out downwards": {1440: 0, 1680: -1, 1900: -1.92},
+    "slide out upwards": {1440: 0, 1680: 1, 1900: 1.92},
+    "slide in from below": {0: -2, 240: -1, 480: 0},
+    "slide in from above": {0: 2, 240: 1, 480: 0},
+    "bend": {0: 0, 480: 1, 960: 2, 1900: 2},
+    "bend and release": {240: 1, 480: 2, 960: 2, 1200: 1, 1440: 0},
+    "pre-bend": {0: 2, 1900: 2},
+    "pre-bend and release": {0: 2, 960: 1, 1900: 0.02},
+    "tremolo bar dip": {0: 0, 900: -1, 1900: 0},
+    "tremolo bar dive": {0: 0, 680: -1, 1440: -2},
+    "slight vibrato": {90: 0.25, 180: 0, 260: -0.25},
+    "wide vibrato": {60: 0.5, 120: 0, 180: -0.5},
+    "slight tremolo bar vibrato": {120: 0.5, 360: -0.5},
+    "wide tremolo bar vibrato": {120: 1, 360: -1},
+}
+"""How far the wheel is bent at some ticks of each bar, in semitones."""
+ELSEWHERE = {"legato slide", "shift slide", "trill", "grace note before the beat"}
+"""The bars with a test of their own below."""
+
+
+def test_every_technique_has_a_row() -> None:
+    assert PLAIN.keys() | WHEEL.keys() | ELSEWHERE == GUITAR_TECHNIQUES.keys()
+
+
+@pytest.fixture(scope="module")
+def techniques() -> tuple[MidiSong, tuple[Change, ...]]:
+    out = to_midi(TECHNIQUES, {0: "plain"})
+    return parse_midi(out.files[0]), out.changes
+
+
+@pytest.mark.parametrize("name", PLAIN)
+def test_plain_midi_plays_each_technique_or_lists_it(
+    name: str, techniques: tuple[MidiSong, tuple[Change, ...]]
+) -> None:
+    midi, changes = techniques
+    number = list(GUITAR_TECHNIQUES).index(name)
+    expected, listed = PLAIN[name]
+    # The next bar's grace note is struck before its bar line.
+    assert in_bar(midi, number) == expected
+    said = [change.what for change in changes if number in change.bars]
+    assert len(said) == (listed is not None)
+    assert all(listed is not None and listed in what for what in said)
+
+
+@pytest.mark.parametrize("name", WHEEL)
+def test_plain_midi_bends_with_the_wheel(
+    name: str, techniques: tuple[MidiSong, tuple[Change, ...]]
+) -> None:
+    midi, changes = techniques
+    number = list(GUITAR_TECHNIQUES).index(name)
+    assert in_bar(midi, number) == [(57, 0, 1920, 95)]
+    for tick, semitones in WHEEL[name].items():
+        assert wheel_at(midi, number * BAR + tick) == pytest.approx(semitones, abs=0.05), tick
+    assert not any(number in change.bars for change in changes)
+
+
+def test_a_trill_alternates_in_sixteenths(
+    techniques: tuple[MidiSong, tuple[Change, ...]],
+) -> None:
+    midi, _ = techniques
+    played = in_bar(midi, list(GUITAR_TECHNIQUES).index("trill"))
+    assert played[:8] == [(57 + i % 2 * 2, 240 * i, 240 * i + 240, 95) for i in range(8)]
+    # The next bar's grace note takes the end of this one.
+    assert played[8:] == [(55, BAR - 120, BAR, 95)]
+
+
+def test_a_trill_s_own_speed_is_listed() -> None:
+    trill = note(2, 7, trill=59, x_properties=(("688062467", "Int", "120"),))
+    _, said = plain(guitar(beat("Quarter", trill)))
+    assert said == [module.TRILL_SPEED]
+
+
+def test_a_legato_slide_within_the_wheel_s_range_holds_the_note() -> None:
+    midi, said = plain(
+        guitar(beat("Quarter", note(2, 5, slide=2)), beat("Quarter", note(2, 7)), beat("Half"))
+    )
+    assert in_bar(midi, 0) == [(55, 0, 1920, 95)]
+    assert [round(wheel_at(midi, tick), 1) for tick in (0, 480, 720, 960, 1900)] == [0, 0, 1, 2, 2]
+    assert said == []
+
+
+def test_a_shift_slide_strikes_the_next_note() -> None:
+    midi, said = plain(
+        guitar(beat("Quarter", note(2, 7, slide=1)), beat("Quarter", note(2, 5)), beat("Half"))
+    )
+    assert in_bar(midi, 0) == [(57, 0, 960, 95), (55, 960, 1920, 95)]
+    assert [round(wheel_at(midi, tick), 1) for tick in (480, 720, 940, 960)] == [0, -1, -1.9, 0]
+    assert said == []
+
+
+@pytest.mark.parametrize("slide", [1, 2])
+def test_a_slide_past_the_wheel_s_range_strikes_the_next_note_and_is_listed(slide: int) -> None:
+    midi, said = plain(
+        guitar(beat("Quarter", note(2, 5, slide=slide)), beat("Quarter", note(2, 9)), beat("Half"))
+    )
+    assert in_bar(midi, 0) == [(55, 0, 960, 95), (59, 960, 1920, 95)]
+    assert wheel_at(midi, 940) == pytest.approx(1.92, abs=0.01)
+    assert wheel_at(midi, 960) == 0
+    assert said == [module.WIDE_SLIDE]
+
+
+def test_a_slide_to_no_note_is_listed() -> None:
+    midi, said = plain(guitar(beat("Half", note(2, 5, slide=1)), beat("Half")))
+    assert wheel(midi) == []
+    assert said == [module.NO_TARGET]
+
+
+def test_a_bend_past_the_wheel_s_range_stops_there_and_is_listed() -> None:
+    wide = note(2, 5, bended=True, bend=curve(0, 0, 100, 50, 50, 200, 100))
+    midi, said = plain(guitar(beat("Whole", wide)))
+    assert wheel_at(midi, 1920) == pytest.approx(2, abs=0.01)
+    assert max(value for _, value in wheel(midi)) == pytest.approx(2, abs=0.01)
+    assert said == [module.WIDE_BEND]
+
+
+def test_a_bend_goes_on_over_the_ties_after_it() -> None:
+    bent = note(2, 5, bended=True, bend=curve(0, 0, 50, 50, 50, 100, 100), tie_origin=True)
+    tied = beat("Half", note(2, 5, tie_destination=True))
+    midi, _ = plain(guitar(beat("Half", bent), tied))
+    assert in_bar(midi, 0) == [(55, 0, BAR, 95)]
+    assert wheel_at(midi, 1920) == pytest.approx(1, abs=0.01)
+
+
+def test_the_wheel_goes_back_once_the_bent_note_ends_and_another_sounds() -> None:
+    """When nothing else sounds it waits for the next note, so that the end of one isn't heard to
+    jump."""
+    bent = beat("Quarter", note(5, 5, bended=True, bend=curve(100, 0, 100, 50, 50, 100, 100)))
+    low = beat("Whole", note(0, 0))
+    read = guitar(bent, beat("Half"), beat("Quarter", note(5, 5)))
+    assert [at for at, _ in wheel(plain(read)[0])] == [0, 2880]
+    staff = read.tracks[0].staves[0]
+    both = (staff.bars[0].voices[0], (low,), None, None)
+    staff = staff.model_copy(update={"bars": (Bar(voices=both),)})
+    read = read.model_copy(
+        update={"tracks": (read.tracks[0].model_copy(update={"staves": (staff,)}),)}
+    )
+    midi, said = plain(read)
+    assert [at for at, _ in wheel(midi)] == [0, 960]
+    assert said == [module.SHARED_WHEEL]
+
+
+def test_a_chord_bent_as_one_is_exact_and_one_bent_string_is_listed() -> None:
+    bend: dict[str, Any] = {"bended": True, "bend": curve(0, 0, 50, 50, 50, 100, 100)}
+    _, said = plain(guitar(beat("Whole", note(2, 5, **bend), note(3, 5, **bend))))
+    assert said == []
+    _, said = plain(guitar(beat("Whole", note(2, 5, **bend), note(3, 5))))
+    assert said == [module.SHARED_WHEEL]
+
+
+@pytest.mark.parametrize(
+    ("place", "above"),
+    [(2.4, 36), (2.7, 34), (3.2, 31), (4, 28), (5, 24), (5.8, 34), (7, 19), (9, 28), (12, 12)],
+)
+def test_a_harmonic_sounds_where_its_string_s_overtone_is(place: float, above: int) -> None:
+    """In semitones above the open string for a natural one, and above the fret for another."""
+    natural = note(2, round(place), harmonic=True, harmonic_type="Natural", harmonic_fret=place)
+    assert harmonic_pitch(natural) == GUITAR[2] + above
+    pinched = note(2, 3, harmonic=True, harmonic_type="Pinch", harmonic_fret=place)
+    assert harmonic_pitch(pinched) == GUITAR[2] + 3 + above
+
+
+def test_graces_take_at_most_half_the_beat_they_come_from() -> None:
+    graces = [beat("32nd", note(2, fret), grace_notes="BeforeBeat") for fret in (3, 4)]
+    midi, _ = plain(
+        guitar(beat("64th", note(2, 5)), *graces, beat("Quarter", note(2, 7)), beat("Half"))
+    )
+    assert in_bar(midi, 0) == [
+        (55, 0, 30, 95),
+        (53, 30, 45, 95),
+        (54, 45, 60, 95),
+        (57, 60, 1020, 95),
+    ]
+
+
+def test_a_grace_before_the_first_beat_is_played_on_it() -> None:
+    midi, _ = plain(
+        guitar(beat("32nd", note(2, 5), grace_notes="BeforeBeat"), beat("Whole", note(2, 7)))
+    )
+    assert in_bar(midi, 0) == [(55, 0, 120, 95), (57, 120, BAR, 95)]
+
+
+def test_graces_after_a_bar_s_last_beat_end_at_the_bar_line() -> None:
+    grace = beat("32nd", note(2, 5), grace_notes="BeforeBeat")
+    midi, _ = plain(guitar(beat("Whole", note(2, 7)), grace))
+    assert in_bar(midi, 0) == [(57, 0, BAR - 120, 95), (55, BAR - 120, BAR, 95)]
+
+
+def test_a_brush_takes_as_long_as_the_file_says() -> None:
+    chord = [note(string, 0) for string in range(3)]
+    brushed = beat("Whole", *chord, brush="Down", x_properties=(("687935489", "Int", "200"),))
+    midi, _ = plain(guitar(brushed))
+    assert [start for _, start, _, _ in in_bar(midi, 0)] == [0, 100, 200]
+
+
+def test_a_hairpin_goes_to_the_next_dynamic() -> None:
+    rising = [beat("Quarter", note(2, 5), dynamic="P", hairpin="Crescendo") for _ in range(2)]
+    midi, _ = plain(guitar(*rising, beat("Half", note(2, 5), dynamic="FF")))
+    assert [velocity for *_, velocity in in_bar(midi, 0)] == [47, 79, 111]
+
+
+def test_two_notes_on_one_pitch_are_one_and_a_held_one_ends_where_the_next_is_struck() -> None:
+    midi, said = plain(guitar(beat("Whole", note(0, 5), note(1, 0))))
+    assert in_bar(midi, 0) == [(45, 0, BAR, 95)]
+    assert said == [module.UNISON]
+    midi, said = plain(guitar(beat("Half", note(0, 5, let_ring=True)), beat("Half", note(1, 0))))
+    assert in_bar(midi, 0) == [(45, 0, 1920, 95), (45, 1920, BAR, 95)]
+    assert said == []
+
+
+# Time
+
+
+def test_every_file_has_the_song_s_name_tempos_signatures_sections_and_end() -> None:
+    bars = (bar(), bar(beat("Quarter", note(0, 0))), bar())
+    read = with_bars(
+        song(
+            track("Gitara główna", "electricGuitar", GUITAR, bars),
+            track("B", "electricBass", BASS, bars),
+        ),
+        MasterBar(section=Section(letter="A", text="Intro")),
+        MasterBar(time=(7, 8), section=Section(text="Verse")),
+        MasterBar(time=(7, 8)),
+        tempos=(
+            Tempo(bar=0, position=0, bpm=90),
+            Tempo(bar=1, position=0.5, bpm=60, unit=3),
+            Tempo(bar=2, position=0, bpm=1, unit=1),
+        ),
+    )
+    out = to_midi(read, {0: "plain", 1: "plain"})
+    for index, name in enumerate(("Gitara główna", "B")):
+        midi = parse_midi(out.files[index])
+        assert midi.track_ends == (3840 + 2 * 3360,)
+        assert meta(midi, 0x03) == [(0, name.encode())]
+        signatures = [(tick, *data[:2]) for tick, data in meta(midi, META_TIME_SIGNATURE)]
+        assert signatures == [(0, 4, 2), (3840, 7, 3)]
+        assert meta(midi, META_MARKER) == [(0, b"A Intro"), (3840, b"Verse")]
+        # A dotted quarter at 60 is a quarter at 90. Half a BPM is under the slowest MIDI holds.
+        assert bpms(midi) == [(0, 90), (3840 + 1680, 90), (3840 + 3360, 3.58)]
+        assert [n.start for n in midi.notes] == [3840]
+
+
+def test_a_song_whose_tempo_comes_late_starts_at_it_and_one_with_none_says_none() -> None:
+    read = guitar(beat("Whole", note(0, 0)))
+    late = with_bars(read, MasterBar(), tempos=(Tempo(bar=0, position=0.5, bpm=99),))
+    assert bpms(plain(late)[0]) == [(0, 99)]
+    assert bpms(plain(with_bars(read, MasterBar(), tempos=()))[0]) == []
+
+
+def test_a_tempo_that_moves_evenly_goes_in_steps_of_one_bpm() -> None:
+    read = with_bars(
+        guitar(then=(bar(),)),
+        MasterBar(),
+        MasterBar(),
+        tempos=(Tempo(bar=0, position=0, bpm=100, linear=True), Tempo(bar=1, position=0, bpm=120)),
+    )
+    found = bpms(plain(read)[0])
+    assert [bpm for _, bpm in found] == pytest.approx(list(range(100, 121)), abs=0.01)
+    assert [tick for tick, _ in found] == list(range(0, 3841, 192))
+
+
+def test_a_short_bar_ends_in_silence_and_a_long_one_is_cut_at_its_line() -> None:
+    long = bar(beat("Half", note(0, 0)), beat("Whole", note(0, 1)), beat("Half", note(0, 2)))
+    after = bar(beat("Quarter", note(0, 3)))
+    out = to_midi(guitar(beat("Quarter", note(0, 5)), then=(long, after)), {0: "plain"})
+    midi = parse_midi(out.files[0])
+    assert in_bar(midi, 0) == [(45, 0, 960, 95)]
+    assert in_bar(midi, 1) == [(40, 0, 1920, 95), (41, 1920, BAR, 95)]
+    assert in_bar(midi, 2) == [(43, 0, 960, 95)]
+    assert out.changes == (Change(what=module.LONG_BAR, track=0, bars=(1,)),)
+
+
+def test_only_rests_past_the_bar_line_are_nothing_to_list() -> None:
+    _, said = plain(guitar(beat("Whole", note(0, 0)), beat("Half")))
+    assert said == []
+
+
+@pytest.mark.parametrize(
+    ("feel", "value", "starts"),
+    [
+        ("Triplet8th", "Eighth", (0, 640, 960, 1600)),
+        ("Dotted8th", "Eighth", (0, 720, 960, 1680)),
+        ("Scottish8th", "Eighth", (0, 240, 960, 1200)),
+        ("Triplet16th", "16th", (0, 320, 480, 800)),
+        ("Dotted16th", "16th", (0, 360, 480, 840)),
+        ("Scottish16th", "16th", (0, 120, 480, 600)),
+        ("Triplet8th", "16th", (0, 240, 480, 720)),
+        ("NoTripletFeel", "Eighth", (0, 480, 960, 1440)),
+    ],
+)
+def test_swing_moves_the_second_of_each_pair(
+    feel: Any, value: Any, starts: tuple[int, ...]
+) -> None:
+    read = guitar(*(beat(value, note(0, fret)) for fret in range(4)))
+    midi, _ = plain(with_bars(read, MasterBar(triplet_feel=feel)))
+    assert tuple(n.start for n in midi.notes) == starts
+    # Each lasts until the next.
+    assert [n.end for n in midi.notes][:3] == list(starts[1:])
+
+
+def test_swing_leaves_a_pair_off_its_place_alone() -> None:
+    read = guitar(
+        beat("Quarter", note(0, 0), dots=1), *(beat("Eighth", note(0, fret)) for fret in (1, 2, 3))
+    )
+    midi, _ = plain(with_bars(read, MasterBar(triplet_feel="Triplet8th")))
+    assert [n.start for n in midi.notes] == [0, 1440, 1920, 2560]
+
+
+def test_a_pickup_bar_is_a_full_bar_with_its_notes_at_the_end() -> None:
+    read = guitar(*(beat("Eighth", note(0, fret)) for fret in (0, 1, 2)), then=(bar(),))
+    read = with_bars(
+        read,
+        MasterBar(),
+        MasterBar(),
+        anacrusis=True,
+        tempos=(Tempo(bar=0, position=0, bpm=100), Tempo(bar=1, position=0, bpm=90)),
+    )
+    midi, said = plain(read)
+    assert [n.start for n in midi.notes] == [2400, 2880, 3360]
+    assert bpms(midi) == [(0, 100), (3840, 90)]
+    assert len(meta(midi, META_TIME_SIGNATURE)) == 1
+    assert said == []
+
+
+def test_a_pickup_bar_is_as_long_as_its_longest_voice_in_any_track() -> None:
+    one, two = bar(beat("Quarter", note(0, 0))), bar(beat("Half", note(0, 0)))
+    read = song(
+        track("A", "electricGuitar", GUITAR, (one,)), track("B", "electricGuitar", GUITAR, (two,))
+    )
+    out = to_midi(with_bars(read, MasterBar(), anacrusis=True), {0: "plain", 1: "plain"})
+    assert [parse_midi(file).notes[0].start for file in out.files.values()] == [1920, 1920]
+
+
+def test_a_fermata_is_listed_for_the_whole_song_and_changes_nothing() -> None:
+    read = guitar(beat("Whole", note(0, 0)), then=(bar(),))
+    held = with_bars(read, MasterBar(), MasterBar(fermatas=(Fermata(type="Long", offset="1/2"),)))
+    out = to_midi(held, {0: "plain"})
+    assert out.files == to_midi(read, {0: "plain"}).files
+    assert out.changes == (Change(what=module.FERMATA, track=None, bars=(1,)),)
+
+
+def test_a_track_with_two_staves_is_one_file() -> None:
+    read = song(track("Keys", "acousticPiano", GUITAR, (bar(beat("Whole", note(0, 0))),)))
+    staff = read.tracks[0].staves[0]
+    left = staff.model_copy(update={"bars": (bar(beat("Half", note(1, 0))),)})
+    keys = read.tracks[0].model_copy(update={"staves": (staff, left)})
+    midi, _ = plain(read.model_copy(update={"tracks": (keys,)}))
+    assert in_bar(midi, 0) == [(40, 0, BAR, 95), (45, 0, 1920, 95)]
+
+
+# Drums
+
+
+def drums(read: Song, kit: str = "guitar-pro", **answers: Any) -> module.Converted:
+    """The song's last track, through a kit."""
+    return to_midi(read, {len(read.tracks) - 1: Drums(kit=find_kit(kit), **answers)})
+
+
+def drum_file(out: module.Converted) -> MidiSong:
+    (file,) = out.files.values()
+    return parse_midi(file)
+
+
+DRUMS: dict[str, Played] = {
+    "ghost, accent, heavy accent": [
+        (38, 0, 960, 79),
+        (38, 960, 1920, 111),
+        (38, 1920, 2880, 127),
+        # The flam of the next bar.
+        (38, BAR - 120, BAR, 95),
+    ],
+    "flam": [(38, 0, 1920, 95)],
+    "rimshot, side stick": [(91, 0, 1920, 95), (37, 1920, 3840, 95)],
+    "closed, half-open, open hi-hat": [(42, 0, 960, 95), (92, 960, 1920, 95), (46, 1920, 2880, 95)],
+    "choked crash": [(97, 0, 1920, 95)],
+    "tremolo": [(38, at, at + 240, 95) for at in range(0, 1920, 240)],
+}
+
+
+@pytest.mark.parametrize("name", DRUM_TECHNIQUES)
+def test_drums_play_each_technique(name: str) -> None:
+    out = drums(TECHNIQUES)
+    midi = drum_file(out)
+    assert in_bar(midi, list(DRUM_TECHNIQUES).index(name)) == DRUMS[name]
+    assert {n.channel for n in midi.notes} == {9}
+    assert out.changes == ()
+    assert out.decisions == {}
+
+
+@pytest.mark.parametrize("kit", [str(kit.ref) for kit in built_in_maps()])
+def test_every_built_in_kit_plays_the_drums_or_asks(kit: str) -> None:
+    out = drums(TECHNIQUES, kit)
+    report = out.drums[1]
+    assert report.written + report.waiting == report.notes == 19
+    if not out.decisions:
+        assert len(drum_file(out).notes) == report.notes
+        return
+    assert out.files == {}
+    picks = {str(asked.details["source"]): "drop" for asked in out.decisions[1]}
+    again = drums(TECHNIQUES, kit, substitutions=picks)
+    assert again.decisions == {}
+    assert len(drum_file(again).notes) == report.written
+
+
+def test_an_answer_the_drums_do_not_fit_is_an_error() -> None:
+    with pytest.raises(AnswerError):
+        drums(TECHNIQUES, substitutions={"tom.1": "drop"})
+
+
+def test_a_tied_drum_is_struck_once_and_one_with_no_number_is_listed() -> None:
+    tied = beat("Half", drum(38, tie_origin=True)), beat("Half", drum(38, tie_destination=True))
+    read = song(track("Drums", "drumKit", (0,) * 6, (bar(*tied),)))
+    assert len(drum_file(drums(read)).notes) == 1
+    nothing = read.tracks[0].model_copy(update={"articulations": (None,)})
+    out = drums(read.model_copy(update={"tracks": (nothing,)}))
+    assert drum_file(out).notes == ()
+    assert [change.what for change in out.changes] == [module.NO_DRUM]
+
+
+# The choices and the limits
+
+
+def test_a_track_with_no_choice_is_skipped() -> None:
+    assert to_midi(TECHNIQUES, {}).files == {}
+    assert to_midi(TECHNIQUES, {0: "plain"}).files.keys() == {0}
+
+
+@pytest.mark.parametrize(
+    "choices", [{2: "plain"}, {-1: "plain"}, {1: "plain"}, {0: Drums(kit=find_kit("guitar-pro"))}]
+)
+def test_a_choice_that_fits_no_track_is_an_error(choices: Mapping[int, Choice]) -> None:
+    with pytest.raises(ValueError, match="track"):
+        to_midi(TECHNIQUES, choices)
+
+
+@pytest.mark.parametrize("time", [(4, 3), (4, 128)])
+def test_a_time_signature_midi_cannot_hold_is_refused(time: tuple[int, int]) -> None:
+    read = with_bars(guitar(beat("Whole", note(0, 0))), MasterBar(time=time))
+    with pytest.raises(GpFileError, match="bar 1 is in"):
+        to_midi(read, {0: "plain"})
+
+
+def test_a_song_too_long_for_midi_is_refused() -> None:
+    bars = 600
+    read = with_bars(guitar(then=(bar(),) * (bars - 1)), *(MasterBar(time=(128, 1)),) * bars)
+    with pytest.raises(GpFileError, match="too long"):
+        to_midi(read, {0: "plain"})
+
+
+def test_a_song_that_makes_too_much_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(module, "MAX_EVENTS", 100)
+    strikes = beat("Long", note(2, 7), tremolo="1/8")
+    bent = beat("Whole", note(2, 7, vibrato="Wide"))
+    for voice in (strikes, bent):
+        with pytest.raises(GpFileError, match="over 100"):
+            to_midi(with_bars(guitar(voice), MasterBar(time=(16, 4))), {0: "plain"})
+    ramp = Tempo(bar=0, position=0, bpm=1, linear=True), Tempo(bar=0, position=1, bpm=1000)
+    with pytest.raises(GpFileError, match="over 100"):
+        to_midi(with_bars(guitar(), MasterBar(), tempos=ramp), {0: "plain"})
+
+
+def well_formed(midi: MidiSong) -> None:
+    """No pitch sounds twice at once, every note ends by the song's end, and the wheel is back."""
+    sounding: dict[tuple[int, int], int] = {}
+    for n in midi.notes:
+        assert sounding.get((n.channel, n.pitch), 0) <= n.start < n.end
+        sounding[n.channel, n.pitch] = n.end
+    assert all(n.end <= midi.track_ends[0] + 1 for n in midi.notes)
+    assert wheel_at(midi, midi.track_ends[0]) == 0
+
+
+@given(read=songs())
+def test_any_song_gives_the_same_whole_files_each_time(read: Song) -> None:
+    choices: dict[int, Literal["plain"]] = dict.fromkeys(range(len(read.tracks)), "plain")
+    out = to_midi(read, choices)
+    assert out == to_midi(read, choices)
+    for index, file in out.files.items():
+        midi = parse_midi(file)
+        well_formed(midi)
+        struck = any(b.notes for s in read.tracks[index].staves for v in _voices(s.bars) for b in v)
+        assert struck or midi.notes == ()
+
+
+def _voices(bars: tuple[Bar, ...]) -> list[tuple[Beat, ...]]:
+    return [voice for each in bars for voice in each.voices if voice is not None]
+
+
+@pytest.mark.private
+def test_real_files_become_midi() -> None:
+    """Every track, and every file ends together."""
+    files = sorted(PRIVATE_GP.glob("*.gp"))
+    if not files:
+        pytest.skip("no .gp files in private/gp/")
+    kit = Drums(kit=find_kit("guitar-pro"))
+    for place, path in enumerate(files):
+        read, _ = read_gp(path.read_bytes())
+        choices: dict[int, Choice] = {
+            index: kit if each.instrument == "drumKit" else "plain"
+            for index, each in enumerate(read.tracks)
+        }
+        out = to_midi(read, choices)
+        assert out == to_midi(read, choices), f"file {place}"
+        assert out.files.keys() | out.decisions.keys() == choices.keys(), f"file {place}"
+        songs_made = [parse_midi(file) for file in out.files.values()]
+        assert len({midi.track_ends for midi in songs_made}) == 1, f"file {place}"
+        for midi in songs_made:
+            well_formed(midi)
