@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
-import { afterEach, test } from "node:test";
+import { afterEach, mock, test } from "node:test";
 import { setImmediate as turn } from "node:timers/promises";
 
 // Loaded before there is a document, since React looks one over as it loads.
@@ -31,6 +31,8 @@ globalThis.document = {
 
 const { useAgent } = await import("../../site/components/chat/useAgent.ts");
 const { ownIds } = await import("../../site/lib/chat.ts");
+// The page's clock, which moves only when a test says so.
+mock.timers.enable({ apis: ["setTimeout"] });
 
 /** The worker's stand-in: it keeps each call, and answers it with ANSWERS, while `held` only once
  * `release` is called. */
@@ -112,12 +114,18 @@ async function opened(...replies) {
   return () => agent;
 }
 
-/** Every reply and drawing under way done with: by turns of the event loop and not by the clock,
- * since nothing here waits on anything else. */
-async function settled() {
+/** Every reply and drawing under way done with: by turns of the event loop, with no time gone by. */
+async function drawn() {
   for (let left = 200; left; left--) {
     await turn();
   }
+}
+
+/** The same, and what came up read, for the half second after which it can be applied. */
+async function settled() {
+  await drawn();
+  mock.timers.tick(500);
+  await drawn();
 }
 
 const attach = (agent, name) => agent().attach({ files: [new File(["x"], name)], value: name });
@@ -260,6 +268,51 @@ for (const [op, bars] of [
     assert.deepEqual([agent().again, route.sent.length, told(61)], [false, 3, "output-available"]);
   });
 }
+
+test("the second half of a double press applies no line that has only just come up, and an Enter after it does", async () => {
+  const agent = await opened([
+    calls("open_session", { from_map: "gm" }),
+    calls("set_section_controls", { section_ids: [0], controls: { energy: 0.9 } }),
+    ...END,
+  ]);
+  await attach(agent, "a.mid");
+  const pressed = async () => {
+    agent().enter();
+    await drawn();
+    return [ran("open_session"), ran("set_section_controls"), agent().proposed.length, agent().next];
+  };
+  // The first lines of a reply, under a press meant for the message before them.
+  agent().write("open it");
+  await pressed();
+  assert.deepEqual(await pressed(), [0, 0, 2, null]);
+  mock.timers.tick(499);
+  assert.deepEqual(await pressed(), [0, 0, 2, null]);
+  mock.timers.tick(1);
+  await drawn();
+  assert.equal(agent().next, "apply");
+
+  // The line that waits again, since the song it is about is open.
+  assert.deepEqual(await pressed(), [1, 0, 1, null]);
+  assert.deepEqual([await pressed(), agent().again], [[1, 0, 1, null], true]);
+  await settled();
+  assert.deepEqual(await pressed(), [1, 1, 0, null]);
+});
+
+test("what is typed as lines come up is sent at once, and a yes to them waits as Enter does", async () => {
+  const agent = await opened([calls("open_session", { from_map: "gm" }), ...END]);
+  await attach(agent, "a.mid");
+  agent().write("open it");
+  agent().enter();
+  await drawn();
+  for (const [typed, next] of [["yes", null], ["no, softer", "send"]]) {
+    agent().write(typed);
+    await drawn();
+    assert.equal(agent().next, next, typed);
+  }
+  agent().enter();
+  await drawn();
+  assert.deepEqual([ran("open_session"), route.sent.at(-1).at(-1).parts[0].text], [0, "no, softer"]);
+});
 
 test("a change waiting with its new line is closed by a message, with what ran before it told as run", async () => {
   const agent = await opening([
@@ -608,9 +661,7 @@ test("deleting the file clears what was typed and not sent, which may hold its n
   assert.equal(agent().page.draft, "");
 });
 
-test("a download gives the file its line offered, and none once a call has changed it", async ({ mock }) => {
-  // The one that lets a download's Blob go, 10 s on, which the test would wait for.
-  mock.timers.enable({ apis: ["setTimeout"] });
+test("a download gives the file its line offered, and none once a call has changed it", async () => {
   const offer = (kind) => [calls("offer_download", { kind }), ...END];
   const agent = await opened(
     [calls("remap", { from_map: "gm", to_map: "gm" }), ...END],

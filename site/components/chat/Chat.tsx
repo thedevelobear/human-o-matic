@@ -212,13 +212,13 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
               ) : proposed.length > 0 && (
                 <p className="font-bold text-ink">
                   {agent.again && AGAIN}
-                  {agent.next === "apply" ? (
+                  {agent.next === "send" ? (
+                    "Sending this applies none of the changes"
+                  ) : (
                     <>
                       <span className="pointer-coarse:hidden">Enter to apply, or say what to change</span>
                       <span className="hidden pointer-coarse:inline">Tap Apply, or say what to change</span>
                     </>
-                  ) : (
-                    "Sending this applies none of the changes"
                   )}
                 </p>
               )}

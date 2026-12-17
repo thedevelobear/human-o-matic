@@ -107,6 +107,8 @@ test("the button and the hint say what Enter does, whatever is typed", () => {
   assert.match(says({ next: "apply" })[0], new RegExp(`${ENTER}$`));
   assert.deepEqual([says({ next: "apply", draft: "yes" })[1], says({ next: "send", draft: "ok" })[1]], ["Apply", "Send"]);
   assert.match(says({ next: "send", draft: "ok" })[0], /Sending this applies none of the changes$/);
+  // Lines that have only just come up say the same, with the button off until they can be applied.
+  assert.match(says({ next: null })[0], new RegExp(`${ENTER}$`));
   // Once more, for lines that a change before them has changed, on the page and for a screen reader.
   const [again] = says({ next: "apply", again: true });
   assert.match(again, new RegExp(`The changes left now read differently, so check them. ${ENTER}$`));

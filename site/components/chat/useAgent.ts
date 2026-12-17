@@ -12,6 +12,8 @@ import type { Asked } from "../manual/useManual";
 
 // How long a download's Blob URL lives after the download starts.
 const REVOKE_MS = 10_000;
+// How long lines are up before they can be applied, longer than between the halves of a double press.
+const APPLY_AFTER_MS = 500;
 const ATTACHED = "I attached my MIDI file.";
 /** A whole message that applies what is proposed, as Enter in an empty composer does. */
 const YES = /^(y|yes|yes please|ok|okay|apply|go ahead)[.!]?$/i;
@@ -40,6 +42,8 @@ const started = () => ({
   settled: {} as Record<string, { ran: boolean; lines: string[] }>,
   /** The change that the user applied and that waits again, its line no longer the one they saw. */
   again: "",
+  /** What was proposed, once it has been up as it is for `APPLY_AFTER_MS`: all that can be applied. */
+  applicable: "",
   /** Whether a call runs on the engine. */
   busy: false,
   problem: "",
@@ -101,6 +105,10 @@ export function useAgent() {
   const proposed = replying ? [] : waiting(messages).filter((call) => changes(call) && !settledAs(call));
   const seen = new Map(proposed.map((call) => [call.toolCallId, linesOf(call)]));
   const shown = JSON.stringify([...seen]);
+  useEffect(() => {
+    const timer = setTimeout(() => set({ applicable: shown }), APPLY_AFTER_MS);
+    return () => clearTimeout(timer);
+  }, [shown]);
 
   function set(changed: Partial<typeof page>) {
     now.current = { ...now.current, ...changed };
@@ -261,15 +269,16 @@ export function useAgent() {
 
   /** What Enter in the composer and its button do, which the button says: with nothing typed, or a
    * plain yes to the lines as they are, apply what the reply proposes, and otherwise send what is
-   * typed, which closes it. Nothing, while a reply comes or a call runs. */
+   * typed, which closes it. Nothing, while a reply comes or a call runs, or to lines only just up,
+   * which the second half of a double press or click would apply unread. */
   function next(): "apply" | "send" | null {
-    const { draft, draftTo, attached, busy } = now.current;
+    const { draft, draftTo, applicable, attached, busy } = now.current;
     const said = draft.trim();
     if (replying || busy) {
       return null;
     }
     if (proposed.length && (!said || (YES.test(said) && draftTo === shown))) {
-      return "apply";
+      return applicable === shown ? "apply" : null;
     }
     return said || attached ? "send" : null;
   }
