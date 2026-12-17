@@ -34,6 +34,10 @@ DYNAMICS = ("PPP", "PP", "P", "MP", "MF", "F", "FF", "FFF")
 HARMONICS = ("Natural", "Artificial", "Pinch", "Tap", "Semi", "Feedback")
 
 
+# The techniques are `Any` because they are whichever fields of `Note` and `Beat` a bar needs, and
+# pydantic checks each one.
+
+
 def note(string: int, fret: int, tuning: Sequence[int] = GUITAR, **technique: Any) -> Note:
     return Note(midi=tuning[string] + fret, string=string, fret=fret, **technique)
 
@@ -294,11 +298,12 @@ NOT_MUSIC = {
 """How a beat or a note is drawn, spelled or picked up, which a read passes over."""
 
 type Said = tuple[Any, ...]
+"""`Any` because it nests as deep as the XML does, and is only ever compared."""
 
 
 def what_it_says(data: bytes) -> Iterator[tuple[tuple[int, ...], Said]]:
     """Everything a `.gp` file's score says about each beat of each voice, by bar, staff, voice and
-    place, with its notes and its rhythm, and about each bar and tempo."""
+    place, with its notes and its rhythm, and about each track, bar and tempo."""
     with zipfile.ZipFile(BytesIO(data)) as archive:
         score = ElementTree.fromstring(archive.read("Content/score.gpif"))
     lists = {
@@ -307,6 +312,11 @@ def what_it_says(data: bytes) -> Iterator[tuple[tuple[int, ...], Said]]:
     }
     for place, tempo in enumerate(score.iterfind("MasterTrack/Automations/Automation")):
         yield (-1, place), _said(tempo)
+    for place, track in enumerate(score.iterfind("Tracks/Track")):
+        kit = track.iterfind("InstrumentSet/Elements/Element/Articulations/Articulation")
+        paths = ("Name", "InstrumentSet/Type", "Transpose/Chromatic", "Transpose/Octave")
+        numbers = [articulation.findtext("InputMidiNumbers") for articulation in kit]
+        yield (-3, place), (*(track.findtext(path) for path in paths), numbers)
     for staff, element in enumerate(score.iterfind("Tracks/Track/Staves/Staff")):
         for name in ("Tuning", "CapoFret"):
             found = element.find(f"Properties/Property[@name='{name}']")
