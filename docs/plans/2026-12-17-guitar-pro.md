@@ -2,7 +2,7 @@
 
 > **Status:** Active. PR 1, `feat/gp-file`, is merged, and PR 2, `feat/gp-to-midi`, is in progress. M10 of [the app's plan](2026-11-08-human-o-matic.md) ([ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md)), built after M9's PR 3 and before its PR 4 ([ADR 0177](../decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md)), so until M9's last PR moves the site the tab runs on localhost.
 > A living document. Each PR updates the progress table and the sections its work changes. Decisions are in [`../decisions/`](../decisions/).
-> Last updated: 2026-12-17 (`feat/gp-to-midi` in progress: `to_midi.py`, with timing, drums, plain MIDI and the techniques of Odin III that the listening test doesn't decide, in the progress table and sections 2, 4 and 6 to 10, with ADRs 0182 to 0185 proposed). Before: 2026-12-17 (`feat/gp-file` merged, so ADRs 0177 to 0181 are accepted, and `feat/gp-to-midi` started). Before: 2026-12-17 (`feat/gp-file` in review: `gpif.py`, the blank project and the technique file Guitar Pro 8.1.5 saved, which confirms the stored form of its techniques, in the progress table and sections 2, 4 and 6 to 10, with ADR 0181 proposed). Before: 2026-12-17 (`feat/gp-file` started, with section 9's choices answered, ADRs 0177 to 0180 proposed). Before: 2026-12-17 (written).
+> Last updated: 2026-12-17 (`feat/gp-to-midi` in progress: `to_midi.py`, with timing, drums, plain MIDI and Odin III, the first listening test's answers, the figures of Guitar Pro's own MIDI export and Odin III's tunings, in the progress table and sections 2, 4 and 6 to 10, with ADRs 0182 to 0186 proposed). Before: 2026-12-17 (`feat/gp-file` merged, so ADRs 0177 to 0181 are accepted, and `feat/gp-to-midi` started). Before: 2026-12-17 (`feat/gp-file` in review: `gpif.py`, the blank project and the technique file Guitar Pro 8.1.5 saved, which confirms the stored form of its techniques, in the progress table and sections 2, 4 and 6 to 10, with ADR 0181 proposed). Before: 2026-12-17 (`feat/gp-file` started, with section 9's choices answered, ADRs 0177 to 0180 proposed). Before: 2026-12-17 (written).
 
 Handoff document for an implementing agent with no prior context. Read [`AGENTS.md`](../../AGENTS.md), [the app's plan](2026-11-08-human-o-matic.md) and [ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md) first. Anything not measured or read from a source named here is marked unverified.
 
@@ -11,7 +11,7 @@ Handoff document for an implementing agent with no prior context. Read [`AGENTS.
 | # | PR | Needs from the owner | Status |
 |---|---|---|---|
 | 1 | `feat/gp-file`: read and write `.gp` files | Opening the written files in Guitar Pro, and saving the technique file again there, done | Merged ([#34](https://github.com/thedevelobear/human-o-matic/pull/34)). Its exit criterion was met: the four local-only files and the technique file read and write back equal, and a blank project, the technique file and a real song written back open in Guitar Pro 8.1.5 |
-| 2 | `feat/gp-to-midi`: the engine from `.gp` to one MIDI file per track | The listening test of section 4 | In progress. Built: timing, drums through every built-in kit, plain MIDI, and Odin III but for the rows of section 4 marked as waiting for the listening test |
+| 2 | `feat/gp-to-midi`: the engine from `.gp` to one MIDI file per track | The two listening tests of section 4, the first done | In progress. Built: timing, drums through every built-in kit, plain MIDI, and Odin III but for what section 4's second listening test decides |
 | 3 | `feat/web-gp-to-midi`: the Guitar Pro tab, with its first form | A check in the browser | Not started |
 | 4 | `feat/midi-to-gp`: the engine from MIDI files to one `.gp` | Opening the result in Guitar Pro | Not started |
 | 5 | `feat/web-midi-to-gp`: the tab's second form | The gate | Not started |
@@ -46,8 +46,8 @@ The instruments are every built-in drum kit, Odin III for guitars, and plain MID
 | Drum notes between kits | `maps/convert.py`, the `guitar-pro` kit and every other | |
 | Questions about notes a kit lacks | The `unmapped_notes` and `conversion` requests and the Remap tab's forms | |
 | `.gp` files | `guitarpro/gpif.py`, with `zipfile` and `xml.etree.ElementTree`: no new dependency | |
-| MIDI files from a song | `guitarpro/to_midi.py` | Section 4's rows that wait for the listening test |
-| Odin III | `data/guitars/odin-iii.toml`, read by `guitarpro/guitars.py` | The keys those rows need, its strings and its tunings |
+| MIDI files from a song | `guitarpro/to_midi.py` | What section 4's second listening test decides |
+| Odin III | `data/guitars/odin-iii.toml`, read by `guitarpro/guitars.py` | Its tunings, for PR 4 |
 | Several files in one worker call | `web/worker.py` takes one | A list of them |
 
 New code goes in `src/human_o_matic/guitarpro/`: `gpif.py` reads and writes the file, `to_midi.py` and `from_midi.py` convert, and `guitars.py` reads a guitar's data. Odin III's keyswitches, strings, velocity bands and tunings go in `data/guitars/odin-iii.toml`, so the code names no instrument, as with drum libraries ([ADR 0008](../decisions/0008-library-neutral-drum-maps.md)).
@@ -90,10 +90,16 @@ Read from the plug-in's own Keyswitch List. Its octaves count from C-2 as MIDI n
 | 11 | Thumb slap | 23 | Nasty pinch harmonic | 35 | Up mute dead |
 
 - **Strings:** 101 to 108 choose strings 8 to 1.
-- **Velocity:** 127 plays a pinch harmonic, 35 to 126 alternate picking, 25 to 34 a palm mute, 15 to 24 a closed one and 0 to 14 a dead one.
-- (*) The list marks these two with an asterisk it doesn't explain.
+- **Velocity:** 127 plays a pinch harmonic, 35 to 126 alternate picking, 25 to 34 a palm mute, 15 to 24 a closed one and 0 to 14 a dead one. The list is right, and a keyswitch held under the note beats its velocity.
+- (*) The list marks these two with an asterisk it doesn't explain. Both work only while they are held: 8 makes a power chord of a note, and 18 slides between two notes that overlap.
 
-A keyswitch is held for the length of the notes it applies to, and its note-on comes before theirs at the same tick. Notes are written 12 above Guitar Pro's pitch: its low E, 28, is Odin's 40. A note that would land on 35 or lower is refused, naming its bar, because it would be a keyswitch.
+Notes are written 12 above Guitar Pro's pitch: its low E, 28, is Odin's 40. A note that would land on 35 or lower, or on 101 or higher, is refused, naming its bar and its track, because it would be a key. The user then chooses another instrument for that track.
+
+**How a keyswitch is held,** as the first listening test settled:
+- One at a time, under its notes and no others. Two held together don't combine. A note that asks for two plays one, in the order scrape, dead note, palm mute, harmonic, slap, pop, tremolo, legato slide, hammer-on or pull-off, slide in, slide out and pick stroke. A chord whose notes ask for different ones plays the one most of them ask for. Both are listed.
+- It is pressed a 32nd before its note where nothing sounds then, and at the note's own tick where something does. Whether its own tick is early enough waits for the second test.
+- 13, 14 and 18 need the note before to sound on into theirs, since notes that only touch are picked. It does for a quarter of a beat, and at most half of the second note. The key is pressed a 32nd before the second note, and never in the first half of the note before. 18 is held under both.
+- A string key is pressed with each note, at its tick and just before it. A chord takes one for each note.
 
 ### Guitar Pro to Odin III, and back
 Names in the second column are the file's own, read in four real files or in alphaTab's source (section 10). Guitar Pro 8.1.5 opened the technique file and saved every one of them back as written, so each is confirmed as notation, but `Accent` 2, staccatissimo, and the rasgueado patterns beside `ii_1`, which the file doesn't have: those are alphaTab's alone, unverified.
@@ -103,19 +109,19 @@ Names in the second column are the file's own, read in four real files or in alp
 | Palm mute | `PalmMuted` | 28, or 29 on an up stroke ([ADR 0179](../decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md)) | 12, 15, 27 to 32, or velocity 15 to 34 |
 | Dead note | `Muted` | 33, 34 down, 35 up | 10, 33 to 35, or velocity up to 14 |
 | Pick stroke | `PickStroke` | 25 down, 26 up | 25, 26, and the stroke of a mute |
-| Hammer-on, pull-off | `HopoOrigin`, `HopoDestination` | 13 when the pitch rises, 14 when it falls | 13, 14, joined to the note before |
-| Tapping | `Tapped`, `LeftHandTapped` | 13 | As a hammer-on |
-| Legato slide | `Slide` 2 | 18, the note held into the next | 18 |
-| Shift slide | `Slide` 1 | 7 up or 6 down, the next note picked | 2, 3, 6 or 7 with a note following at once |
-| Slide out | `Slide` 4 down, 8 up | 2 or 6 down, 3 or 7 up: slow from a quarter note up | 2, 3, 6, 7 |
-| Slide in | `Slide` 16 from below, 32 from above | 1 or 5 from below, 0 or 4 from above | 0, 1, 4, 5 |
+| Hammer-on, pull-off | `HopoOrigin`, `HopoDestination` | 13 when the pitch rises, 14 when it falls, the note before sounding on into it | 13, 14, joined to the note before |
+| Tapping | `Tapped`, `LeftHandTapped` | As a hammer-on. With no note before it on its string it is picked, and listed | As a hammer-on |
+| Legato slide | `Slide` 2 | 18, the note sounding on into the next. A key of the first note's own comes before it | 18 |
+| Shift slide | `Slide` 1 | 7 up or 6 down, the next note picked. Until the second test, the next note picked and the slide listed | 2, 3, 6 or 7 with a note following at once |
+| Slide out | `Slide` 4 down, 8 up | 2 or 6 down, 3 or 7 up: slow from a quarter note up. Until the second test it is held under the whole note, which slides too early | 2, 3, 6, 7 |
+| Slide in | `Slide` 16 from below, 32 from above | 1 or 5 from below, 0 or 4 from above, as the list names them. 1 was heard from above, so the second test checks all four | 0, 1, 4, 5 |
 | Pick scrape | `Slide` 64, 128 | 19 | 19, as 64 |
-| Bend, pre-bend, release | `Bended` and its points | The pitch wheel, along the points | The pitch wheel, 16, 17 |
+| Bend, pre-bend, release | `Bended` and its points | The pitch wheel, along the points, up to 2 semitones. 16 and 17 bend a whole tone up and aren't written | The pitch wheel, 16, 17 |
 | Tremolo bar | `Whammy` and its points | The pitch wheel, along the points | As a bend |
 | Vibrato | `Vibrato`, `VibratoWTremBar` | The pitch wheel, a shallow or a wide wave | A wave on the wheel |
-| Harmonics | `Harmonic`, `HarmonicType`, `HarmonicFret` | Natural 21; artificial, pinch, tap and semi 22; feedback 23 | 21 natural; 22, 23 or velocity 127 pinch |
+| Harmonics | `Harmonic`, `HarmonicType`, `HarmonicFret` | Natural 21, its note an octave under where it sounds; artificial, pinch, tap and semi 22, and feedback 23, at the fretted note | 21 natural; 22, 23 or velocity 127 pinch |
 | Tremolo picking | `Tremolo` | Written out at `1/2` and `1/4`; 20 at `1/8` | 20, as `1/8` |
-| Trill | `Trill` | Written out with 13 and 14 | As the notes played |
+| Trill | `Trill` | Written out with 13 and 14, each note sounding on into the next | As the notes played |
 | Grace note | `GraceNotes` | A short note before or on the beat | A very short note just before another |
 | Brush, arpeggio, rasgueado | `Brush`, `Arpeggio`, `Rasgueado` | The chord's notes spread in time | Spread chord notes, as a brush |
 | Slap, pop | `Slapped`, `Popped` | 11, 9 | 11, 9 |
@@ -123,24 +129,23 @@ Names in the second column are the file's own, read in four real files or in alp
 | Staccato | `Accent` 1, 2 | Half, and a quarter, of the length | As the length played |
 | Ghost, accent, heavy accent | `AntiAccent`, `Accent` 8, 4 | Velocity | Velocity, against the notes around it |
 | Dynamics, hairpins | `Dynamic`, `Hairpin` | Velocity | Velocity |
-| String and fret | `String`, `Fret` | 101 to 108 | 101 to 108, else section 5's choice |
+| String and fret | `String`, `Fret` | 101 to 108, with each note | 101 to 108, else section 5's choice |
 | Power chord | Its notes | Its notes | 8, as its notes |
 
-- **Where a harmonic sounds** is in `HarmonicFret`, not in the note's pitch, which is always the fretted one. For a natural harmonic it is the place on the string, 2.4, 3.2, 4, 5, 5.8, 7 or 12 in the real files, where the note's `Fret` is the nearest whole fret. For the other kinds it is the place above the fretted note. 12 sounds an octave up, 7 an octave and a fifth, 5 two octaves. These are a string's overtones, the nearest to the place given. alphaTab's table gives the same at every place in the real files, and none was measured. The technique file has 12 in every harmonic bar, so its natural harmonic sounds at the pitch its fret plays anyway.
-- **Velocity stays between 35 and 126** for every note but a pinch harmonic. Without this a *fff* note could play a pinch harmonic and a *ppp* one a mute. The four real files hold 412 *fff* beats.
+- **Where a harmonic sounds** is in `HarmonicFret`, not in the note's pitch, which is always the fretted one. For a natural harmonic it is the place on the string, 2.4, 3.2, 4, 5, 5.8, 7 or 12 in the real files, where the note's `Fret` is the nearest whole fret. For the other kinds it is the place above the fretted note. 12 sounds an octave up, 7 an octave and a fifth, 5 two octaves. These are a string's overtones, the nearest to the place given. alphaTab's table gives the same at every place in the real files. Guitar Pro's own MIDI export confirms the one at 12, the only one measured. The technique file has 12 in every harmonic bar, so its natural harmonic sounds at the pitch its fret plays anyway.
+- **Velocity stays between 35 and 126** for every note but a pinch harmonic. Without this an accented *fff* note could play a pinch harmonic and a *ppp* one a mute. The four real files hold 412 *fff* beats.
 - **No sound in Odin III:** wah, golpe, fades and volume swells. They are listed on the page by bar, never dropped silently.
 - **Lost on the way back:** Odin's mute depths, the kinds of harmonic beyond natural and pinch, tapping and the tremolo bar come back as their nearest technique above.
 
-### What waits for the listening test
-Until it, `to_midi.py` plays each of these through Odin III as a plain note and lists it: hammer-ons, pull-offs and tapping, slides to the next note, bends, the tremolo bar and vibrato, harmonics, and the keys of a trill, which is written out. A string key is written nowhere yet. Two techniques on one note play one, and a chord whose notes ask for different keys plays the one most of them ask for. Both are listed.
-
 ### Plain MIDI
-Pitch, length, velocity, let ring, grace notes, spread chords, written-out tremolo and trills, and bends, slides, vibrato and the tremolo bar on the pitch wheel, within two semitones ([ADR 0185](../decisions/0185-plain-midi-bends-within-two-semitones-and-sends-no-range-message.md)). A legato slide within the range holds its first note. Mutes, harmonics and strokes have no plain form and are listed. A harmonic plays the pitch it sounds at, worked out from the overtones of a string. Read back, the wheel gives bends and vibrato.
+Pitch, length, velocity, let ring, grace notes, spread chords, written-out tremolo and trills, and bends, slides, vibrato and the tremolo bar on the pitch wheel, within two semitones ([ADR 0185](../decisions/0185-plain-midi-bends-within-two-semitones-and-sends-no-range-message.md)). A legato slide within the range holds its first note. Mutes, harmonics and strokes have no plain form and are listed. A harmonic plays the pitch it sounds at, as in Guitar Pro's own export. A hammered or pulled note is a step softer than its dynamic. Read back, the wheel gives bends and vibrato.
 
-The wheel bends every note of the channel, so it follows the last struck of the notes that bend, and the bars where another sounds with it are listed. It goes back to the centre as the next note is struck, or at once when another still sounds.
+The wheel bends every note of the channel, so it follows the last struck of the notes that bend, and the bars where another sounds with it are listed. It goes back to the centre as the next note is struck, or at once when another still sounds. Odin III's wheel is the same, but that keyswitches play its slides: it reaches 2 semitones each way and ignores the message that sets a range. Every bend and tremolo bar move in the real files is a whole tone at most.
+
+One pitch twice at once is one note, the louder, and is listed. A note ends where its pitch is struck again.
 
 ### Drums
-Ghosts and accents are velocities, a grace note is a flam, tremolo is written out, and chokes, rimshots and open hats are articulations through the maps. A note names its drum by its place in its track's own list of articulations, and each of those has a number, which is the note of the `guitar-pro` map. The `.gp` is read by these articulations, not through Guitar Pro's MIDI numbers for playback: there a rimshot, 91, sounds as a plain snare, 38, and a half-open hat, 92, as an open one, 46. The track is written with those numbers and remapped from the `guitar-pro` kit by `remap.py`, so what a kit can't play is asked as the Remap tab asks it.
+Ghosts and accents are velocities, a grace note is a flam 25 ms before its hit ([ADR 0186](../decisions/0186-a-drum-s-grace-notes-from-guitar-pro-are-a-flam-25-ms-before-the-hit.md)), tremolo is written out, and chokes, rimshots and open hats are articulations through the maps. A note names its drum by its place in its track's own list of articulations, and each of those has a number, which is the note of the `guitar-pro` map. The `.gp` is read by these articulations, not through Guitar Pro's MIDI numbers for playback: there a rimshot, 91, sounds as a plain snare, 38, and a half-open hat, 92, as an open one, 46. The track is written with those numbers and remapped from the `guitar-pro` kit by `remap.py`, so what a kit can't play is asked as the Remap tab asks it.
 
 ### Time
 - **Bars** last their time signature. A short one ends in silence. A long one is cut at its line, and listed when a note is cut or left out. In the real files only rests and the ends of notes are lost, never a note's start.
@@ -148,40 +153,49 @@ Ghosts and accents are velocities, a grace note is a flam, tremolo is written ou
 - **Every file** is one track of format 0, so one clip in Ableton Live, and ends at the song's last bar line. It has the song's tempo map, time signatures and sections, as marker events, which Re-perform reads as sections. A tempo that moves evenly to the next one goes in steps of at most 1 BPM.
 - **Two staves** of a track, as a piano's, are one file.
 
-### Figures no document gives
-They are constants at the top of `to_midi.py`. None was measured in Guitar Pro.
+### How loud, how long and how far
+They are constants at the top of `to_midi.py`. "Measured" is in Guitar Pro's own MIDI export of the technique file. "This app's" are drafted unheard, and may change at M10's gate. The export plays mutes, slides, vibrato, the tremolo bar, brushes, let ring, strokes, ghosts, accents and hairpins as plain notes at one velocity, so it says nothing on those.
 
 | What | Figure | Source |
 |---|---|---|
-| Dynamics | 15 for *ppp* to 127 for *fff*, in steps of 16; *f* when a beat has none | alphaTab |
-| Ghost, accent, heavy accent | 16 softer, 16 louder, 32 louder | alphaTab |
-| A hammered or pulled note, plain MIDI only | 16 softer | alphaTab |
-| Hairpin | Evenly by time to the next dynamic, or 16 louder or softer when that one goes the other way or is missing | None: this app's |
-| Grace notes | One lasts a 32nd, two a 64th each, three or more a 128th each | alphaTab |
-| | At most half of the beat they take it from | None: this app's |
-| Trill | Sixteenths, and a speed of its own is listed | alphaTab. Where the file keeps the speed isn't known |
-| Tremolo picking | `1/2`, `1/4` or `1/8` of the note's own length, or of a quarter's when it is longer | Notation's own rule. Versions of alphaTab differ |
-| Brush | What the file says, else a quarter of the beat divided by its notes, and the whole beat for an arpeggio. At most half of the beat | alphaTab, but for the limit |
-| Rasgueado | One brush downwards, listed | None: this app's |
-| Staccato, staccatissimo | Half, and a quarter | alphaTab has a third for the second |
+| Dynamics | *ppp* to *fff* are 25, 38, 51, 64, 76, 89, 102 and 114: 2 to 9 tenths of 127, and *f* when a beat has none | Measured. *f* is alphaTab's |
+| Ghost, accent, heavy accent | A step of that scale softer, one louder, two louder | alphaTab, on its own scale |
+| A hammered or pulled note, plain MIDI only | A step softer | alphaTab, on its own scale. The export doesn't |
+| Hairpin | Evenly by time to the next dynamic, or a step louder or softer when that one goes the other way or is missing | This app's |
+| Grace notes | One lasts a 32nd | Measured, before the beat and on it |
+| | Two last a 64th each, and three or more a 128th each | alphaTab |
+| | At most half of the beat they take it from | This app's |
+| Trill | 32nds, and a speed of its own is listed | Measured. Where the file keeps a speed isn't known: the technique file's trill has no extended property, and the real files have no trill |
+| Tremolo picking | `1/2`, `1/4` or `1/8` of a quarter note | Measured on a quarter, and at `1/4` on a half |
+| | The same share of the note's own length under a quarter | Notation's own rule, unverified. The real files have such notes |
+| Brush | What the file says, else a quarter of the beat divided by its notes, and the whole beat for an arpeggio | alphaTab |
+| | At most half of the beat | This app's |
+| Rasgueado | One brush downwards, listed | This app's |
+| Staccato, staccatissimo | Half, and a quarter | Half is measured. The second is this app's: alphaTab has a third |
 | Let ring | Until the string is struck again, the voice rests or a bar's length has passed | alphaTab |
-| Slide in or out, plain MIDI | Two semitones over a quarter of the note | alphaTab has three, past the wheel's range |
+| Bend | Straight between its points, where 100 is a whole tone | Measured |
+| A bend tied on | Goes on over the ties, up to one with a bend of its own | alphaTab |
+| Slide in or out, plain MIDI | Two semitones over a quarter of the note | This app's. alphaTab has three, past the wheel's range |
 | Slide to the next note, plain MIDI | Over the second half of the note | alphaTab |
 | Vibrato | Slight: a quarter tone from top to bottom, every 360 ticks of 960 to a quarter note. Wide: a semitone, every 240 | alphaTab |
-| Tremolo bar vibrato | Wide: a semitone each way, every 480 ticks. Slight: half that | alphaTab, which has the wide one's depth for both |
-| A bend tied on | Goes on over the ties, up to one with a bend of its own | alphaTab |
+| Tremolo bar vibrato | Wide: a semitone each way, every 480 ticks | alphaTab |
+| | Slight: half that | This app's. alphaTab has the wide one's depth for both |
 
-### The listening test
-Before PR 2's mapping is settled, the owner plays one generated MIDI file through Odin III, with a labelled bar for each question:
-1. Do two keyswitches held together combine, as for a slide in that also slides out?
-2. Does a string key apply to each note of a chord?
-3. Which pitch does a harmonic expect, the fretted or the sounding one?
-4. What is the pitch wheel's range, and does the plug-in follow the range message in a MIDI file?
-5. What do the two keyswitches with an asterisk do, held and released?
-6. Are the velocity bands always on?
-7. How far do 16 and 17 bend?
+### The listening tests
+The owner plays generated MIDI files through Odin III, in its 6str E Standard tuning, with a bar for each question. The first one's answers, on 2026-12-17:
+1. Two keyswitches held together don't combine: a slide in with a slide out sounded doubled, and a palm mute beat a slide out.
+2. A string key works at its note's own tick. One for a whole chord and one for each of its notes both lose nothing. A key whose string can't reach the note is ignored.
+3. 21 sounds an octave above the note sent. 22's pitch wasn't clear.
+4. The wheel reaches 2 semitones each way, and the range message is ignored.
+5. 8 and 18 work while they are held and not after. 18 needs the notes to overlap, as 13 and 14 do.
+6. The velocity bands are always on with no keyswitch held, and a held one beats them.
+7. 16 and 17 bend a whole tone up from the note.
+8. A slide out starts as soon as its key and the note are both there.
 
-The wheel bends every note of a channel, so a chord with one bent string can't be exact. Those bars are listed.
+**The second test** asks what is left: the lowest note that sounds, whether a palm mute's key ends with its release and works at its note's own tick, which way 0, 1, 4 and 5 slide, what 2, 3, 6 and 7 do when pressed while the note sounds, whether 18 pressed just before the second note slides into it, and 21's octave again. Both rows about 28 were silent in the first, and 1, "slide slow from down", was heard sliding in from above.
+
+### Odin III's tunings
+From the plug-in's menu, 2026-12-17, for PR 4: 8str F# Standard, 8str Double Drop E, 8str Double Drop D, 8str Double Drop C, 7str B Standard, 7str Drop A, 7str Drop G, 7str Drop F, 6str E Standard, 6str Drop D, 6str Drop C and 6str Drop B. The menu gives names only, so each string's notes are still to be confirmed for PR 4. The lowest string they name, Double Drop C's, would be 24 in Guitar Pro and 36 in Odin III, its lowest note here.
 
 ## 5. Notation from MIDI
 
@@ -197,7 +211,7 @@ The wheel bends every note of a channel, so a chord with one bent string can't b
 - A zip of `VERSION` and `Content/`, with the score in `Content/score.gpif`, as XML, and `BinaryStylesheet`, `PartConfiguration`, `LayoutConfiguration` and `Preferences.json` beside it. Guitar Pro 8 adds `Content/ScoreViews/`, `Content/Stylesheets/` and `meta.json`, all layout, and still writes 7.0 in `VERSION`.
 - The app writes Guitar Pro 7's parts, with an empty stylesheet. Guitar Pro 8.1.5 opens the result and fills in the rest as it saves. Whether it opens a file with the score alone is untested.
 - Bars, voices, beats, notes and rhythms are flat lists that refer to each other by ID. A bend or tremolo bar value of 100 is a whole tone, and its offsets are percentages of the note.
-- **What a read keeps:** bars, voices, beats, notes, every technique above, tunings, capos, keys, time signatures, the tempo map, texts, and since PR 2 `TripletFeel`, `Anacrusis`, fermatas and section markers. How the file stores those four is alphaTab's alone, unverified: neither the real files nor the technique file has one.
+- **What a read keeps:** bars, voices, beats, notes, every technique above, tunings, capos, keys, time signatures, the tempo map, texts, and since PR 2 `TripletFeel`, `Anacrusis`, fermatas and section markers. How the file stores those four, and a tempo that moves evenly to the next, is alphaTab's alone, unverified: neither the real files nor the technique file has one, and no file with them will be made in Guitar Pro.
 - **What it passes over, on purpose,** since no conversion uses it, as `PASSED_OVER` in `gpif.py` lists it ([ADR 0181](../decisions/0181-a-gp-file-s-titles-credits-and-sound-changes-are-passed-over.md)): how the score looks and sounds in Guitar Pro, a track's changes of sound in the middle of the song included, the title, artist, album and credits, and the spelling of a pitch, which a write gives in sharps.
 - **Everything else it doesn't know** is reported, with its track and bar: an element, or a word such as a new kind of fade. A number out of its range is a malformed file, and is refused.
 - **What real files hold:** bars whose beats don't fill the time signature, in three of the four, from three and a half quarter notes short to one too long, and negative frets, in one. A note's pitch is its `Midi`. `TransposedPitch` isn't reliable: in two files it is 18 above the pitch where the track is written 12 above.
@@ -222,7 +236,8 @@ The largest real file measured is 220 KB, and 8 MB unzipped. The page accepts 2 
 
 1. Opening each written file in Guitar Pro. Done for PR 1 in 8.1.5: a blank project and the technique file, both made by this app, and a real song read and written back.
 2. Saving the technique file again in Guitar Pro. Done in 8.1.5: that copy is tracked as `tests/guitarpro/techniques.gp` ([ADR 0178](../decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md)).
-3. Section 4's listening test.
+3. Section 4's listening tests. The first is done.
+4. The technique file exported as MIDI by Guitar Pro. Done, local only.
 
 Answered: a palm mute plays as 28, or 29 on an up stroke ([ADR 0179](../decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md)), and drums take one voice, not separate hands and feet ([ADR 0180](../decisions/0180-drums-written-to-guitar-pro-take-one-voice.md)).
 
@@ -235,6 +250,8 @@ The drum track has: 1 ghost, accent and heavy accent on the snare; 2 a flam as a
 - Odin III's Keyswitch List, from the plug-in's window, 2026-12-17. No published list of its note numbers was found.
 - The technique file, saved again by Guitar Pro 8.1.5, 2026-12-17: the stored form of every technique in its bars. It kept all but the `WhammyBar` flag on the tremolo bar dip, which is beside the dip's `Whammy` in one real file and not in the others, so the app doesn't need it.
 - Guitar Pro 8.1.5, 2026-12-17: the owner checked all six kinds of harmonic there and finds them right. No interval was measured.
+- Guitar Pro's own MIDI export of the technique file, 2026-12-17, local only: the figures section 4 marks as measured.
+- Odin III's tuning menu, 2026-12-17: the names of its twelve tunings.
 - Four Guitar Pro 7 files, local only: the structure, `blank.toml`'s revision numbers, track colours and channel strip's settings, and the stored form of palm mutes, dead notes, slides 1, 2, 4, 8 and 16, bends, natural harmonics, hammer-ons, tapping, vibrato, tremolo picking, grace notes, fades, accents, ghosts, let ring, slap, brush and the tremolo bar.
-- alphaTab's [`GpifParser.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/importer/GpifParser.ts), [`GpifWriter.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/exporter/GpifWriter.ts) and [`Gp7Exporter.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/exporter/Gp7Exporter.ts), read 2026-12-17: the names of the rest, confirmed by the technique file but for the two section 4 names. Its `Note.ts` and `ModelUtils.ts`, read 2026-12-17: where a harmonic sounds. Its `MidiFileGenerator.ts` and `PlayerSettings.ts`, read 2026-12-17: the figures of section 4. Its `GpifSoundMapper.ts` and `PercussionMapper.ts`, read 2026-12-17: the list of 95 drum sounds in `blank.toml` was taken from this source code, and is kept as facts of the format.
+- alphaTab's [`GpifParser.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/importer/GpifParser.ts), [`GpifWriter.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/exporter/GpifWriter.ts) and [`Gp7Exporter.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/exporter/Gp7Exporter.ts), read 2026-12-17: the names of the rest, confirmed by the technique file but for the two section 4 names. Its `Note.ts` and `ModelUtils.ts`, read 2026-12-17: where a harmonic sounds. Its `MidiFileGenerator.ts` and `PlayerSettings.ts`, read 2026-12-17: the figures section 4 gives to alphaTab. Its `GpifSoundMapper.ts` and `PercussionMapper.ts`, read 2026-12-17: the list of 95 drum sounds in `blank.toml` was taken from this source code, and is kept as facts of the format.
 - 18 clips exported by Ableton Live and one song's set, local only: the missing tempo, the timing and the keyswitches in use.
