@@ -14,6 +14,7 @@ from gp_files import (
     DRUM_TECHNIQUES,
     GUITAR,
     GUITAR_TECHNIQUES,
+    SNARE,
     bar,
     beat,
     curve,
@@ -39,8 +40,9 @@ from human_o_matic.guitarpro.guitars import guitars
 from human_o_matic.guitarpro.to_midi import Change, Choice, Drums, harmonic_pitch, to_midi
 from human_o_matic.maps.loader import built_in_maps, find_kit
 from human_o_matic.midi.io import MidiSong, parse_midi
-from human_o_matic.midi.tempo import META_TEMPO, META_TIME_SIGNATURE
+from human_o_matic.midi.tempo import META_TEMPO, META_TIME_SIGNATURE, tempo_map
 from human_o_matic.normalize.answers import AnswerError
+from human_o_matic.normalize.pipeline import normalize
 from midi_files import messages
 from test_gp_file import songs
 
@@ -536,8 +538,8 @@ DRUMS: dict[str, Played] = {
         (38, 0, 960, 79),
         (38, 960, 1920, 111),
         (38, 1920, 2880, 127),
-        # The flam of the next bar.
-        (38, BAR - 120, BAR, 95),
+        # The flam of the next bar, 25 ms at 120 BPM.
+        (38, BAR - 48, BAR, 95),
     ],
     "flam": [(38, 0, 1920, 95)],
     "rimshot, side stick": [(91, 0, 1920, 95), (37, 1920, 3840, 95)],
@@ -570,6 +572,33 @@ def test_every_built_in_kit_plays_the_drums_or_asks(kit: str) -> None:
     again = drums(TECHNIQUES, kit, substitutions=picks)
     assert again.decisions == {}
     assert len(drum_file(again).notes) == report.written
+
+
+@pytest.mark.parametrize("bpm", [60, 180])
+@pytest.mark.parametrize("grace", ["OnBeat", "BeforeBeat"])
+@pytest.mark.parametrize("count", [1, 3])
+def test_re_perform_reads_a_converted_flam_as_graces_of_its_main_hit(
+    bpm: float, grace: Any, count: int
+) -> None:
+    """25 ms apart and before it, in their order, with the main hit on its beat."""
+    graces = [beat("32nd", drum(SNARE), grace_notes=grace)] * count
+    hits = (beat("Quarter", drum(36)), *graces, beat("Quarter", drum(SNARE)), beat("Half"))
+    midi = drum_file(drums(song(track("Drums", "drumKit", (0,) * 6, (bar(*hits),)), bpm=bpm)))
+    *early, main = [n for n in midi.notes if n.pitch == SNARE]
+    assert main.start == 960
+    tempos = tempo_map(midi)
+    gaps = [tempos.tick_to_ms(main.start) - tempos.tick_to_ms(n.start) for n in early]
+    assert gaps == pytest.approx([25 * (count - place) for place in range(count)], abs=0.5)
+    score = normalize(midi, find_kit("guitar-pro")).score
+    (struck,) = [n for n in score.notes if n.source == main]
+    assert [n.source for n in score.graces(struck)] == early
+
+
+def test_a_drum_s_grace_before_the_song_s_first_beat_is_listed() -> None:
+    flam = beat("32nd", drum(SNARE), grace_notes="BeforeBeat"), beat("Whole", drum(SNARE))
+    out = drums(song(track("Drums", "drumKit", (0,) * 6, (bar(*flam),))))
+    assert in_bar(drum_file(out), 0) == [(SNARE, 0, BAR, 95)]
+    assert [change.what for change in out.changes] == [module.NO_FLAM]
 
 
 def test_an_answer_the_drums_do_not_fit_is_an_error() -> None:

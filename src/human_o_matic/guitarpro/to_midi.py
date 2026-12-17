@@ -35,6 +35,7 @@ from human_o_matic.guitarpro.gpif import (
     Staff,
 )
 from human_o_matic.guitarpro.guitars import Guitar
+from human_o_matic.instruments.additions import FLAM_MS
 from human_o_matic.maps.kit import DrumKit
 from human_o_matic.maps.loader import find_kit
 from human_o_matic.midi import io as midi
@@ -45,6 +46,7 @@ from human_o_matic.midi.tempo import (
     MICROSECONDS_PER_MINUTE,
     FloatArray,
     IntArray,
+    TempoMap,
 )
 from human_o_matic.remap import RemapReport, remap
 
@@ -67,8 +69,11 @@ LOUDNESS_STEP = 16
 """A ghost note is this much softer, an accent this much louder and a heavy accent twice that. In
 plain MIDI a hammered or pulled note is as much softer. Not alphaTab's: a hairpin with no new
 dynamic after it ends this much louder or softer."""
+DEFAULT_TEMPO = 500_000
+"""The microseconds of a quarter in a MIDI file that gives no tempo, which is 120 BPM."""
 GRACE_TICKS = {1: PPQ // 8, 2: PPQ // 16}
-"""How long each grace note is, by how many there are together: a 32nd, then a 64th."""
+"""How long each grace note is, by how many there are together: a 32nd, then a 64th. A drum's are
+`FLAM_MS` apart."""
 SHORTEST_GRACE = PPQ // 32
 """Each of three or more."""
 TRILL_TICKS = PPQ // 4
@@ -280,13 +285,15 @@ def _swing(places: list[Fraction], lengths: list[Fraction], feel: str | None) ->
             places[place + 1] = places[place] + 2 * size * share
 
 
-def _place_graces(slots: list[_Slot], graces: list[Beat], bar: int, main: _Slot | int) -> None:
+def _place_graces(
+    slots: list[_Slot], graces: list[Beat], bar: int, main: _Slot | int, flam: float | None
+) -> None:
     """Add the grace notes before the beat `main`, or before the tick where a bar ends. They take
     their time from the beat before, or from `main` when they are played on the beat, and from
-    neither more than half."""
+    neither more than half. A drum's are `flam` ticks apart and never move their main hit."""
     at = main if isinstance(main, int) else main.start
-    size = float(GRACE_TICKS.get(len(graces), SHORTEST_GRACE))
-    before = at > 0 and (isinstance(main, int) or graces[0].grace_notes == "BeforeBeat")
+    size = flam or float(GRACE_TICKS.get(len(graces), SHORTEST_GRACE))
+    before = at > 0 and (isinstance(main, int) or flam or graces[0].grace_notes == "BeforeBeat")
     if before:
         free = (slots[-1].start + slots[-1].end) / 2 if slots else 0
         size = min(size, (at - free) / len(graces))
@@ -377,6 +384,7 @@ UNISON = "Two notes on one pitch at once are one note"
 RASGUEADO = "A rasgueado is played as one brush"
 TRILL_SPEED = "A trill's own speed isn't read: it is played in sixteenths"
 NO_DRUM = "A drum sound with no number is left out"
+NO_FLAM = "A drum's grace hit has no room before the song's first beat"
 NO_TARGET = "A slide with no note to slide to isn't played"
 WIDE_SLIDE = "A slide is wider than the pitch wheel's range: the next note is struck anew"
 WIDE_BEND = "A bend stops at the end of the pitch wheel's range"
@@ -534,7 +542,13 @@ class _Converter:
         if self.starts[-1] > MAX_TICK:
             raise GpFileError("the song is too long for a MIDI file")
         self.pickup = _pickup(song)
-        self.shared = (*self._signatures(), *self._tempos(), *self._sections())
+        tempos = [*self._tempos()]
+        self.tempos = TempoMap(
+            PPQ,
+            [event.tick for event in tempos] or [0],
+            [int.from_bytes(event.data, "big") for event in tempos] or [DEFAULT_TEMPO],
+        )
+        self.shared = (*self._signatures(), *tempos, *self._sections())
 
     def count(self, more: int) -> None:
         """Count notes or events before they are made."""
@@ -607,6 +621,16 @@ class _Converter:
     def _slots(self, index: int, staff: Staff, place: int) -> list[_Slot]:
         """The beats of one of a staff's voices. Where a bar has none, it is silent."""
         slots: list[_Slot] = []
+        drums = self.song.tracks[index].instrument == "drumKit"
+
+        def add_graces(graces: list[Beat], bar: int, main: _Slot | int) -> None:
+            at = main if isinstance(main, int) else main.start
+            if drums and at == 0:
+                self.log.add(NO_FLAM, index, bar)
+                return
+            flam = at - self.tempos.ms_to_tick(self.tempos.tick_to_ms(at) - FLAM_MS)
+            _place_graces(slots, graces, bar, main, flam if drums else None)
+
         for bar, master in enumerate(self.song.master_bars):
             voice = staff.bars[bar].voices[place]
             if voice is None:
@@ -628,12 +652,12 @@ class _Converter:
                 if ticks[at] < self.starts[bar + 1]:
                     slot = _Slot(beat, bar, ticks[at], ticks[at + 1])
                     if graces:
-                        _place_graces(slots, graces, bar, slot)
+                        add_graces(graces, bar, slot)
                         graces = []
                     slots.append(slot)
                 at += 1
             if graces:
-                _place_graces(slots, graces, bar, ticks[-1])
+                add_graces(graces, bar, ticks[-1])
         _set_levels(slots)
         return slots
 

@@ -231,3 +231,4 @@ What was decided, specifically enough to check the code against.
 | [0183](decisions/0183-a-guitar-pro-pickup-bar-is-written-as-a-full-bar-with-silence-first.md) | A Guitar Pro pickup bar is written as a full bar, with silence first | Proposed |
 | [0184](decisions/0184-a-guitar-pro-fermata-is-listed-and-never-played.md) | A Guitar Pro fermata is listed and never played | Proposed |
 | [0185](decisions/0185-plain-midi-bends-within-two-semitones-and-sends-no-range-message.md) | Plain MIDI bends within two semitones and sends no range message | Proposed |
+| [0186](decisions/0186-a-drum-s-grace-notes-from-guitar-pro-are-a-flam-25-ms-before-the-hit.md) | A drum's grace notes from Guitar Pro are a flam, 25 ms before the hit | Proposed |
