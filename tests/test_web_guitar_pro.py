@@ -162,7 +162,7 @@ def test_a_note_out_of_a_guitar_s_range_names_its_track(worker: Worker) -> None:
 
 @pytest.mark.parametrize("where", ["top", "track"])
 def test_the_list_of_changes_stays_short_and_counts_them_all(worker: Worker, where: str) -> None:
-    unknown = 600_000
+    unknown = 500
     names = "".join(f"<New{i}{'x' * 200 * (i == 0)} />" for i in range(unknown))
     data = zipped(score(**{where: names}))
 

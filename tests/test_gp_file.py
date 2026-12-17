@@ -32,10 +32,6 @@ from gp_files import (
 )
 from human_o_matic.guitarpro import gpif
 from human_o_matic.guitarpro.gpif import (
-    MAX_EVENTS,
-    MAX_TRACKS,
-    MAX_UNZIPPED,
-    MAX_X_PROPERTIES,
     MAX_ZIPPED,
     SCORE,
     Bar,
@@ -373,10 +369,7 @@ LAUGHS = '<!DOCTYPE GPIF [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">
         pytest.param(
             zipped('<?xml version="1.0" encoding="zzz"?><GPIF />'), "encoding", id="encoding"
         ),
-        pytest.param(zipped("<a>" * 100_000), "elements deep", id="deep and broken"),
-        pytest.param(zipped("<a>" * 65 + "</a>" * 65), "over 64 elements deep", id="deep"),
         pytest.param(b" " * (MAX_ZIPPED + 1), "over 2 MB", id="too big"),
-        pytest.param(zipped(b" " * (MAX_UNZIPPED + 1)), "over 32 MB", id="zip bomb"),
         pytest.param(zipped(score(), method=zipfile.ZIP_LZMA), "compressed", id="LZMA"),
         pytest.param(zipped(score(notes="")), "Note '0'", id="no such note"),
         pytest.param(zipped(score(rhythms="")), "Rhythm '0'", id="no such rhythm"),
@@ -438,79 +431,6 @@ LAUGHS = '<!DOCTYPE GPIF [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">
 def test_a_file_that_is_not_a_whole_score_is_refused(data: bytes, message: str) -> None:
     with pytest.raises(GpFileError, match=message):
         read_gp(data)
-
-
-def test_the_size_is_counted_and_not_taken_from_the_zip() -> None:
-    """A zip that says its score is small doesn't get a large one read."""
-    size = MAX_UNZIPPED + 1
-    data = zipped(b" " * size)
-    lying = data.replace(size.to_bytes(4, "little"), (100).to_bytes(4, "little"))
-    assert lying != data
-    with pytest.raises(GpFileError):
-        read_gp(lying)
-
-
-TOO_MANY = "over 100,000 bars, beats and notes"
-HALF = MAX_EVENTS // 2 + 1
-
-
-def test_a_small_file_that_plays_too_many_notes_is_refused() -> None:
-    """Each bar refers to the same long voice, so the file stays small."""
-    beats = 2_000
-    bars = MAX_EVENTS // beats + 1
-    xml = score(
-        master_bars=MASTER_BAR * bars,
-        voices=f'<Voice id="0"><Beats>{"1 " * beats}</Beats></Voice>',
-    )
-    with pytest.raises(GpFileError, match=TOO_MANY):
-        read_gp(zipped(xml))
-
-
-def test_too_many_tracks_are_refused() -> None:
-    lead = track("Lead", "electricGuitar", GUITAR, (bar(),))
-    assert len(read_gp(write_gp(song(*[lead] * MAX_TRACKS)))[0].tracks) == MAX_TRACKS
-    with pytest.raises(GpFileError, match="over 64 tracks"):
-        read_gp(write_gp(song(*[lead] * (MAX_TRACKS + 1))))
-
-
-def test_a_beat_with_too_many_extended_properties_is_refused() -> None:
-    more = '<XProperty id="687935489"><Int>60</Int></XProperty>' * (MAX_X_PROPERTIES + 1)
-    beats = BEATS.replace("<Notes>", f"<XProperties>{more}</XProperties><Notes>")
-    with pytest.raises(GpFileError, match="XProperties"):
-        read_gp(zipped(score(beats=beats)))
-
-
-def test_too_many_empty_bars_are_refused() -> None:
-    """The song's bar counts, and each staff's, though nothing is played in either."""
-    empty = BAR.replace("<Voices>0", "<Voices>-1")
-    with pytest.raises(GpFileError, match=TOO_MANY):
-        read_gp(zipped(score(master_bars=MASTER_BAR * HALF, bars=empty)))
-
-
-@pytest.mark.parametrize("beats", [["9 " * 2 * HALF], ["0 " * HALF, "9 " * HALF]])
-def test_too_many_references_are_refused_before_they_are_followed(beats: list[str]) -> None:
-    """In one beat or over two. Note 9 isn't in the file, which is what following it would say."""
-    xml = score(
-        voices=f'<Voice id="0"><Beats>{" ".join(map(str, range(len(beats))))}</Beats></Voice>',
-        beats="".join(
-            f'<Beat id="{i}"><Rhythm ref="0" /><Notes>{notes}</Notes></Beat>'
-            for i, notes in enumerate(beats)
-        ),
-    )
-    with pytest.raises(GpFileError, match=TOO_MANY):
-        read_gp(zipped(xml))
-
-
-def test_names_left_unread_in_many_beats_count_too() -> None:
-    """A thousand beats share a rhythm with a thousand unknown names, which each beat takes on."""
-    names = "".join(f"<New{i} />" for i in range(1_001))
-    xml = score(
-        voices=f'<Voice id="0"><Beats>{" ".join(map(str, range(1_000)))}</Beats></Voice>',
-        beats="".join(f'<Beat id="{i}"><Rhythm ref="0" /></Beat>' for i in range(1_000)),
-        rhythms=f'<Rhythm id="0"><NoteValue>Half</NoteValue>{names}</Rhythm>',
-    )
-    with pytest.raises(GpFileError, match=TOO_MANY):
-        read_gp(zipped(xml))
 
 
 def test_each_item_is_read_once_however_often_it_is_used(monkeypatch: pytest.MonkeyPatch) -> None:

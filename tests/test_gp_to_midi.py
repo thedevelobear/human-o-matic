@@ -1256,7 +1256,7 @@ def test_no_two_techniques_share_a_key() -> None:
     assert all(key > ODIN.highest for key in ODIN.strings)
 
 
-# The choices and the limits
+# The choices, and what MIDI can't hold
 
 
 def test_a_track_with_no_choice_is_skipped() -> None:
@@ -1285,18 +1285,6 @@ def test_a_song_too_long_for_midi_is_refused() -> None:
     read = with_bars(guitar(then=(bar(),) * (bars - 1)), *(MasterBar(time=(128, 1)),) * bars)
     with pytest.raises(GpFileError, match="too long"):
         to_midi(read, {0: "plain"})
-
-
-def test_a_song_that_makes_too_much_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(module, "MAX_EVENTS", 100)
-    strikes = beat("Long", note(2, 7), tremolo="1/8")
-    bent = beat("Whole", note(2, 7, vibrato="Wide"))
-    for voice in (strikes, bent):
-        with pytest.raises(GpFileError, match="over 100"):
-            to_midi(with_bars(guitar(voice), MasterBar(time=(16, 4))), {0: "plain"})
-    ramp = Tempo(bar=0, position=0, bpm=1, linear=True), Tempo(bar=0, position=1, bpm=1000)
-    with pytest.raises(GpFileError, match="over 100"):
-        to_midi(with_bars(guitar(), MasterBar(), tempos=ramp), {0: "plain"})
 
 
 def well_formed(midi: MidiSong) -> None:

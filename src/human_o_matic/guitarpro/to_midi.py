@@ -3,8 +3,7 @@
 
 Every file starts at bar 1 and has the song's tempo map, time signatures and sections. A bar lasts
 its time signature whatever its beats add up to, which keeps the tracks together. A technique the
-instrument has no equal for is listed by its track and bars, never dropped in silence. The work is
-bounded, since the files are untrusted: every note and event is counted before it is made.
+instrument has no equal for is listed by its track and bars, never dropped in silence.
 
 Nothing is drawn at random, so the same song and the same choices give the same bytes.
 """
@@ -24,7 +23,6 @@ import numpy as np
 from human_o_matic.analyze.sections import META_MARKER
 from human_o_matic.decisions import DecisionRequest
 from human_o_matic.guitarpro.gpif import (
-    MAX_EVENTS,
     MAX_STRINGS,
     Beat,
     Curve,
@@ -603,8 +601,6 @@ class _Converter:
     def __init__(self, song: Song) -> None:
         self.song = song
         self.log = _Log()
-        self.made = 0
-        """The notes and events of every file so far."""
         self.starts = [0]
         """The tick of every bar line, the song's end included."""
         for bar, master in enumerate(song.master_bars):
@@ -625,14 +621,7 @@ class _Converter:
         )
         self.shared = (*self._signatures(), *tempos, *self._sections())
 
-    def count(self, more: int) -> None:
-        """Count notes or events before they are made."""
-        self.made += more
-        if self.made > MAX_EVENTS:
-            raise GpFileError(f"the song makes over {MAX_EVENTS:,} MIDI notes and events")
-
     def file(self, index: int, choice: Choice) -> midi.MidiSong:
-        self.count(1 + len(self.shared))
         name = self.song.tracks[index].name[:MAX_NAME].encode()
         sounds = self._sounds(index, choice)
         events = [_meta(0, META_TRACK_NAME, name), *self.shared]
@@ -715,7 +704,6 @@ class _Converter:
             if linear and after is not None:
                 end, (target, _) = after
                 steps = min(math.ceil(abs(target - bpm)), end - tick)
-                self.count(steps)
                 for step in range(1, steps):
                     share = step / steps
                     yield _tempo(tick + int((end - tick) * share), bpm + (target - bpm) * share)
@@ -811,7 +799,6 @@ class _Converter:
             end = slot.end
             current: dict[int | tuple[int, int], _Sound] = {}
             struck: list[_Sound] = []
-            self.count(len(beat.notes))
             for note in beat.notes:
                 for what, test in unplayed:
                     if test(beat, note):
@@ -919,7 +906,6 @@ class _Converter:
             value = min(NOTE_VALUES[rhythm.note_value], Fraction(1)) * _tuplet(rhythm)
             size = float(value * Fraction(slot.beat.tremolo) * PPQ)
         strikes = max(round((slot.end - sound.start) / size), 1)
-        self.count(strikes)
         sound.cuts = tuple(sound.start + round(place * size) for place in range(1, strikes))
 
     def _notes(
@@ -981,7 +967,6 @@ class _Converter:
         """Move the sounds to the notes and velocities the guitar plays, and give the keyswitches:
         one at a time, held for as long as its notes or until one without it is struck. Two held
         together don't combine."""
-        self.count(2 * len(sounds))
         chords: defaultdict[int, list[_Sound]] = defaultdict(list)
         for sound in sounds:
             chords[sound.start].append(sound)
@@ -1094,7 +1079,6 @@ class _Converter:
                 if stretch.note.slide & 3 and stretch.glide is None:
                     self.log.add(NO_TARGET, index, stretch.slot.bar)
             if any(_moves(stretch, slides) for stretch in sound.stretches):
-                self.count((sound.end - sound.start) // WHEEL_TICKS + 2)
                 bent, wave = _bent(sound, slides)
                 if np.abs(bent).max(initial=0) > WHEEL_RANGE:
                     self.log.add(WIDE_BEND, index, sound.bar)
