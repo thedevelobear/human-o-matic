@@ -61,14 +61,15 @@ DRUMS_KIT = "guitar-pro"
 META_NAME, META_MARKER = 0x03, 0x06
 PITCH_WHEEL = 0xE0
 
-# How long, how loud and how far, where the file doesn't say. The figures are those alphaTab plays
-# with, in its source as read on 2026-12-17 (section 10 of the plan), but where a line says not.
+# How long, how loud and how far, where the file doesn't say. The dynamics, the trill, the grace
+# notes and the staccato are Guitar Pro's own, measured in the MIDI file it exports. The rest are
+# those alphaTab plays with, in its source as read on 2026-12-17, but where a line says not.
+# Section 4 of the plan has a source for each.
 
-DYNAMICS = {"PPP": 15, "PP": 31, "P": 47, "MP": 63, "MF": 79, "F": 95, "FF": 111, "FFF": 127}
-LOUDNESS_STEP = 16
-"""A ghost note is this much softer, an accent this much louder and a heavy accent twice that. In
-plain MIDI a hammered or pulled note is as much softer. Not alphaTab's: a hairpin with no new
-dynamic after it ends this much louder or softer."""
+DYNAMICS = {"PPP": 2, "PP": 3, "P": 4, "MP": 5, "MF": 6, "F": 7, "FF": 8, "FFF": 9}
+"""In tenths of MIDI's loudest velocity. A ghost note is one softer, an accent one louder and a
+heavy accent two. In plain MIDI a hammered or pulled note is one softer. Not alphaTab's: a hairpin
+with no new dynamic after it ends one louder or softer."""
 DEFAULT_TEMPO = 500_000
 """The microseconds of a quarter in a MIDI file that gives no tempo, which is 120 BPM."""
 GRACE_TICKS = {1: PPQ // 8, 2: PPQ // 16}
@@ -76,14 +77,14 @@ GRACE_TICKS = {1: PPQ // 8, 2: PPQ // 16}
 `FLAM_MS` apart."""
 SHORTEST_GRACE = PPQ // 32
 """Each of three or more."""
-TRILL_TICKS = PPQ // 4
+TRILL_TICKS = PPQ // 8
 """Each note of a trill."""
 BRUSH_LENGTH = "687935489"
 """The extended property with the ticks a brush or an arpeggio takes over all its strings."""
 BRUSH_SHARE, ARPEGGIO_SHARE = Fraction(1, 4), Fraction(1)
 """Without one, it takes this share of its beat, divided by its number of notes."""
 STACCATO, STACCATISSIMO = Fraction(1, 2), Fraction(1, 4)
-"""How much of its length such a note keeps. The second is the plan's: alphaTab keeps a third."""
+"""How much of its length such a note keeps. The second is this app's: alphaTab keeps a third."""
 SLIDE_SEMITONES = 3
 """How far a slide in or out with no note at its other end goes."""
 SLIDE_SHARE = 0.25
@@ -240,8 +241,8 @@ class _Slot:
     bar: int
     start: int
     end: int
-    level: int = 0
-    """The velocity its dynamic and its hairpin give it."""
+    level: float = 0
+    """How loud its dynamic and its hairpin make it, as `DYNAMICS` counts it."""
 
 
 def _tuplet(rhythm: Rhythm) -> Fraction:
@@ -329,12 +330,12 @@ def _set_levels(slots: list[_Slot]) -> None:
             after += 1
         way = 1 if beat.hairpin == "Crescendo" else -1
         level, start = played[first].level, played[first].start
-        rise = way * LOUDNESS_STEP
+        rise: float = way
         if after < len(played) and way * (played[after].level - level) > 0:
             rise = played[after].level - level
         span = max(played[after - 1].end - start, 1)
         for slot in played[first:after]:
-            slot.level += round(rise * (slot.start - start) / span)
+            slot.level += rise * (slot.start - start) / span
         first = after
 
 
@@ -382,7 +383,7 @@ LONG_BAR = "The bar's beats are longer than its time signature: what is past the
 FERMATA = "A fermata isn't played: the tempo goes on"
 UNISON = "Two notes on one pitch at once are one note"
 RASGUEADO = "A rasgueado is played as one brush"
-TRILL_SPEED = "A trill's own speed isn't read: it is played in sixteenths"
+TRILL_SPEED = "A trill's own speed isn't read: it is played in 32nds"
 NO_DRUM = "A drum sound with no number is left out"
 NO_FLAM = "A drum's grace hit has no room before the song's first beat"
 NO_TARGET = "A slide with no note to slide to isn't played"
@@ -442,7 +443,7 @@ def harmonic_pitch(note: Note) -> int:
 def _velocity(slot: _Slot, note: Note, *, softer: bool) -> int:
     steps = 2 * bool(note.accent & 4) + bool(note.accent & 8)
     steps -= (note.anti_accent is not None) + softer
-    return min(max(slot.level + steps * LOUDNESS_STEP, 1), 127)
+    return min(max(round(127 * (slot.level + steps) / 10), 1), 127)
 
 
 def _silences(slots: list[_Slot]) -> list[int]:

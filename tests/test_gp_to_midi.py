@@ -105,67 +105,75 @@ def plain(read: Song) -> tuple[MidiSong, list[str]]:
 
 # Plain MIDI, technique by technique
 
+LOUDNESS = (25, 38, 51, 64, 76, 89, 102, 114)
+"""From ppp to fff, as Guitar Pro exports them."""
 BRUSHED = [(40, 0), (47, 16), (52, 32), (56, 48), (59, 64), (64, 80)]
 PLAIN: dict[str, tuple[Played, str | None]] = {
-    "palm mute": ([(40, at, at + 960, 95) for at in range(0, BAR, 960)], "palm mute"),
-    "dead note": ([(40, at, at + 960, 95) for at in range(0, BAR, 960)], "dead note"),
-    "pick stroke down, up": ([(40, 0, 1920, 95), (40, 1920, 3840, 95)], "pick stroke"),
-    "hammer-on": ([(55, 0, 960, 95), (57, 960, 1920, 79)], None),
-    "pull-off": ([(57, 0, 960, 95), (55, 960, 1920, 79)], None),
-    "tapping": ([(57, 0, 1920, 95)], "tapped"),
-    "left-hand tapping": ([(57, 0, 1920, 95)], "tapped"),
-    "pick scrape down": ([(57, 0, 1920, 95)], "pick scrape"),
-    "pick scrape up": ([(57, 0, 1920, 95)], "pick scrape"),
-    "natural harmonic": ([(62, 0, 1920, 95)], "harmonic"),
-    "artificial harmonic": ([(67, 0, 1920, 95)], "harmonic"),
-    "pinch harmonic": ([(67, 0, 1920, 95)], "harmonic"),
-    "tap harmonic": ([(67, 0, 1920, 95)], "harmonic"),
-    "semi harmonic": ([(67, 0, 1920, 95)], "harmonic"),
-    "feedback harmonic": ([(67, 0, 1920, 95)], "harmonic"),
+    "palm mute": ([(40, at, at + 960, 89) for at in range(0, BAR, 960)], "palm mute"),
+    "dead note": ([(40, at, at + 960, 89) for at in range(0, BAR, 960)], "dead note"),
+    "pick stroke down, up": ([(40, 0, 1920, 89), (40, 1920, 3840, 89)], "pick stroke"),
+    "hammer-on": ([(55, 0, 960, 89), (57, 960, 1920, 76)], None),
+    "pull-off": ([(57, 0, 960, 89), (55, 960, 1920, 76)], None),
+    "tapping": ([(57, 0, 1920, 89)], "tapped"),
+    "left-hand tapping": ([(57, 0, 1920, 89)], "tapped"),
+    "pick scrape down": ([(57, 0, 1920, 89)], "pick scrape"),
+    "pick scrape up": ([(57, 0, 1920, 89)], "pick scrape"),
+    "natural harmonic": ([(62, 0, 1920, 89)], "harmonic"),
+    "artificial harmonic": ([(67, 0, 1920, 89)], "harmonic"),
+    "pinch harmonic": ([(67, 0, 1920, 89)], "harmonic"),
+    "tap harmonic": ([(67, 0, 1920, 89)], "harmonic"),
+    "semi harmonic": ([(67, 0, 1920, 89)], "harmonic"),
+    "feedback harmonic": ([(67, 0, 1920, 89)], "harmonic"),
     "tremolo picking at each speed": (
-        [(57, at, at + 480, 95) for at in (0, 480)]
-        + [(57, at, at + 240, 95) for at in range(960, 1920, 240)]
-        + [(57, at, at + 120, 95) for at in range(1920, 2880, 120)],
+        [(57, at, at + 480, 89) for at in (0, 480)]
+        + [(57, at, at + 240, 89) for at in range(960, 1920, 240)]
+        + [(57, at, at + 120, 89) for at in range(1920, 2880, 120)],
         None,
     ),
-    "grace note on the beat": ([(55, 0, 120, 95), (57, 120, 1920, 95)], None),
+    "grace note on the beat": ([(55, 0, 120, 89), (57, 120, 1920, 89)], None),
     "brush down, up": (
-        [(pitch, at, 1920, 95) for pitch, at in BRUSHED]
-        + [(pitch, 1920 + 80 - at, 3840, 95) for pitch, at in reversed(BRUSHED)],
+        [(pitch, at, 1920, 89) for pitch, at in BRUSHED]
+        + [(pitch, 1920 + 80 - at, 3840, 89) for pitch, at in reversed(BRUSHED)],
         None,
     ),
     "arpeggio down, up": (
-        [(pitch, 4 * at, 1920, 95) for pitch, at in BRUSHED]
-        + [(pitch, 1920 + 320 - 4 * at, 3840, 95) for pitch, at in reversed(BRUSHED)],
+        [(pitch, 4 * at, 1920, 89) for pitch, at in BRUSHED]
+        + [(pitch, 1920 + 320 - 4 * at, 3840, 89) for pitch, at in reversed(BRUSHED)],
         None,
     ),
-    "rasgueado": ([(pitch, at, 1920, 95) for pitch, at in BRUSHED], "rasgueado"),
-    "slap": ([(40, 0, 1920, 95)], "slapped"),
-    "pop": ([(40, 0, 1920, 95)], "popped"),
+    "rasgueado": ([(pitch, at, 1920, 89) for pitch, at in BRUSHED], "rasgueado"),
+    "slap": ([(40, 0, 1920, 89)], "slapped"),
+    "pop": ([(40, 0, 1920, 89)], "popped"),
     # Each rings until its string plays again, until the voice rests, or for a bar.
     "let ring": (
-        [(40, 0, 3840, 95), (47, 960, 4800, 95), (52, 1920, 3840, 95), (56, 2880, 5760, 95)],
+        [(40, 0, 3840, 89), (47, 960, 4800, 89), (52, 1920, 3840, 89), (56, 2880, 5760, 89)],
         None,
     ),
-    "staccato": ([(57, 0, 960, 95)], None),
+    "staccato": ([(57, 0, 960, 89)], None),
     "ghost note, accent, heavy accent": (
-        [(57, 0, 960, 79), (57, 960, 1920, 111), (57, 1920, 2880, 127)],
+        [(57, 0, 960, 76), (57, 960, 1920, 102), (57, 1920, 2880, 114)],
         None,
     ),
-    "ppp to fff": ([(57, 480 * i, 480 * i + 480, 15 + 16 * i) for i in range(8)], None),
-    "crescendo": ([(57, 960 * i, 960 * i + 960, 95 + 4 * i) for i in range(4)], None),
-    "decrescendo": ([(57, 960 * i, 960 * i + 960, 95 - 4 * i) for i in range(4)], None),
-    "wah open, closed": ([(57, 0, 1920, 95), (57, 1920, 3840, 95)], "wah"),
-    "golpe finger, thumb": ([(57, 0, 1920, 95), (57, 1920, 3840, 95)], "golpe"),
+    "ppp to fff": (
+        [(57, 480 * i, 480 * i + 480, velocity) for i, velocity in enumerate(LOUDNESS)],
+        None,
+    ),
+    "crescendo": ([(57, 960 * i, 960 * i + 960, v) for i, v in enumerate((89, 92, 95, 98))], None),
+    "decrescendo": (
+        [(57, 960 * i, 960 * i + 960, v) for i, v in enumerate((89, 86, 83, 79))],
+        None,
+    ),
+    "wah open, closed": ([(57, 0, 1920, 89), (57, 1920, 3840, 89)], "wah"),
+    "golpe finger, thumb": ([(57, 0, 1920, 89), (57, 1920, 3840, 89)], "golpe"),
     "fade in, fade out, volume swell": (
-        [(57, 960 * i, 960 * i + 960, 95) for i in range(3)],
+        [(57, 960 * i, 960 * i + 960, 89) for i in range(3)],
         "fade",
     ),
     # A dotted quarter, a triplet of eighths, and a dotted quarter tied to a half in the next bar.
     "dotted quarter, triplet, tie": (
-        [(57, 0, 1440, 95)]
-        + [(pitch, at, at + 320, 95) for pitch, at in ((55, 1440), (57, 1760), (59, 2080))]
-        + [(59, 2400, 5760, 95)],
+        [(57, 0, 1440, 89)]
+        + [(pitch, at, at + 320, 89) for pitch, at in ((55, 1440), (57, 1760), (59, 2080))]
+        + [(59, 2400, 5760, 89)],
         None,
     ),
     "the end of the tie": ([], None),
@@ -221,20 +229,20 @@ def test_plain_midi_bends_with_the_wheel(
 ) -> None:
     midi, changes = techniques
     number = list(GUITAR_TECHNIQUES).index(name)
-    assert in_bar(midi, number) == [(57, 0, 1920, 95)]
+    assert in_bar(midi, number) == [(57, 0, 1920, 89)]
     for tick, semitones in WHEEL[name].items():
         assert wheel_at(midi, number * BAR + tick) == pytest.approx(semitones, abs=0.05), tick
     assert not any(number in change.bars for change in changes)
 
 
-def test_a_trill_alternates_in_sixteenths(
+def test_a_trill_alternates_in_32nds(
     techniques: tuple[MidiSong, tuple[Change, ...]],
 ) -> None:
     midi, _ = techniques
     played = in_bar(midi, list(GUITAR_TECHNIQUES).index("trill"))
-    assert played[:8] == [(57 + i % 2 * 2, 240 * i, 240 * i + 240, 95) for i in range(8)]
+    assert played[:16] == [(57 + i % 2 * 2, 120 * i, 120 * i + 120, 89) for i in range(16)]
     # The next bar's grace note takes the end of this one.
-    assert played[8:] == [(55, BAR - 120, BAR, 95)]
+    assert played[16:] == [(55, BAR - 120, BAR, 89)]
 
 
 def test_a_trill_s_own_speed_is_listed() -> None:
@@ -247,7 +255,7 @@ def test_a_legato_slide_within_the_wheel_s_range_holds_the_note() -> None:
     midi, said = plain(
         guitar(beat("Quarter", note(2, 5, slide=2)), beat("Quarter", note(2, 7)), beat("Half"))
     )
-    assert in_bar(midi, 0) == [(55, 0, 1920, 95)]
+    assert in_bar(midi, 0) == [(55, 0, 1920, 89)]
     assert [round(wheel_at(midi, tick), 1) for tick in (0, 480, 720, 960, 1900)] == [0, 0, 1, 2, 2]
     assert said == []
 
@@ -256,7 +264,7 @@ def test_a_shift_slide_strikes_the_next_note() -> None:
     midi, said = plain(
         guitar(beat("Quarter", note(2, 7, slide=1)), beat("Quarter", note(2, 5)), beat("Half"))
     )
-    assert in_bar(midi, 0) == [(57, 0, 960, 95), (55, 960, 1920, 95)]
+    assert in_bar(midi, 0) == [(57, 0, 960, 89), (55, 960, 1920, 89)]
     assert [round(wheel_at(midi, tick), 1) for tick in (480, 720, 940, 960)] == [0, -1, -1.9, 0]
     assert said == []
 
@@ -266,7 +274,7 @@ def test_a_slide_past_the_wheel_s_range_strikes_the_next_note_and_is_listed(slid
     midi, said = plain(
         guitar(beat("Quarter", note(2, 5, slide=slide)), beat("Quarter", note(2, 9)), beat("Half"))
     )
-    assert in_bar(midi, 0) == [(55, 0, 960, 95), (59, 960, 1920, 95)]
+    assert in_bar(midi, 0) == [(55, 0, 960, 89), (59, 960, 1920, 89)]
     assert wheel_at(midi, 940) == pytest.approx(1.92, abs=0.01)
     assert wheel_at(midi, 960) == 0
     assert said == [module.WIDE_SLIDE]
@@ -290,7 +298,7 @@ def test_a_bend_goes_on_over_the_ties_after_it() -> None:
     bent = note(2, 5, bended=True, bend=curve(0, 0, 50, 50, 50, 100, 100), tie_origin=True)
     tied = beat("Half", note(2, 5, tie_destination=True))
     midi, _ = plain(guitar(beat("Half", bent), tied))
-    assert in_bar(midi, 0) == [(55, 0, BAR, 95)]
+    assert in_bar(midi, 0) == [(55, 0, BAR, 89)]
     assert wheel_at(midi, 1920) == pytest.approx(1, abs=0.01)
 
 
@@ -338,10 +346,10 @@ def test_graces_take_at_most_half_the_beat_they_come_from() -> None:
         guitar(beat("64th", note(2, 5)), *graces, beat("Quarter", note(2, 7)), beat("Half"))
     )
     assert in_bar(midi, 0) == [
-        (55, 0, 30, 95),
-        (53, 30, 45, 95),
-        (54, 45, 60, 95),
-        (57, 60, 1020, 95),
+        (55, 0, 30, 89),
+        (53, 30, 45, 89),
+        (54, 45, 60, 89),
+        (57, 60, 1020, 89),
     ]
 
 
@@ -349,13 +357,13 @@ def test_a_grace_before_the_first_beat_is_played_on_it() -> None:
     midi, _ = plain(
         guitar(beat("32nd", note(2, 5), grace_notes="BeforeBeat"), beat("Whole", note(2, 7)))
     )
-    assert in_bar(midi, 0) == [(55, 0, 120, 95), (57, 120, BAR, 95)]
+    assert in_bar(midi, 0) == [(55, 0, 120, 89), (57, 120, BAR, 89)]
 
 
 def test_graces_after_a_bar_s_last_beat_end_at_the_bar_line() -> None:
     grace = beat("32nd", note(2, 5), grace_notes="BeforeBeat")
     midi, _ = plain(guitar(beat("Whole", note(2, 7)), grace))
-    assert in_bar(midi, 0) == [(57, 0, BAR - 120, 95), (55, BAR - 120, BAR, 95)]
+    assert in_bar(midi, 0) == [(57, 0, BAR - 120, 89), (55, BAR - 120, BAR, 89)]
 
 
 def test_a_brush_takes_as_long_as_the_file_says() -> None:
@@ -368,15 +376,15 @@ def test_a_brush_takes_as_long_as_the_file_says() -> None:
 def test_a_hairpin_goes_to_the_next_dynamic() -> None:
     rising = [beat("Quarter", note(2, 5), dynamic="P", hairpin="Crescendo") for _ in range(2)]
     midi, _ = plain(guitar(*rising, beat("Half", note(2, 5), dynamic="FF")))
-    assert [velocity for *_, velocity in in_bar(midi, 0)] == [47, 79, 111]
+    assert [velocity for *_, velocity in in_bar(midi, 0)] == [51, 76, 102]
 
 
 def test_two_notes_on_one_pitch_are_one_and_a_held_one_ends_where_the_next_is_struck() -> None:
     midi, said = plain(guitar(beat("Whole", note(0, 5), note(1, 0))))
-    assert in_bar(midi, 0) == [(45, 0, BAR, 95)]
+    assert in_bar(midi, 0) == [(45, 0, BAR, 89)]
     assert said == [module.UNISON]
     midi, said = plain(guitar(beat("Half", note(0, 5, let_ring=True)), beat("Half", note(1, 0))))
-    assert in_bar(midi, 0) == [(45, 0, 1920, 95), (45, 1920, BAR, 95)]
+    assert in_bar(midi, 0) == [(45, 0, 1920, 89), (45, 1920, BAR, 89)]
     assert said == []
 
 
@@ -436,9 +444,9 @@ def test_a_short_bar_ends_in_silence_and_a_long_one_is_cut_at_its_line() -> None
     after = bar(beat("Quarter", note(0, 3)))
     out = to_midi(guitar(beat("Quarter", note(0, 5)), then=(long, after)), {0: "plain"})
     midi = parse_midi(out.files[0])
-    assert in_bar(midi, 0) == [(45, 0, 960, 95)]
-    assert in_bar(midi, 1) == [(40, 0, 1920, 95), (41, 1920, BAR, 95)]
-    assert in_bar(midi, 2) == [(43, 0, 960, 95)]
+    assert in_bar(midi, 0) == [(45, 0, 960, 89)]
+    assert in_bar(midi, 1) == [(40, 0, 1920, 89), (41, 1920, BAR, 89)]
+    assert in_bar(midi, 2) == [(43, 0, 960, 89)]
     assert out.changes == (Change(what=module.LONG_BAR, track=0, bars=(1,)),)
 
 
@@ -517,7 +525,7 @@ def test_a_track_with_two_staves_is_one_file() -> None:
     left = staff.model_copy(update={"bars": (bar(beat("Half", note(1, 0))),)})
     keys = read.tracks[0].model_copy(update={"staves": (staff, left)})
     midi, _ = plain(read.model_copy(update={"tracks": (keys,)}))
-    assert in_bar(midi, 0) == [(40, 0, BAR, 95), (45, 0, 1920, 95)]
+    assert in_bar(midi, 0) == [(40, 0, BAR, 89), (45, 0, 1920, 89)]
 
 
 # Drums
@@ -535,17 +543,17 @@ def drum_file(out: module.Converted) -> MidiSong:
 
 DRUMS: dict[str, Played] = {
     "ghost, accent, heavy accent": [
-        (38, 0, 960, 79),
-        (38, 960, 1920, 111),
-        (38, 1920, 2880, 127),
+        (38, 0, 960, 76),
+        (38, 960, 1920, 102),
+        (38, 1920, 2880, 114),
         # The flam of the next bar, 25 ms at 120 BPM.
-        (38, BAR - 48, BAR, 95),
+        (38, BAR - 48, BAR, 89),
     ],
-    "flam": [(38, 0, 1920, 95)],
-    "rimshot, side stick": [(91, 0, 1920, 95), (37, 1920, 3840, 95)],
-    "closed, half-open, open hi-hat": [(42, 0, 960, 95), (92, 960, 1920, 95), (46, 1920, 2880, 95)],
-    "choked crash": [(97, 0, 1920, 95)],
-    "tremolo": [(38, at, at + 240, 95) for at in range(0, 1920, 240)],
+    "flam": [(38, 0, 1920, 89)],
+    "rimshot, side stick": [(91, 0, 1920, 89), (37, 1920, 3840, 89)],
+    "closed, half-open, open hi-hat": [(42, 0, 960, 89), (92, 960, 1920, 89), (46, 1920, 2880, 89)],
+    "choked crash": [(97, 0, 1920, 89)],
+    "tremolo": [(38, at, at + 240, 89) for at in range(0, 1920, 240)],
 }
 
 
@@ -597,7 +605,7 @@ def test_re_perform_reads_a_converted_flam_as_graces_of_its_main_hit(
 def test_a_drum_s_grace_before_the_song_s_first_beat_is_listed() -> None:
     flam = beat("32nd", drum(SNARE), grace_notes="BeforeBeat"), beat("Whole", drum(SNARE))
     out = drums(song(track("Drums", "drumKit", (0,) * 6, (bar(*flam),))))
-    assert in_bar(drum_file(out), 0) == [(SNARE, 0, BAR, 95)]
+    assert in_bar(drum_file(out), 0) == [(SNARE, 0, BAR, 89)]
     assert [change.what for change in out.changes] == [module.NO_FLAM]
 
 
@@ -763,9 +771,9 @@ def test_a_slur_s_key_is_never_held_under_the_note_before_it_from_its_start() ->
 
 
 def test_a_trill_is_hammered_on_and_pulled_off() -> None:
-    keys, played, said = through_odin(guitar(beat("Quarter", note(2, 7, trill=59)), beat("Half")))
-    assert [n[:3] for n in played] == [(69, 0, 360), (71, 240, 600), (69, 480, 840), (71, 720, 960)]
-    assert [n[:3] for n in keys] == [(13, 120, 360), (14, 360, 600), (13, 600, 960)]
+    keys, played, said = through_odin(guitar(beat("Eighth", note(2, 7, trill=59)), beat("Half")))
+    assert [n[:3] for n in played] == [(69, 0, 180), (71, 120, 300), (69, 240, 420), (71, 360, 480)]
+    assert [n[:3] for n in keys] == [(13, 60, 180), (14, 180, 300), (13, 300, 480)]
     assert said == []
 
 
@@ -789,7 +797,7 @@ def test_a_natural_harmonic_is_sent_an_octave_under_where_it_sounds(
 def test_only_a_pinch_harmonic_is_as_loud_as_the_velocity_that_plays_one() -> None:
     pinched = {"harmonic": True, "harmonic_type": "Pinch", "harmonic_fret": 12}
     for technique, velocity in (({}, 126), (pinched, 127)):
-        read = guitar(beat("Whole", note(2, 5, **technique), dynamic="FFF"))
+        read = guitar(beat("Whole", note(2, 5, accent=8, **technique), dynamic="FFF"))
         assert [n[3] for n in through_odin(read)[1]] == [velocity]
 
 
@@ -866,7 +874,7 @@ def test_a_note_odin_iii_would_take_for_a_key_is_refused_by_bar(pitch: int, play
     """Its keyswitches are up to 35 and its string keys from 101, an octave above the pitch."""
     read = guitar(then=(bar(beat("Whole", note(0, 0, (pitch,)))),))
     if plays:
-        assert through_odin(read)[1] == [(pitch + 12, BAR, 2 * BAR, 95)]
+        assert through_odin(read)[1] == [(pitch + 12, BAR, 2 * BAR, 89)]
         return
     with pytest.raises(GpFileError, match="Odin III can't play a note in bar 2 of Guitar"):
         to_midi(read, {0: ODIN})
