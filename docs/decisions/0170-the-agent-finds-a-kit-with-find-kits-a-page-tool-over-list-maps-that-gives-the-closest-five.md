@@ -1,6 +1,6 @@
 # 0170. The agent finds a kit with find_kits, a page tool over list_maps that gives the closest five
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - The agent gets `find_kits(query)` in place of `list_maps`. The page runs it: it reads `list_maps` from its engine and returns at most five kits, the closest first, each with the `map` the other tools take and its name.

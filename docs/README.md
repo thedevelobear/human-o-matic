@@ -32,10 +32,10 @@ What was decided, specifically enough to check the code against.
 ### Plans
 | Plan | Status |
 |---|---|
-| [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, M9, the agentic chat, in progress, and M10, the Guitar Pro conversion, planned. |
+| [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, M9, the agentic chat, paused after its PR 3, and M10, the Guitar Pro conversion, in progress. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. M9's PR 1 removes its feedback form, and PR 2 ports its page to React and removes the static version it describes. |
-| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 and 2 of 7, `feat/chat-shell` and `feat/manual-react`, are merged, and PR 3, `feat/chat-agent`, is in review; some choices still wait for the owner. |
-| [2026-12-17-guitar-pro](plans/2026-12-17-guitar-pro.md) | Planned. M10, the Guitar Pro conversion, built after M9: a tab that converts a `.gp` file to one MIDI file per track, for drum kits, Odin III or plain MIDI, and MIDI files to one `.gp` file. |
+| [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 to 3 of 7, `feat/chat-shell`, `feat/manual-react` and `feat/chat-agent`, are merged, and PR 4 waits for M10's gate; some choices still wait for the owner. |
+| [2026-12-17-guitar-pro](plans/2026-12-17-guitar-pro.md) | Active. M10, the Guitar Pro conversion, built after M9's PR 3 and before its PR 4: a tab that converts a `.gp` file to one MIDI file per track, for drum kits, Odin III or plain MIDI, and MIDI files to one `.gp` file. |
 
 ### Research
 | Page | Compares |
@@ -214,11 +214,16 @@ What was decided, specifically enough to check the code against.
 | [0166](decisions/0166-the-fonts-come-through-next-font-from-the-site-itself.md) | The fonts come through `next/font`, from the site itself | Accepted |
 | [0167](decisions/0167-the-engine-is-served-at-engine-for-both-modes-its-worker-a-plain-file.md) | The engine is served at `/engine/` for both modes, its worker a plain file | Accepted |
 | [0168](decisions/0168-the-manual-page-is-react-components-over-one-hook-with-the-pure-modules-and-one-stylesheet.md) | The manual page is React components over one hook, with the pure modules and one stylesheet | Accepted |
-| [0169](decisions/0169-the-chat-s-prompt-is-named-sections-of-skill-md-and-the-vocabulary-assembled-by-the-build-after-a-preamble-in-site.md) | The chat's prompt is named sections of SKILL.md and the vocabulary, assembled by the build after a preamble in site/ | Proposed |
-| [0170](decisions/0170-the-agent-finds-a-kit-with-find-kits-a-page-tool-over-list-maps-that-gives-the-closest-five.md) | The agent finds a kit with find_kits, a page tool over list_maps that gives the closest five | Proposed |
-| [0171](decisions/0171-the-agent-asks-a-round-at-once-in-words-and-the-count-of-six-calls-starts-again-at-a-change-the-user-applied.md) | The agent asks a round at once in words, and the count of six calls starts again at a change the user applied | Proposed |
-| [0172](decisions/0172-one-enter-applies-every-change-a-reply-proposes-and-any-other-message-closes-them-all.md) | One Enter applies every change a reply proposes, and any other message closes them all | Proposed |
-| [0173](decisions/0173-the-route-reads-its-model-from-chat-model-with-no-default-and-says-in-the-chat-when-it-or-the-key-is-missing.md) | The route reads its model from CHAT_MODEL, with no default, and says in the chat when it or the key is missing | Proposed |
-| [0174](decisions/0174-the-chat-s-log-messages-and-composer-are-ai-elements-parts-copied-into-site-with-streamdown-for-a-reply-s-markdown.md) | The chat's log, messages and composer are AI Elements' parts copied into site/, with streamdown for a reply's Markdown | Proposed |
+| [0169](decisions/0169-the-chat-s-prompt-is-named-sections-of-skill-md-and-the-vocabulary-assembled-by-the-build-after-a-preamble-in-site.md) | The chat's prompt is named sections of SKILL.md and the vocabulary, assembled by the build after a preamble in site/ | Accepted |
+| [0170](decisions/0170-the-agent-finds-a-kit-with-find-kits-a-page-tool-over-list-maps-that-gives-the-closest-five.md) | The agent finds a kit with find_kits, a page tool over list_maps that gives the closest five | Accepted |
+| [0171](decisions/0171-the-agent-asks-a-round-at-once-in-words-and-the-count-of-six-calls-starts-again-at-a-change-the-user-applied.md) | The agent asks a round at once in words, and the count of six calls starts again at a change the user applied | Accepted |
+| [0172](decisions/0172-one-enter-applies-every-change-a-reply-proposes-and-any-other-message-closes-them-all.md) | One Enter applies every change a reply proposes, and any other message closes them all | Accepted |
+| [0173](decisions/0173-the-route-reads-its-model-from-chat-model-with-no-default-and-says-in-the-chat-when-it-or-the-key-is-missing.md) | The route reads its model from CHAT_MODEL, with no default, and says in the chat when it or the key is missing | Accepted |
+| [0174](decisions/0174-the-chat-s-log-messages-and-composer-are-ai-elements-parts-copied-into-site-with-streamdown-for-a-reply-s-markdown.md) | The chat's log, messages and composer are AI Elements' parts copied into site/, with streamdown for a reply's Markdown | Accepted |
 | [0175](decisions/0175-a-hook-keeps-agents-from-reading-env-files.md) | A hook keeps Claude Code's agents from reading `.env` and `.env.local` | Accepted |
-| [0176](decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md) | Guitar Pro conversion is milestone M10, built after M9, and is the only guitar logic | Proposed |
+| [0176](decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md) | Guitar Pro conversion is milestone M10, built after M9, and is the only guitar logic | Accepted. Its place in the order is amended by [ADR 0177](decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md) |
+| [0177](decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md) | M10 is built after M9's PR 3 and before its PR 4 | Proposed |
+| [0178](decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md) | The blank Guitar Pro project is this app's own data, and the technique file is saved by Guitar Pro | Proposed |
+| [0179](decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md) | A Guitar Pro palm mute plays Odin III's semi-closed mute | Proposed |
+| [0180](decisions/0180-drums-written-to-guitar-pro-take-one-voice.md) | Drums written to Guitar Pro take one voice | Proposed |
+| [0181](decisions/0181-a-gp-file-s-titles-credits-and-sound-changes-are-passed-over.md) | A .gp file's titles, credits and sound changes are passed over | Proposed |

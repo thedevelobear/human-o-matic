@@ -1,8 +1,8 @@
 # human-o-matic Guitar Pro conversion: a song between Guitar Pro and the DAW
 
-> **Status:** Planned, not started. M10 of [the app's plan](2026-11-08-human-o-matic.md), built after M9 ([ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md), proposed).
+> **Status:** Active. PR 1, `feat/gp-file`, is in review. M10 of [the app's plan](2026-11-08-human-o-matic.md) ([ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md)), built after M9's PR 3 and before its PR 4 ([ADR 0177](../decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md)), so until M9's last PR moves the site the tab runs on localhost.
 > A living document. Each PR updates the progress table and the sections its work changes. Decisions are in [`../decisions/`](../decisions/).
-> Last updated: 2026-12-17 (written).
+> Last updated: 2026-12-17 (`feat/gp-file` in review: `gpif.py`, the blank project and the technique file Guitar Pro 8.1.5 saved, which confirms the stored form of its techniques, in the progress table and sections 2, 4 and 6 to 10, with ADR 0181 proposed). Before: 2026-12-17 (`feat/gp-file` started, with section 9's choices answered, ADRs 0177 to 0180 proposed). Before: 2026-12-17 (written).
 
 Handoff document for an implementing agent with no prior context. Read [`AGENTS.md`](../../AGENTS.md), [the app's plan](2026-11-08-human-o-matic.md) and [ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md) first. Anything not measured or read from a source named here is marked unverified.
 
@@ -10,13 +10,13 @@ Handoff document for an implementing agent with no prior context. Read [`AGENTS.
 
 | # | PR | Needs from the owner | Status |
 |---|---|---|---|
-| 1 | `feat/gp-file`: read and write `.gp` files | The two files of section 9, and opening a written file in Guitar Pro | Not started |
+| 1 | `feat/gp-file`: read and write `.gp` files | Opening the written files in Guitar Pro, and saving the technique file again there, done | In review. Its exit criterion is met: the four local-only files and the technique file read and write back equal, and a blank project, the technique file and a real song written back open in Guitar Pro 8.1.5 |
 | 2 | `feat/gp-to-midi`: the engine from `.gp` to one MIDI file per track | The listening test of section 4 | Not started |
 | 3 | `feat/web-gp-to-midi`: the Guitar Pro tab, with its first form | A check in the browser | Not started |
 | 4 | `feat/midi-to-gp`: the engine from MIDI files to one `.gp` | Opening the result in Guitar Pro | Not started |
 | 5 | `feat/web-midi-to-gp`: the tab's second form | The gate | Not started |
 
-PR 1 comes first because half of M10 depends on Guitar Pro opening a file this app writes, which is untested. If it can't be made to, stop after PR 3 and ask the owner.
+PR 1 came first because half of M10 depends on Guitar Pro opening a file this app writes. It does.
 
 ## 1. Goal, scope, non-goals
 
@@ -45,7 +45,7 @@ The instruments are every built-in drum kit, Odin III for guitars, and plain MID
 | Choose a grid for each beat, triplets included | `normalize/grid.py` | Note ends: it places onsets only |
 | Drum notes between kits | `maps/convert.py`, the `guitar-pro` kit and every other | |
 | Questions about notes a kit lacks | The `unmapped_notes` and `conversion` requests and the Remap tab's forms | |
-| `.gp` files | | All of it, with `zipfile` and `xml.etree.ElementTree`: no new dependency |
+| `.gp` files | `guitarpro/gpif.py`, with `zipfile` and `xml.etree.ElementTree`: no new dependency | |
 | Odin III | | Its map, as data (section 4) |
 | Several files in one worker call | `web/worker.py` takes one | A list of them |
 
@@ -95,11 +95,11 @@ Read from the plug-in's own Keyswitch List. Its octaves count from C-2 as MIDI n
 A keyswitch is held for the length of the notes it applies to, and its note-on comes before theirs at the same tick. Notes are written 12 above Guitar Pro's pitch: its low E, 28, is Odin's 40. A note that would land on 35 or lower is refused, naming its bar, because it would be a keyswitch.
 
 ### Guitar Pro to Odin III, and back
-Names in the second column are the file's own, read in four real files or in alphaTab's source (section 10).
+Names in the second column are the file's own, read in four real files or in alphaTab's source (section 10). Guitar Pro 8.1.5 opened the technique file and saved every one of them back as written, so each is confirmed as notation, but `Accent` 2, staccatissimo, and the rasgueado patterns beside `ii_1`, which the file doesn't have: those are alphaTab's alone, unverified.
 
 | Technique | In the `.gp` | Written for Odin III | Read from Odin III |
 |---|---|---|---|
-| Palm mute | `PalmMuted` | 28, or 29 on an up stroke | 12, 15, 27 to 32, or velocity 15 to 34 |
+| Palm mute | `PalmMuted` | 28, or 29 on an up stroke ([ADR 0179](../decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md)) | 12, 15, 27 to 32, or velocity 15 to 34 |
 | Dead note | `Muted` | 33, 34 down, 35 up | 10, 33 to 35, or velocity up to 14 |
 | Pick stroke | `PickStroke` | 25 down, 26 up | 25, 26, and the stroke of a mute |
 | Hammer-on, pull-off | `HopoOrigin`, `HopoDestination` | 13 when the pitch rises, 14 when it falls | 13, 14, joined to the note before |
@@ -110,9 +110,9 @@ Names in the second column are the file's own, read in four real files or in alp
 | Slide in | `Slide` 16 from below, 32 from above | 1 or 5 from below, 0 or 4 from above | 0, 1, 4, 5 |
 | Pick scrape | `Slide` 64, 128 | 19 | 19, as 64 |
 | Bend, pre-bend, release | `Bended` and its points | The pitch wheel, along the points | The pitch wheel, 16, 17 |
-| Tremolo bar | `Whammy` | The pitch wheel, along the points | As a bend |
+| Tremolo bar | `Whammy` and its points | The pitch wheel, along the points | As a bend |
 | Vibrato | `Vibrato`, `VibratoWTremBar` | The pitch wheel, a shallow or a wide wave | A wave on the wheel |
-| Harmonics | `HarmonicType` | Natural 21; artificial, pinch, tap and semi 22; feedback 23 | 21 natural; 22, 23 or velocity 127 pinch |
+| Harmonics | `Harmonic`, `HarmonicType`, `HarmonicFret` | Natural 21; artificial, pinch, tap and semi 22; feedback 23 | 21 natural; 22, 23 or velocity 127 pinch |
 | Tremolo picking | `Tremolo` | Written out at `1/2` and `1/4`; 20 at `1/8` | 20, as `1/8` |
 | Trill | `Trill` | Written out with 13 and 14 | As the notes played |
 | Grace note | `GraceNotes` | A short note before or on the beat | A very short note just before another |
@@ -125,6 +125,7 @@ Names in the second column are the file's own, read in four real files or in alp
 | String and fret | `String`, `Fret` | 101 to 108 | 101 to 108, else section 5's choice |
 | Power chord | Its notes | Its notes | 8, as its notes |
 
+- **Where a harmonic sounds** is in `HarmonicFret`, not in the note's pitch, which is always the fretted one. For a natural harmonic it is the place on the string, 2.4, 3.2, 4, 5, 5.8, 7 or 12 in the real files, where the note's `Fret` is the nearest whole fret. For the other kinds it is the place above the fretted note. 12 sounds an octave up, 7 an octave and a fifth, 5 two octaves. These intervals are alphaTab's, and none was measured. The technique file has 12 in every harmonic bar, so its natural harmonic sounds at the pitch its fret plays anyway.
 - **Velocity stays between 35 and 126** for every note but a pinch harmonic. Without this a *fff* note could play a pinch harmonic and a *ppp* one a mute. The four real files hold 412 *fff* beats.
 - **No sound in Odin III:** wah, golpe, fades and volume swells. They are listed on the page by bar, never dropped silently.
 - **Lost on the way back:** Odin's mute depths, the kinds of harmonic beyond natural and pinch, tapping and the tremolo bar come back as their nearest technique above.
@@ -133,7 +134,7 @@ Names in the second column are the file's own, read in four real files or in alp
 Pitch, length, velocity, let ring, grace notes, spread chords, written-out tremolo and trills, and bends, slides, vibrato and the tremolo bar on the pitch wheel. Mutes, harmonics and strokes have no plain form and are listed. Read back, the wheel gives bends and vibrato.
 
 ### Drums
-Ghosts and accents are velocities, a grace note is a flam, tremolo is written out, and chokes, rimshots and open hats are articulations through the maps. The `.gp` is read by its own articulations, not through Guitar Pro's MIDI numbers for playback: there a rimshot, 91, sounds as a plain snare, 38, and a half-open hat, 92, as an open one, 46.
+Ghosts and accents are velocities, a grace note is a flam, tremolo is written out, and chokes, rimshots and open hats are articulations through the maps. A note names its drum by its place in its track's own list of articulations, and each of those has a number, which is the note of the `guitar-pro` map. The `.gp` is read by these articulations, not through Guitar Pro's MIDI numbers for playback: there a rimshot, 91, sounds as a plain snare, 38, and a half-open hat, 92, as an open one, 46.
 
 ### The listening test
 Before PR 2's mapping is settled, the owner plays one generated MIDI file through Odin III, with a labelled bar for each question:
@@ -152,26 +153,31 @@ The wheel bends every note of a channel, so a chord with one bent string can't b
 - **Onsets** snap to the grid `normalize/grid.py` picks for each beat, at the BPM given. Unclear beats are asked about as they are today. In one humanized song, 840 of 1,059 drum notes were off the grid, by a median of about 5 ms and at most 40.
 - **Drum lengths** are ignored. A hit lasts until the track's next hit or the barline, written as the longest single value that fits, dotted included, then rests. Drums are never tied, so one hit in a bar of 4/4 is a whole note.
 - **Other lengths** snap to the grid, and one that ends within a 32nd of the next onset is closed up to it. A note over a barline is split and tied.
-- **One voice** a track, as in the drum tracks of the files measured.
+- **One voice** a track, as in the drum tracks of the files measured ([ADR 0180](../decisions/0180-drums-written-to-guitar-pro-take-one-voice.md)).
 - **Strings and frets:** string keys decide where there are any. Otherwise the choice that moves the hand least, with each chord's notes on strings of their own and within a four-fret stretch where possible.
 - **Crashes:** Guitar Pro has two, so a kit's third and fourth become its second, and the list says so.
 
 ## 6. The `.gp` file
 
-- A zip of `VERSION` and `Content/`, with the score in `Content/score.gpif`, as XML, and `BinaryStylesheet`, `PartConfiguration`, `LayoutConfiguration` and `Preferences.json` beside it.
+- A zip of `VERSION` and `Content/`, with the score in `Content/score.gpif`, as XML, and `BinaryStylesheet`, `PartConfiguration`, `LayoutConfiguration` and `Preferences.json` beside it. Guitar Pro 8 adds `Content/ScoreViews/`, `Content/Stylesheets/` and `meta.json`, all layout, and still writes 7.0 in `VERSION`.
+- The app writes Guitar Pro 7's parts, with an empty stylesheet. Guitar Pro 8.1.5 opens the result and fills in the rest as it saves. Whether it opens a file with the score alone is untested.
 - Bars, voices, beats, notes and rhythms are flat lists that refer to each other by ID. A bend or tremolo bar value of 100 is a whole tone, and its offsets are percentages of the note.
-- Writing fills a blank project the owner saves from Guitar Pro, committed as data, so the parts this app doesn't understand are Guitar Pro's own.
+- **What a read keeps:** bars, voices, beats, notes, every technique above, tunings, capos, keys, time signatures, the tempo map and texts.
+- **What it passes over, on purpose,** since no conversion uses it, as `PASSED_OVER` in `gpif.py` lists it ([ADR 0181](../decisions/0181-a-gp-file-s-titles-credits-and-sound-changes-are-passed-over.md)): how the score looks and sounds in Guitar Pro, a track's changes of sound in the middle of the song included, the title, artist, album and credits, and the spelling of a pitch, which a write gives in sharps.
+- **Everything else it doesn't know** is reported, with its track and bar: an element, or a word such as a new kind of fade. A number out of its range is a malformed file, and is refused.
+- **What real files hold** that PR 2 has to take: bars whose beats don't fill the time signature, in three of the four, from three and a half quarter notes short to one too long, and negative frets, in one. A note's pitch is its `Midi`. `TransposedPitch` isn't reliable: in two files it is 18 above the pitch where the track is written 12 above.
+- Writing fills a blank project of this app's own, text in `data/guitarpro/blank.toml` with the fewest parts Guitar Pro needs, written from the format's facts, with its list of 95 drum sounds taken from alphaTab's source code ([ADR 0178](../decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md)).
 - alphaTab is MPL-2.0: take facts about the format from it, and no code.
 
 ## 7. Limits and safety
 
-The largest real file measured is 220 KB, and 8 MB unzipped. The page accepts 2 MB, and 32 MB unzipped, counted as it is read and not taken from the zip's own figures. It reads only the names it knows from the zip and refuses XML with a document type. MIDI files keep [ADR 0098](../decisions/0098-the-site-is-open-to-anyone-with-its-link-held-by-limits-and-keeps-no-user-s-midi.md)'s limits, with at most 32 rows. File names in the zip are made from track names with anything but letters, digits, spaces, `-` and `_` removed, and numbered when they repeat. "Delete my file now" clears this tab's files too.
+The largest real file measured is 220 KB, and 8 MB unzipped. The page accepts 2 MB, and 32 MB unzipped, counted as it is read and not taken from the zip's own figures. It reads only the score from the zip and refuses XML with a document type. A small file can play the same long voice in every bar, so a song of over 1,000,000 bars, beats and notes is refused too, where a bar counts once for the song and once for each staff. The largest real one has under 20,000. Each item is read once, however often the song refers to it, and every number has a range but the bar a tempo is in: a tempo after the last bar is reported and left out. MIDI files keep [ADR 0098](../decisions/0098-the-site-is-open-to-anyone-with-its-link-held-by-limits-and-keeps-no-user-s-midi.md)'s limits, with at most 32 rows. File names in the zip are made from track names with anything but letters, digits, spaces, `-` and `_` removed, and numbered when they repeat. "Delete my file now" clears this tab's files too.
 
 ## 8. PRs, tests and the gate
 
-1. **`feat/gp-file`.** Exit: each local-only file in `private/`, and the technique file, reads and writes back with every bar, beat, note and technique equal, and the owner opens a written one in Guitar Pro.
-2. **`feat/gp-to-midi`.** Exit: a test for every row of section 4's table, and for velocities and pitches staying out of the keyswitch ranges; every built-in kit converts a drum track or asks; the same file and choices give the same bytes.
-3. **`feat/web-gp-to-midi`.** Exit: the form goes from a file to the zip with only the questions that came up, natively and under Pyodide the same bytes, and no request carries the file. The time to read the 8 MB score under Pyodide is measured.
+1. **`feat/gp-file`.** Exit: each local-only file in `private/`, and the technique file, reads and writes back with every bar, beat, note and technique equal, and the owner opens a written one in Guitar Pro. The technique file is built in the tests, opened in Guitar Pro and saved again there, and the saved copy, in Guitar Pro's own words, is what confirms each technique's stored form.
+2. **`feat/gp-to-midi`.** It first settles what `gpif.py` reports but doesn't carry: `TripletFeel` and `Anacrusis`, a swing feel and a short first bar, which change timing, as bars that don't fill their time signature do (section 6), and fermatas and section markers. A brush's length and a trill's speed are in extended properties, so it converts them once for each beat, not each time the beat is played, or caps them: 500,000 of them over 1,000 bars multiply a hostile file's cost. It also caps the tracks, unless PR 3 does: 150,000 are accepted, and each becomes a row and a file. Exit: a test for every row of section 4's table, and for velocities and pitches staying out of the keyswitch ranges; every built-in kit converts a drum track or asks; the same file and choices give the same bytes.
+3. **`feat/web-gp-to-midi`.** Exit: the form goes from a file to the zip with only the questions that came up, natively and under Pyodide the same bytes, and no request carries the file. The time to read the 8 MB score under Pyodide is measured. The page shows a short list of what was left out, and a count: 600,000 different unknown names give as many reports. The worst files accepted take about 880 MB natively, so one is tried under Pyodide.
 4. **`feat/midi-to-gp`.** Exit: section 5's rules each have a test; a property test that a song taken from `.gp` to MIDI and back keeps every onset, pitch, string and length, and each technique or its nearest in section 4; the result opens in Guitar Pro.
 5. **`feat/web-midi-to-gp`.** Exit: as PR 3, with several files.
 
@@ -179,14 +185,21 @@ The largest real file measured is 220 KB, and 8 MB unzipped. The page accepts 2 
 
 ## 9. Inputs only the owner can supply
 
-1. A blank project saved by Guitar Pro, with one guitar, bass, drum and keyboard track.
-2. A technique file saved by Guitar Pro, with each technique of section 4 once in a bar of its own.
+1. Opening each written file in Guitar Pro. Done for PR 1 in 8.1.5: a blank project and the technique file, both made by this app, and a real song read and written back.
+2. Saving the technique file again in Guitar Pro. Done in 8.1.5: that copy is tracked as `tests/guitarpro/techniques.gp` ([ADR 0178](../decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md)).
 3. Section 4's listening test.
-4. Two choices, with what the plan assumes until answered: a palm mute plays as 28, the semi-closed one their songs use; and drums take one voice, not separate hands and feet.
+
+Answered: a palm mute plays as 28, or 29 on an up stroke ([ADR 0179](../decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md)), and drums take one voice, not separate hands and feet ([ADR 0180](../decisions/0180-drums-written-to-guitar-pro-take-one-voice.md)).
+
+**The technique file** is in 4/4, with each technique's name as a text on its bar's first beat. The guitar track has one bar for each of: 1 palm mute; 2 dead note; 3 pick stroke down, then up; 4 hammer-on; 5 pull-off; 6 tapping; 7 left-hand tapping; 8 legato slide; 9 shift slide; 10 slide out downwards; 11 slide out upwards; 12 slide in from below; 13 slide in from above; 14 pick scrape down; 15 pick scrape up; 16 bend; 17 bend and release; 18 pre-bend; 19 pre-bend and release; 20 tremolo bar dip; 21 tremolo bar dive; 22 slight vibrato; 23 wide vibrato; 24 slight tremolo bar vibrato; 25 wide tremolo bar vibrato; 26 natural harmonic; 27 artificial harmonic; 28 pinch harmonic; 29 tap harmonic; 30 semi harmonic; 31 feedback harmonic; 32 tremolo picking, one note at each speed; 33 trill; 34 grace note before the beat; 35 grace note on the beat; 36 brush down, then up; 37 arpeggio down, then up; 38 rasgueado; 39 slap; 40 pop; 41 let ring; 42 staccato; 43 ghost note, accent, heavy accent; 44 eight eighth notes from *ppp* to *fff*; 45 crescendo hairpin; 46 decrescendo hairpin; 47 wah open, then closed; 48 golpe, finger then thumb; 49 fade in, fade out, volume swell; 50 a dotted quarter, a triplet and a note tied into bar 51; 51 the end of that tie.
+
+The drum track has: 1 ghost, accent and heavy accent on the snare; 2 a flam as a grace note; 3 rimshot and side stick; 4 closed, half-open and open hi-hat; 5 a choked crash; 6 tremolo on the snare.
 
 ## 10. Sources
 
 - Odin III's Keyswitch List, from the plug-in's window, 2026-12-17. No published list of its note numbers was found.
-- Four Guitar Pro 7 files, local only: the structure, and the stored form of palm mutes, dead notes, slides 1, 2, 4, 8 and 16, bends, natural harmonics, hammer-ons, tapping, vibrato, tremolo picking, grace notes, fades, accents, ghosts, let ring, slap, brush and the tremolo bar.
-- alphaTab's [`GpifParser.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/importer/GpifParser.ts), [`GpifWriter.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/exporter/GpifWriter.ts) and [`Gp7Exporter.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/exporter/Gp7Exporter.ts), read 2026-12-17: the names of the rest, unverified until the technique file confirms them.
+- The technique file, saved again by Guitar Pro 8.1.5, 2026-12-17: the stored form of every technique in its bars. It kept all but the `WhammyBar` flag on the tremolo bar dip, which is beside the dip's `Whammy` in one real file and not in the others, so the app doesn't need it.
+- Guitar Pro 8.1.5, 2026-12-17: the owner checked all six kinds of harmonic there and finds them right. No interval was measured.
+- Four Guitar Pro 7 files, local only: the structure, `blank.toml`'s revision numbers, track colours and channel strip's settings, and the stored form of palm mutes, dead notes, slides 1, 2, 4, 8 and 16, bends, natural harmonics, hammer-ons, tapping, vibrato, tremolo picking, grace notes, fades, accents, ghosts, let ring, slap, brush and the tremolo bar.
+- alphaTab's [`GpifParser.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/importer/GpifParser.ts), [`GpifWriter.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/exporter/GpifWriter.ts) and [`Gp7Exporter.ts`](https://github.com/CoderLine/alphaTab/blob/develop/packages/alphatab/src/exporter/Gp7Exporter.ts), read 2026-12-17: the names of the rest, confirmed by the technique file but for the two section 4 names. Its `Note.ts` and `ModelUtils.ts`, read 2026-12-17: where a harmonic sounds. Its `GpifSoundMapper.ts` and `PercussionMapper.ts`, read 2026-12-17: the list of 95 drum sounds in `blank.toml` was taken from this source code, and is kept as facts of the format.
 - 18 clips exported by Ableton Live and one song's set, local only: the missing tempo, the timing and the keyswitches in use.

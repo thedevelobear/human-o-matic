@@ -1,6 +1,6 @@
 # 0171. The agent asks a round at once in words, and the count of six calls starts again at a change the user applied
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 
 - The agent writes a round's questions in one short message, numbered when there are several, and the user answers in their own words in the composer. There is no question card, no button and no tool to ask with.

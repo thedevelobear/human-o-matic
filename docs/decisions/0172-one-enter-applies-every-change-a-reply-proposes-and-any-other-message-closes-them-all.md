@@ -1,6 +1,6 @@
 # 0172. One Enter applies every change a reply proposes, and any other message closes them all
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 
 - A call that changes the session, `open_session`, `update_sections`, `set_hit_types`, `set_style`, `set_section_controls`, and `render` with a `take`, runs only once the user applies it. The changes of a reply are listed in the conversation as lines of text, and applied or left together, with nothing applied by itself.

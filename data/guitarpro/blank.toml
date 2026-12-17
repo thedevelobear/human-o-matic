@@ -1,0 +1,259 @@
+# What a `.gp` file this app writes holds beside the music: Guitar Pro needs it, and the app has no
+# use for it. The names are Guitar Pro's own, from alphaTab's source code and from real files
+# (docs/plans/2026-12-17-guitar-pro.md, section 10). `guitarpro/gpif.py` fills the `$` fields.
+
+# The score's page and layout settings, with no text on the page.
+score = """
+<GPVersion>7</GPVersion>
+<GPRevision required="12021" recommended="12023">12025</GPRevision>
+<Encoding><EncodingDescription>GP7</EncodingDescription></Encoding>
+<Score>
+<Title><![CDATA[]]></Title>
+<SubTitle><![CDATA[]]></SubTitle>
+<Artist><![CDATA[]]></Artist>
+<Album><![CDATA[]]></Album>
+<Words><![CDATA[]]></Words>
+<Music><![CDATA[]]></Music>
+<WordsAndMusic><![CDATA[]]></WordsAndMusic>
+<Copyright><![CDATA[]]></Copyright>
+<Tabber><![CDATA[]]></Tabber>
+<Instructions><![CDATA[]]></Instructions>
+<Notices><![CDATA[]]></Notices>
+<FirstPageHeader><![CDATA[]]></FirstPageHeader>
+<FirstPageFooter><![CDATA[]]></FirstPageFooter>
+<PageHeader><![CDATA[]]></PageHeader>
+<PageFooter><![CDATA[]]></PageFooter>
+<ScoreSystemsDefaultLayout>4</ScoreSystemsDefaultLayout>
+<ScoreSystemsLayout></ScoreSystemsLayout>
+<ScoreZoomPolicy>Value</ScoreZoomPolicy>
+<ScoreZoom>1</ScoreZoom>
+<MultiVoice>0</MultiVoice>
+</Score>
+"""
+
+# One track. Guitar Pro reads the names and the sound's automation only from CDATA, and the sound's
+# path and role only from plain text.
+track = """
+<Track id="$id">
+<Name>$name</Name>
+<ShortName><![CDATA[$short_name]]></ShortName>
+<Color>$color</Color>
+<SystemsDefautLayout>3</SystemsDefautLayout>
+<SystemsLayout></SystemsLayout>
+<PalmMute>0</PalmMute>
+<PlayingStyle>$playing_style</PlayingStyle>
+<IconId>$icon</IconId>
+<InstrumentSet>
+<Name>$instrument_name</Name>
+<Type>$instrument</Type>
+<LineCount>5</LineCount>
+<Elements>
+$elements</Elements>
+</InstrumentSet>
+<Transpose><Chromatic>$chromatic</Chromatic><Octave>$octave</Octave></Transpose>
+<RSE>
+<ChannelStrip version="E56">
+<Parameters>0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0.5 0 0.5 0.5 0.7 0.5 0.5 0.5</Parameters>
+</ChannelStrip>
+</RSE>
+<ForcedSound>-1</ForcedSound>
+<Sounds>
+<Sound>
+<Name><![CDATA[$sound]]></Name>
+<Label><![CDATA[$sound]]></Label>
+<Path>$path</Path>
+<Role>User</Role>
+<MIDI><LSB>0</LSB><MSB>0</MSB><Program>$program</Program></MIDI>
+$patch</Sound>
+</Sounds>
+<MidiConnection>
+<Port>0</Port>
+<PrimaryChannel>$channel</PrimaryChannel>
+<SecondaryChannel>$second_channel</SecondaryChannel>
+<ForeOneChannelPerString>false</ForeOneChannelPerString>
+</MidiConnection>
+<PlaybackState>Default</PlaybackState>
+<AudioEngineState>RSE</AudioEngineState>
+<Lyrics dispatched="true" />
+<Staves>
+$staves</Staves>
+<Automations>
+<Automation>
+<Type>Sound</Type>
+<Linear>false</Linear>
+<Bar>0</Bar>
+<Position>0</Position>
+<Visible>true</Visible>
+<Value><![CDATA[$path;$sound;User]]></Value>
+</Automation>
+</Automations>
+</Track>
+"""
+
+staff = """
+<Staff>
+<Properties>
+<Property name="CapoFret"><Fret>$capo_fret</Fret></Property>
+<Property name="FretCount"><Number>24</Number></Property>
+<Property name="PartialCapoFret"><Fret>0</Fret></Property>
+<Property name="PartialCapoStringFlags"><Bitset>$no_strings</Bitset></Property>
+<Property name="Tuning">
+<Pitches>$tuning</Pitches>
+<Instrument>$tuned_as</Instrument>
+<Label><![CDATA[]]></Label>
+<LabelVisible>true</LabelVisible>
+</Property>
+<Name><![CDATA[]]></Name>
+</Properties>
+</Staff>
+"""
+
+# Guitar Pro's drum kit, in its order: a drum note names its sound by its place in this list,
+# counted from 0. The list was taken from alphaTab's source code, and is kept as facts of the
+# format.
+drums = [
+  # element, type, soundbank, sound, staff line, noteheads, symbol's place, symbol, MIDI number in,
+  # RSE sound, MIDI number out
+  ["Snare", "snare", "Master-Snare", "Snare (hit)", 3, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 38, "stick.hit.hit", 38],
+  ["Snare", "snare", "Master-Snare", "Snare (side stick)", 3, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 37, "stick.hit.sidestick", 37],
+  ["Snare", "snare", "Master-Snare", "Snare (rim shot)", 3, "noteheadDiamondWhite noteheadDiamondWhite noteheadDiamondWhite", "outside", "", 91, "stick.hit.rimshot", 38],
+  ["Charley", "hiHat", "Master-Hihat", "Hi-Hat (closed)", -1, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 42, "stick.hit.closed", 42],
+  ["Charley", "hiHat", "Master-Hihat", "Hi-Hat (half)", -1, "noteheadCircleSlash noteheadCircleSlash noteheadCircleSlash", "outside", "", 92, "stick.hit.half", 46],
+  ["Charley", "hiHat", "Master-Hihat", "Hi-Hat (open)", -1, "noteheadCircleX noteheadCircleX noteheadCircleX", "outside", "", 46, "stick.hit.open", 46],
+  ["Charley", "hiHat", "Master-Hihat", "Pedal Hi-Hat (hit)", 9, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 44, "pedal.hit.pedal", 44],
+  ["Acoustic Kick Drum", "kickDrum", "AcousticKick-Percu", "Kick (hit)", 8, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 35, "pedal.hit.hit", 35],
+  ["Kick Drum", "kickDrum", "Master-Kick", "Kick (hit)", 7, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 36, "pedal.hit.hit", 36],
+  ["Tom Very High", "tom", "Master-Tom05", "High Floor Tom (hit)", 1, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 50, "stick.hit.hit", 50],
+  ["Tom High", "tom", "Master-Tom04", "High Tom (hit)", 2, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 48, "stick.hit.hit", 48],
+  ["Tom Medium", "tom", "Master-Tom03", "Mid Tom (hit)", 4, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 47, "stick.hit.hit", 47],
+  ["Tom Low", "tom", "Master-Tom02", "Low Tom (hit)", 5, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 45, "stick.hit.hit", 45],
+  ["Tom Very Low", "tom", "Master-Tom01", "Very Low Tom (hit)", 6, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 43, "stick.hit.hit", 43],
+  ["Ride", "ride", "Master-Ride", "Ride (edge)", 0, "noteheadXBlack noteheadXBlack noteheadXBlack", "above", "pictEdgeOfCymbal", 93, "stick.hit.edge", 51],
+  ["Ride", "ride", "Master-Ride", "Ride (middle)", 0, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 51, "stick.hit.mid", 51],
+  ["Ride", "ride", "Master-Ride", "Ride (bell)", 0, "noteheadDiamondWhite noteheadDiamondWhite noteheadDiamondWhite", "outside", "", 53, "stick.hit.bell", 53],
+  ["Ride", "ride", "Master-Ride", "Ride (choke)", 0, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "articStaccatoAbove", 94, "stick.hit.choke", 51],
+  ["Splash", "splash", "Master-Splash", "Splash (hit)", -2, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 55, "stick.hit.hit", 55],
+  ["Splash", "splash", "Master-Splash", "Splash (choke)", -2, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "articStaccatoAbove", 95, "stick.hit.choke", 55],
+  ["China", "china", "Master-China", "China (hit)", -3, "noteheadHeavyXHat noteheadHeavyXHat noteheadHeavyXHat", "outside", "", 52, "stick.hit.hit", 52],
+  ["China", "china", "Master-China", "China (choke)", -3, "noteheadHeavyXHat noteheadHeavyXHat noteheadHeavyXHat", "outside", "", 96, "stick.hit.choke", 52],
+  ["Crash High", "crash", "Master-Crash02", "Crash high (hit)", -2, "noteheadHeavyX noteheadHeavyX noteheadHeavyX", "outside", "", 49, "stick.hit.hit", 49],
+  ["Crash High", "crash", "Master-Crash02", "Crash high (choke)", -2, "noteheadHeavyX noteheadHeavyX noteheadHeavyX", "outside", "articStaccatoAbove", 97, "stick.hit.choke", 49],
+  ["Crash Medium", "crash", "Master-Crash01", "Crash medium (hit)", -1, "noteheadHeavyX noteheadHeavyX noteheadHeavyX", "outside", "", 57, "stick.hit.hit", 57],
+  ["Crash Medium", "crash", "Master-Crash01", "Crash medium (choke)", -1, "noteheadHeavyX noteheadHeavyX noteheadHeavyX", "outside", "articStaccatoAbove", 98, "stick.hit.choke", 57],
+  ["Cowbell Low", "cowbell", "CowbellBig-Percu", "Cowbell low (hit)", 1, "noteheadTriangleUpBlack noteheadTriangleUpHalf noteheadTriangleUpWhole", "outside", "", 99, "stick.hit.hit", 56],
+  ["Cowbell Low", "cowbell", "CowbellBig-Percu", "Cowbell low (tip)", 1, "noteheadXBlack noteheadXHalf noteheadXWhole", "outside", "", 100, "stick.hit.tip", 56],
+  ["Cowbell Medium", "cowbell", "CowbellMid-Percu", "Cowbell medium (hit)", 0, "noteheadTriangleUpBlack noteheadTriangleUpHalf noteheadTriangleUpWhole", "outside", "", 56, "stick.hit.hit", 56],
+  ["Cowbell Medium", "cowbell", "CowbellMid-Percu", "Cowbell medium (tip)", 0, "noteheadXBlack noteheadXHalf noteheadXWhole", "outside", "", 101, "stick.hit.tip", 56],
+  ["Cowbell High", "cowbell", "CowbellSmall-Percu", "Cowbell high (hit)", -1, "noteheadTriangleUpBlack noteheadTriangleUpHalf noteheadTriangleUpWhole", "outside", "", 102, "stick.hit.hit", 56],
+  ["Cowbell High", "cowbell", "CowbellSmall-Percu", "Cowbell high (tip)", -1, "noteheadXBlack noteheadXHalf noteheadXWhole", "outside", "", 103, "stick.hit.tip", 56],
+  ["Woodblock Low", "woodblock", "WoodblockLow-Percu", "Woodblock low (hit)", -9, "noteheadTriangleUpBlack noteheadTriangleUpBlack noteheadTriangleUpBlack", "outside", "", 77, "stick.hit.hit", 77],
+  ["Woodblock High", "woodblock", "WoodblockHigh-Percu", "Woodblock high (hit)", -10, "noteheadTriangleUpBlack noteheadTriangleUpBlack noteheadTriangleUpBlack", "outside", "", 76, "stick.hit.hit", 76],
+  ["Bongo High", "bongo", "BongoHigh-Percu", "Bongo High (hit)", -4, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 60, "hand.hit.hit", 60],
+  ["Bongo High", "bongo", "BongoHigh-Percu", "Bongo High (mute)", -5, "noteheadBlack noteheadHalf noteheadWhole", "inside", "noteheadParenthesis", 104, "hand.hit.mute", 60],
+  ["Bongo High", "bongo", "BongoHigh-Percu", "Bongo High (slap)", -6, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 105, "hand.hit.slap", 60],
+  ["Bongo Low", "bongo", "BongoLow-Percu", "Bongo Low (hit)", -7, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 61, "hand.hit.hit", 61],
+  ["Bongo Low", "bongo", "BongoLow-Percu", "Bongo Low (mute)", -8, "noteheadBlack noteheadHalf noteheadWhole", "inside", "noteheadParenthesis", 106, "hand.hit.mute", 61],
+  ["Bongo Low", "bongo", "BongoLow-Percu", "Bongo Low (slap)", -16, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 107, "hand.hit.slap", 61],
+  ["Timbale Low", "timbale", "TimbaleLow-Percu", "Timbale low (hit)", 10, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 66, "stick.hit.hit", 66],
+  ["Timbale High", "timbale", "TimbaleHigh-Percu", "Timbale high (hit)", 9, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 65, "stick.hit.hit", 65],
+  ["Agogo Low", "agogo", "AgogoLow-Percu", "Agogo low (hit)", 12, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 68, "stick.hit.hit", 68],
+  ["Agogo High", "agogo", "AgogoHigh-Percu", "Agogo high (hit)", 11, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 67, "stick.hit.hit", 67],
+  ["Conga Low", "conga", "CongaLow-Percu", "Conga low (hit)", 17, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 64, "hand.hit.hit", 64],
+  ["Conga Low", "conga", "CongaLow-Percu", "Conga low (slap)", 16, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 108, "hand.hit.slap", 64],
+  ["Conga Low", "conga", "CongaLow-Percu", "Conga low (mute)", 15, "noteheadBlack noteheadHalf noteheadWhole", "inside", "noteheadParenthesis", 109, "hand.hit.mute", 64],
+  ["Conga High", "conga", "CongaHigh-Percu", "Conga high (hit)", 14, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 63, "hand.hit.hit", 63],
+  ["Conga High", "conga", "CongaHigh-Percu", "Conga high (slap)", 13, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 110, "hand.hit.slap", 63],
+  ["Conga High", "conga", "CongaHigh-Percu", "Conga high (mute)", 19, "noteheadBlack noteheadHalf noteheadWhole", "inside", "noteheadParenthesis", 62, "hand.hit.mute", 62],
+  ["Whistle Low", "whistle", "WhistleLow-Percu", "Whistle low (hit)", -11, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 72, "blow.hit.hit", 72],
+  ["Whistle High", "whistle", "WhistleHigh-Percu", "Whistle high (hit)", -17, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 71, "blow.hit.hit", 71],
+  ["Guiro", "guiro", "Guiro-Percu", "Guiro (hit)", 38, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 73, "stick.hit.hit", 73],
+  ["Guiro", "guiro", "Guiro-Percu", "Guiro (scrap-return)", 37, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 74, "stick.scrape.return", 74],
+  ["Surdo", "surdo", "Surdo-Percu", "Surdo (hit)", 36, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 86, "brush.hit.hit", 86],
+  ["Surdo", "surdo", "Surdo-Percu", "Surdo (mute)", 35, "noteheadXBlack noteheadXBlack noteheadXBlack", "inside", "noteheadParenthesis", 87, "brush.hit.mute", 87],
+  ["Tambourine", "tambourine", "Tambourine-Percu", "Tambourine (hit)", 3, "noteheadTriangleUpBlack noteheadTriangleUpBlack noteheadTriangleUpBlack", "outside", "", 54, "hand.hit.hit", 54],
+  ["Tambourine", "tambourine", "Tambourine-Percu", "Tambourine (return)", 2, "noteheadTriangleUpBlack noteheadTriangleUpBlack noteheadTriangleUpBlack", "above", "stringsUpBow", 111, "hand.hit.return", 54],
+  ["Tambourine", "tambourine", "Tambourine-Percu", "Tambourine (roll)", 1, "noteheadTriangleUpBlack noteheadTriangleUpBlack noteheadTriangleUpBlack", "above", "stringsDownBow", 112, "hand.hit.roll", 54],
+  ["Tambourine", "tambourine", "Tambourine-Percu", "Tambourine (hand)", -7, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 113, "hand.hit.handhit", 54],
+  ["Cuica", "cuica", "Cuica-Percu", "Cuica (open)", 30, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 79, "hand.hit.hit", 79],
+  ["Cuica", "cuica", "Cuica-Percu", "Cuica (mute)", 29, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 78, "hand.hit.mute", 78],
+  ["Vibraslap", "vibraslap", "Vibraslap-Percu", "Vibraslap (hit)", 28, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 58, "hand.hit.hit", 58],
+  ["Triangle", "triangle", "Triangle-Percu", "Triangle (hit)", 27, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 81, "stick.hit.hit", 81],
+  ["Triangle", "triangle", "Triangle-Percu", "Triangle (mute)", 26, "noteheadXBlack noteheadXBlack noteheadXBlack", "inside", "noteheadParenthesis", 80, "stick.hit.mute", 80],
+  ["Grancassa", "grancassa", "Grancassa-Percu", "Grancassa (hit)", 25, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 114, "mallet.hit.hit", 43],
+  ["Piatti", "piatti", "Piatti-Percu", "Piatti (hit)", 18, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 115, "hand.hit.hit", 49],
+  ["Piatti", "piatti", "Piatti-Percu", "Piatti (hand)", 24, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 116, "hand.hit.hit", 49],
+  ["Cabasa", "cabasa", "Cabasa-Percu", "Cabasa (hit)", 23, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 69, "hand.hit.hit", 69],
+  ["Cabasa", "cabasa", "Cabasa-Percu", "Cabasa (return)", 22, "noteheadBlack noteheadHalf noteheadWhole", "outside", "stringsUpBow", 117, "hand.hit.return", 69],
+  ["Castanets", "castanets", "Castanets-Percu", "Castanets (hit)", 21, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 85, "hand.hit.hit", 85],
+  ["Claves", "claves", "Claves-Percu", "Claves (hit)", 20, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 75, "stick.hit.hit", 75],
+  ["Left Maraca", "maraca", "Maracas-Percu", "Left Maraca (hit)", -12, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 70, "hand.hit.hit", 70],
+  ["Left Maraca", "maraca", "Maracas-Percu", "Left Maraca (return)", -13, "noteheadBlack noteheadHalf noteheadWhole", "outside", "stringsUpBow", 118, "hand.hit.return", 70],
+  ["Right Maraca", "maraca", "Maracas-Percu", "Right Maraca (hit)", -14, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 119, "hand.hit.hit", 70],
+  ["Right Maraca", "maraca", "Maracas-Percu", "Right Maraca (return)", -15, "noteheadBlack noteheadHalf noteheadWhole", "outside", "stringsUpBow", 120, "hand.hit.return", 70],
+  ["Shaker", "shaker", "ShakerStudio-Percu", "Shaker (hit)", -23, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 82, "hand.hit.hit", 82],
+  ["Shaker", "shaker", "ShakerStudio-Percu", "Shaker (return)", -24, "noteheadBlack noteheadHalf noteheadWhole", "outside", "stringsUpBow", 122, "hand.hit.return", 82],
+  ["Bell Tree", "bellTree", "BellTree-Percu", "Bell Tree (hit)", -18, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 84, "stick.hit.hit", 53],
+  ["Bell Tree", "bellTree", "BellTree-Percu", "Bell Tree (return)", -19, "noteheadBlack noteheadHalf noteheadWhole", "outside", "stringsUpBow", 123, "stick.hit.return", 53],
+  ["Jingle Bell", "jingleBell", "JingleBell-Percu", "Jingle Bell (hit)", -20, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 83, "stick.hit.hit", 53],
+  ["Tinkle Bell", "jingleBell", "JingleBell-Percu", "Tinkle Bell (hit)", -20, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 83, "stick.hit.hit", 53],
+  ["Golpe", "unpitched", "Golpe-Percu", "Golpe (thumb)", -21, "noteheadNull noteheadNull noteheadNull", "below", "guitarGolpe", 124, "thumb.hit.body", 62],
+  ["Golpe", "unpitched", "Golpe-Percu", "Golpe (finger)", -22, "noteheadNull noteheadNull noteheadNull", "above", "guitarGolpe", 125, "finger4.hit.body", 62],
+  ["Hand Clap", "handClap", "GroupHandClap-Percu", "Hand Clap (hit)", 3, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 39, "hand.hit.hit", 39],
+  ["Electric Snare", "snare", "ElectricSnare-Percu", "Electric Snare (hit)", 3, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 40, "stick.hit.hit", 40],
+  ["Sticks", "snare", "Stick-Percu", "Snare (side stick)", 3, "noteheadSlashedBlack2 noteheadSlashedBlack2 noteheadSlashedBlack2", "outside", "", 31, "stick.hit.sidestick", 40],
+  ["Very Low Floor Tom", "tom", "LowFloorTom-Percu", "Low Floor Tom (hit)", 5, "noteheadBlack noteheadHalf noteheadWhole", "outside", "", 41, "stick.hit.hit", 41],
+  ["Ride Cymbal 2", "ride", "Ride-Percu", "Ride (edge)", 2, "noteheadXBlack noteheadXBlack noteheadXBlack", "above", "pictEdgeOfCymbal", 59, "stick.hit.edge", 59],
+  ["Ride Cymbal 2", "ride", "Ride-Percu", "Ride (middle)", 2, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 126, "stick.hit.mid", 59],
+  ["Ride Cymbal 2", "ride", "Ride-Percu", "Ride (bell)", 2, "noteheadDiamondWhite noteheadDiamondWhite noteheadDiamondWhite", "outside", "", 127, "stick.hit.bell", 59],
+  ["Ride Cymbal 2", "ride", "Ride-Percu", "Ride (choke)", 2, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "articStaccatoAbove", 29, "stick.hit.choke", 59],
+  ["Reverse Cymbal", "crash", "Reverse-Cymbal", "Reverse Cymbal (hit)", -3, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 30, "stick.hit.hit", 49],
+  ["Metronome", "snare", "Metronome-Percu", "Metronome (hit)", 3, "noteheadXBlack noteheadXBlack noteheadXBlack", "outside", "", 33, "stick.hit.sidestick", 37],
+  ["Metronome", "snare", "Metronome-Percu", "Metronome (bell)", 3, "noteheadBlack noteheadBlack noteheadBlack", "outside", "", 34, "stick.hit.hit", 38],
+]
+
+# What Guitar Pro plays and shows each family of instruments with. `views` adds 1 for standard
+# notation and 2 for tablature.
+[families.guitar]
+short_name = "el.guit."
+color = "235 152 125"
+playing_style = "StringedPick"
+icon = 4
+sound = "Distortion Guitar"
+path = "Stringed/Electric Guitars/Distortion Guitar"
+program = 30
+tuned_as = "Guitar"
+views = 3
+
+[families.bass]
+short_name = "el.bass"
+color = "115 177 222"
+playing_style = "StringedPick"
+icon = 5
+sound = "Clean Bass"
+path = "Stringed/Basses/Clean Bass"
+program = 33
+tuned_as = "Bass"
+views = 3
+
+[families.drums]
+short_name = "drums"
+color = "206 67 48"
+playing_style = "Default"
+icon = 18
+sound = "Drumkit"
+path = "Drums/Drums/Drumkit"
+program = 0
+patch = "Drumkit-Master"
+tuned_as = "Undefined"
+views = 1
+
+[families.other]
+short_name = "keys"
+color = "234 212 125"
+playing_style = "Default"
+icon = 10
+sound = "Acoustic Piano"
+path = "Orchestra/Keyboard/Acoustic Piano"
+program = 0
+tuned_as = "Guitar"
+views = 1

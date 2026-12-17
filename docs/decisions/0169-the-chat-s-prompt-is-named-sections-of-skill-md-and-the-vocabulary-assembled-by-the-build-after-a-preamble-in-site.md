@@ -1,6 +1,6 @@
 # 0169. The chat's prompt is named sections of SKILL.md and the vocabulary, assembled by the build after a preamble in site/
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-15
 
 - The agent's instructions are, in order: a short preamble of the chat's own, `site/app/api/chat/preamble.md`; the sections "Always", "Question policy", "Workflow", "Remap only", "Turning answers into controls", "Ramps" and "Added notes" of [`SKILL.md`](../../skills/human-o-matic/SKILL.md), as they are; and the whole [vocabulary](../../skills/human-o-matic/references/vocabulary.md).

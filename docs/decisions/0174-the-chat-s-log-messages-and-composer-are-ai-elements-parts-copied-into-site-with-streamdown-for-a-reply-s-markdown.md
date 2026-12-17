@@ -1,6 +1,6 @@
 # 0174. The chat's log, messages and composer are AI Elements' parts copied into site/, with streamdown for a reply's Markdown
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 
 - The conversation, its messages and the composer are AI Elements' patterns, built from shadcn/ui's components for Base UI: the message scroller, the message, the input group and the button. Their source is copied into `site/components/ui/`, cut to what the page uses and put in the site's look, with shadcn/ui's licence beside it. shadcn/ui's colour names are the site's palette, in `site/styles/site.css`. The lines for a change, a read, the sections and the download, and the form, are the site's own.

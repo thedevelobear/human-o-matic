@@ -1,8 +1,10 @@
 # Local-only files live in private/, which is never committed (ADR 0007). Tests build their
-# MIDI in code.
+# MIDI in code. The one .gp file is this app's own, saved again by Guitar Pro (ADR 0178).
 private/
 *.mid
 *.midi
+*.gp
+!tests/guitarpro/techniques.gp
 
 # Python
 __pycache__/
