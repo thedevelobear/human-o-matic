@@ -1,5 +1,6 @@
-// What the Review and Download steps say, what a remap says to listen for, and the download's
-// name (the website plan's section 6). It touches no DOM, so `node --test` loads it.
+// What the Review and Download steps say, what a remap says to listen for, what a Guitar Pro song's
+// conversion changed, and the download's name (the website plan's section 6). It touches no DOM, so
+// `node --test` loads it.
 
 import { count } from "./forms.js";
 
@@ -13,13 +14,13 @@ const WHY = {
 
 /**
  * The download's name, `<name>-<made>-<n>.mid`, `humanized` for a re-performance and `remapped`
- * for a remap: the chosen file's name without its extension and anything but letters, digits,
+ * for a remap, or `.zip` for a Guitar Pro song's files, `converted`: the chosen file's name without its extension and anything but letters, digits,
  * spaces, `-`, `_` and parentheses, cut to 80 characters, so the original stays recognisable and
  * is never overwritten. `n` counts this visit's downloads from 1.
  */
 export function downloadName(name, n, made = "humanized") {
-  const kept = name.replace(/\.midi?$/i, "").replace(/[^\p{L}\p{N} \-_()]/gu, "");
-  return `${Array.from(kept).slice(0, MOST).join("") || "song"}-${made}-${n}.mid`;
+  const kept = name.replace(/\.(midi?|gp)$/i, "").replace(/[^\p{L}\p{N} \-_()]/gu, "");
+  return `${Array.from(kept).slice(0, MOST).join("") || "song"}-${made}-${n}.${made === "converted" ? "zip" : "mid"}`;
 }
 
 /** A run of bars counted from 1, as a DAW shows them: "bar 9" or "bars 9 to 24". */
@@ -60,6 +61,19 @@ export function remapLines({ conversion, outside_range }) {
       ([name, notes]) => `${count(notes, "note")} of ${name} keep a velocity outside its range in the kit`,
     ),
   ];
+}
+
+/** What `gp_to_midi` says was changed or left out, a line each, by track and bar, the tracks by
+ * `names`, then how many more there are than its short list holds. */
+export function changeLines({ changes, count: all }, names) {
+  const lines = changes.map(({ track, what, bars, more }) => {
+    const where = [track === null ? "The song" : names[track], ...bars.map(([start, n]) => barsLabel(start, n))];
+    return `${[...where, ...(more ? [count(more, "more bar")] : [])].join(", ")}: ${what}`;
+  });
+  if (all > lines.length) {
+    return [...lines, `And ${all - lines.length} more.`];
+  }
+  return lines.length ? lines : ["Nothing was changed or left out."];
 }
 
 /** What the creative sections added and couldn't, a line each, or none when none is creative. */

@@ -117,7 +117,10 @@ export const REQUESTS = {
           { value: "drop", label: "Leave them out" },
         ],
       })),
-      { type: "button", name: "kits", label: "Read the file with another kit" },
+      // Not for a Guitar Pro song, whose drums are read through the one kit there is.
+      ...(request.answer_with.includes("from_map")
+        ? [{ type: "button", name: "kits", label: "Read the file with another kit" }]
+        : []),
     ],
     answer: (request, values) => ({
       unmapped: Object.fromEntries(

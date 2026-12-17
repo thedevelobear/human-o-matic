@@ -1,7 +1,7 @@
 // The page's pure modules for its forms and words: each decision request's form and the answer
 // its values give, the check batch's one call, a remap's answers so far, Fine-tune's fields, the
-// section edits, the kits as choices, the review's and a remap's lines and the download's name
-// (the website plan's PR 3, and ADR 0131). The
+// section edits, the kits as choices, the review's, a remap's and a Guitar Pro song's lines and the
+// download's name (the website plan's PR 3, and ADRs 0131 and 0189). The
 // requests are in the form the engine gives them, as `decisions` in a reply.
 
 import assert from "node:assert/strict";
@@ -28,6 +28,7 @@ import {
 } from "../../site/lib/forms.js";
 import {
   barsLabel,
+  changeLines,
   conversionLines,
   creativeLines,
   downloadName,
@@ -239,6 +240,12 @@ test("an unmapped pitch is played as a source kit's articulation or left out, or
     batch([REQUEST.unmapped_notes], { "unmapped.20": "tom.1.hit", "unmapped.99": "drop" }).args,
     { unmapped: { 20: "tom.1.hit", 99: "drop" } },
   );
+});
+
+test("an unmapped drum of a Guitar Pro song offers no other kit to read it with", () => {
+  const fields = form({ ...REQUEST.unmapped_notes, answer_with: ["unmapped"] }, { articulations: ["kick.hit"] });
+
+  assert.deepEqual(fields.map(({ name }) => name), ["unmapped.20", "unmapped.99"]);
 });
 
 test("a conversion offers the request's options, the first chosen", () => {
@@ -465,6 +472,24 @@ test("the download is named after the file, cleaned and cut, and counted from 1"
   assert.equal(downloadName("...mid", 1), "song-humanized-1.mid");
   assert.equal(downloadName("take.mid.mid", 1), "takemid-humanized-1.mid");
   assert.equal(downloadName("My Song (v2).mid", 4, "remapped"), "My Song (v2)-remapped-4.mid");
+  assert.equal(downloadName("My Song (v2).gp", 5, "converted"), "My Song (v2)-converted-5.zip");
+});
+
+test("what a Guitar Pro song's conversion changed is a line each, by track and bar, then how many more", () => {
+  const changes = [
+    { track: null, what: "A fermata isn't held", bars: [[8, 1]], more: 0 },
+    { track: 1, what: "A wah isn't played", bars: [[0, 2], [4, 1]], more: 3 },
+    { track: 0, what: "Not read from the file: New", bars: [], more: 0 },
+  ];
+  const lines = [
+    "The song, bar 9: A fermata isn't held",
+    "2. Drums, bars 1 to 2, bar 5, 3 more bars: A wah isn't played",
+    "1. Lead: Not read from the file: New",
+  ];
+
+  assert.deepEqual(changeLines({ changes, count: 3 }, ["1. Lead", "2. Drums"]), lines);
+  assert.deepEqual(changeLines({ changes, count: 600 }, ["1. Lead", "2. Drums"]), [...lines, "And 597 more."]);
+  assert.deepEqual(changeLines({ changes: [], count: 0 }, []), ["Nothing was changed or left out."]);
 });
 
 test("bars are labelled from 1, as a DAW shows them", () => {
