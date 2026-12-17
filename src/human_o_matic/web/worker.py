@@ -1,17 +1,20 @@
 """What the page's Web Worker calls: one entry, a JSON request in, compact JSON or a file out.
 
 The page sends `{"call": name, "args": {...}}` to `handle`, with the chosen file's bytes beside
-an `open_session` or a `remap`, and gets compact JSON back, or the MIDI file's bytes for a
-`download`, and for a `remap` with `download` set once every note is placed. The calls are an
-allowlist, `CALLS`: the tools of `service.Tools` but `export`, each taking the arguments the MCP
-server's tool takes and checked the same way, but that `open_session` and `remap` take the file's
-display name, `name`, for its path, and `remap` no output path (ADR 0131), plus `download`,
-`kit_articulations`, `presets` and `reset`. Like the tools, no call takes or gives a note.
+an `open_session`, a `remap` or either of the Guitar Pro tab's calls, and gets compact JSON back, or
+the MIDI file's bytes for a `download`, and for a `remap` with `download` set once every note is
+placed. The calls are an allowlist, `CALLS`: the tools of `service.Tools` but `export`, each taking
+the arguments the MCP server's tool takes and checked the same way, but that `open_session` and
+`remap` take the file's display name, `name`, for its path, and `remap` no output path (ADR 0131),
+plus `download`, `kit_articulations`, `presets` and `reset`, and the Guitar Pro tab's `gp_tracks`
+and `gp_to_midi`, in `web.guitar_pro`, which gives a zip with `download` set (ADR 0190). Like the
+tools, no call takes or gives a note.
 
 The worker keeps one `Tools` over a `SessionStore` in `state/` under its root, in Pyodide's
 in-memory file system, and writes each file it opens to `song/<random hex>.mid` there, a name it
 draws, so nothing the user gives names a path. A `remap` keeps no session and writes no file: it
-remaps the bytes in memory, through the function the tool writes its file from (ADR 0133).
+remaps the bytes in memory, through the function the tool writes its file from (ADR 0133). The
+Guitar Pro tab's calls keep nothing either.
 Every path in a reply or an error is replaced by the file's display name, which the page passes
 as `name`. The browser's limits are checked before the song is normalized or remapped
 (ADR 0098): the size and the `MThd` header before parsing, and the tracks, events, bars and
@@ -48,6 +51,7 @@ from human_o_matic.session import (
     render_session,
     sessions_dir,
 )
+from human_o_matic.web.guitar_pro import gp_to_midi, gp_tracks
 
 type Call = Literal[
     "list_maps",
@@ -62,6 +66,8 @@ type Call = Literal[
     "download",
     "kit_articulations",
     "presets",
+    "gp_tracks",
+    "gp_to_midi",
     "reset",
 ]
 CALLS: tuple[Call, ...] = (
@@ -77,10 +83,12 @@ CALLS: tuple[Call, ...] = (
     "download",
     "kit_articulations",
     "presets",
+    "gp_tracks",
+    "gp_to_midi",
     "reset",
 )
 """The calls the page may make: the tools but `export`, which writes files the page can't reach,
-and the page's own four."""
+and the page's own six."""
 TOOLS: tuple[Call, ...] = (
     "list_maps",
     "get_sections",
@@ -153,6 +161,10 @@ class Worker:
             case "remap":
                 name, content = _sent(args, data)
                 return _checked(partial(_remap, name, content))(**args)
+            case "gp_tracks" | "gp_to_midi":
+                name, content = _taken(args, data, "a Guitar Pro file to convert")
+                answer = gp_tracks if call == "gp_tracks" else gp_to_midi
+                return _checked(partial(answer, name, content))(**args)
             case "download":
                 return _checked(self._download)(**args)
             case "kit_articulations":
@@ -218,18 +230,24 @@ class Worker:
 
 
 def _sent(args: dict[str, JsonValue], data: Buffer | None) -> tuple[str, bytes]:
+    """The MIDI file the page sends beside a call, as `_taken` gives it, within the browser's
+    limits. Raises `ToolError`."""
+    name, content = _taken(args, data, "a MIDI file to open")
+    _check(name, content)
+    return name, content
+
+
+def _taken(args: dict[str, JsonValue], data: Buffer | None, what: str) -> tuple[str, bytes]:
     """The file the page sends beside a call: its display name, taken out of `args`, and its
-    bytes, within the browser's limits. Raises `ToolError`."""
+    bytes. Raises `ToolError` when there is none, asking for `what`."""
     name = args.pop("name", DEFAULT_NAME)
     if not isinstance(name, str) or not name:
         raise ToolError("name: give the file's name as text")
     if "midi_path" in args:
         raise ToolError("midi_path: the page sends the file itself, never a path")
     if data is None:
-        raise ToolError("choose a MIDI file to open")
-    content = bytes(data)
-    _check(name, content)
-    return name, content
+        raise ToolError(f"choose {what}")
+    return name, bytes(data)
 
 
 def _remap(

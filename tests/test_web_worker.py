@@ -10,8 +10,10 @@ from typing import Any
 import pytest
 from typer.testing import CliRunner
 
+from gp_files import techniques_song
 from grooves import KICK, PPQ, midi_file, rock
 from human_o_matic.cli import app
+from human_o_matic.guitarpro.gpif import write_gp
 from human_o_matic.midi.io import parse_midi, read_midi
 from human_o_matic.web.worker import CALLS, FAILED, MAX_BYTES, Worker
 from midi_files import build, end, name, off, on, tempo, track
@@ -79,6 +81,10 @@ def test_every_call_of_the_allowlist_answers_and_no_reply_holds_a_note_list(
     replies["remap"] = ask(
         worker, "remap", file.read_bytes(), name=SONG, from_map="gm", to_map="ezdrummer-3"
     )
+    score = write_gp(techniques_song())
+    replies["gp_tracks"] = ask(worker, "gp_tracks", score, name="song.gp")
+    plain = {"0": {"instrument": "plain"}}
+    replies["gp_to_midi"] = ask(worker, "gp_to_midi", score, name="song.gp", choices=plain)
     midi = download(worker, session_id)
     replies["reset"] = ask(worker, "reset")
 
@@ -105,6 +111,8 @@ def test_every_call_of_the_allowlist_answers_and_no_reply_holds_a_note_list(
         ('{"call": "kit_articulations", "args": {"map": "nope"}}', "map: no library 'nope'"),
         ('{"call": "open_session", "args": {"from_map": "gm"}}', "choose a MIDI file to open"),
         ('{"call": "remap", "args": {"from_map": "gm", "to_map": "gm"}}', "choose a MIDI file"),
+        ('{"call": "gp_tracks", "args": {}}', "choose a Guitar Pro file to convert"),
+        ('{"call": "gp_to_midi", "args": {"choices": {}}}', "choose a Guitar Pro file"),
     ],
 )
 def test_a_call_it_can_t_take_is_an_error_in_plain_words(
