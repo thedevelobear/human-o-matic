@@ -6,11 +6,12 @@ from bisect import bisect_left
 from collections.abc import Mapping
 from itertools import pairwise
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import numpy as np
 import pytest
 from hypothesis import given
+from hypothesis import strategies as st
 
 from gp_files import (
     BASS,
@@ -34,9 +35,12 @@ from human_o_matic.guitarpro.gpif import (
     Fermata,
     GpFileError,
     MasterBar,
+    Note,
     Section,
     Song,
+    Staff,
     Tempo,
+    Track,
     read_gp,
 )
 from human_o_matic.guitarpro.guitars import guitars
@@ -332,6 +336,12 @@ def test_a_tie_goes_on_from_its_own_pitch_where_a_string_has_two_in_a_beat() -> 
     assert said == []
 
 
+def test_a_staccatissimo_note_keeps_a_quarter_of_its_length() -> None:
+    midi, said = plain(guitar(beat("Half", note(2, 2, accent=2)), beat("Half")))
+    assert in_bar(midi, 0) == [(52, 0, 480, 89)]
+    assert said == []
+
+
 def test_the_wheel_goes_back_once_the_bent_note_ends_and_another_sounds() -> None:
     """When nothing else sounds it waits for the next note, so that the end of one isn't heard to
     jump."""
@@ -610,6 +620,7 @@ def test_drums_play_each_technique(name: str) -> None:
 @pytest.mark.parametrize("kit", [str(kit.ref) for kit in built_in_maps()])
 def test_every_built_in_kit_plays_the_drums_or_asks(kit: str) -> None:
     out = drums(TECHNIQUES, kit)
+    assert out == drums(TECHNIQUES, kit)
     report = out.drums[1]
     assert report.written + report.waiting == report.notes == 19
     if not out.decisions:
@@ -618,6 +629,7 @@ def test_every_built_in_kit_plays_the_drums_or_asks(kit: str) -> None:
     assert out.files == {}
     picks = {str(asked.details["source"]): "drop" for asked in out.decisions[1]}
     again = drums(TECHNIQUES, kit, substitutions=picks)
+    assert again == drums(TECHNIQUES, kit, substitutions=picks)
     assert again.decisions == {}
     assert len(drum_file(again).notes) == report.written
 
@@ -1062,10 +1074,32 @@ def test_a_note_odin_iii_would_take_for_a_key_is_refused_by_bar(pitch: int, play
         to_midi(read, {0: ODIN})
 
 
-@given(read=songs())
-def test_no_note_odin_iii_plays_is_a_key_or_changes_its_technique(read: Song) -> None:
+def _in_reach(value: Any) -> Any:
+    """A song, or a part of one, with every pitch moved to one that Odin III plays."""
+    if isinstance(value, tuple):
+        return tuple(_in_reach(item) for item in cast("tuple[object, ...]", value))
+    if isinstance(value, Note):
+        # A natural harmonic is sent up to two octaves above its open string.
+        natural = value.harmonic and value.harmonic_type in (None, "Natural")
+        moved: dict[str, Any] = {"midi": 24 + value.midi % (41 if natural else 65)}
+        if natural:
+            moved["fret"] = 0
+        if value.trill is not None:
+            moved["trill"] = 24 + value.trill % 65
+        return value.model_copy(update=moved)
+    parts = {Song: "tracks", Track: "staves", Staff: "bars", Bar: "voices", Beat: "notes"}
+    name = parts.get(type(value))
+    return (
+        value if name is None else value.model_copy(update={name: _in_reach(getattr(value, name))})
+    )
+
+
+@given(read=songs(), reach=st.sampled_from((True, True, True, False)))
+def test_no_note_odin_iii_plays_is_a_key_or_changes_its_technique(read: Song, reach: bool) -> None:
+    """Most songs are in its reach, and then none is refused."""
+    read = _in_reach(read) if reach else read
     for index in range(len(read.tracks)):
-        with contextlib.suppress(GpFileError):
+        with contextlib.nullcontext() if reach else contextlib.suppress(GpFileError):
             out = to_midi(read, {index: ODIN})
             assert out == to_midi(read, {index: ODIN})
             midi = parse_midi(out.files[index])
