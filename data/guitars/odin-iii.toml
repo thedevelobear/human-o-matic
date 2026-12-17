@@ -1,0 +1,47 @@
+# Odin III, a guitar played by keyswitches: notes too low to be played that choose how the others
+# are. The numbers are its own Keyswitch List's, as MIDI notes, where C-2 is 0, and the rest was
+# heard in the listening tests. Sources: section 4 of docs/plans/2026-12-17-guitar-pro.md.
+
+id = "odin-iii"
+name = "Odin III"
+
+# Its notes are written an octave above the pitch they sound.
+transpose = 12
+# Below these notes are the keyswitches, and above them the keys that choose a string.
+lowest = 36
+highest = 100
+# A softer note plays a mute, and a louder one a pinch harmonic.
+softest = 35
+loudest = 126
+# A natural harmonic sounds this far above its note.
+natural_harmonic_above = 12
+# The key of each string, from the highest string to the lowest.
+strings = [108, 107, 106, 105, 104, 103, 102, 101]
+
+[keys]
+stroke_down = 25
+stroke_up = 26
+palm_mute = 28
+palm_mute_up = 29
+dead_note = 33
+dead_note_down = 34
+dead_note_up = 35
+slap = 11
+pop = 9
+pick_scrape = 19
+tremolo = 20
+natural_harmonic = 21
+pinch_harmonic = 22
+feedback_harmonic = 23
+
+# These three need the note before to sound on into theirs.
+hammer_on = 13
+pull_off = 14
+legato_slide = 18
+
+# The slow slide, then the fast one. The plug-in names them for the note sent: "from up" leaves it
+# upwards, and "to down" comes down to it. 0, 1, 4 and 5 were heard so. The others are inferred.
+slide_in_from_above = [2, 6]
+slide_in_from_below = [3, 7]
+slide_out_down = [1, 5]
+slide_out_up = [0, 4]

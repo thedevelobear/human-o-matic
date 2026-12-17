@@ -1,6 +1,6 @@
 # 0178. The blank Guitar Pro project is this app's own data, and the technique file is saved by Guitar Pro
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 - The blank project a written `.gp` starts from is `data/guitarpro/blank.toml`: the few parts Guitar Pro needs beside the music, as text, written from the format's facts in alphaTab's source code. Its revision numbers, its track colours and its channel strip's settings are values read in real `.gp` files. No part of the zip is copied out of a real `.gp` file or out of the Guitar Pro application.

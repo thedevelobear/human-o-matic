@@ -1,6 +1,6 @@
 # 0179. A Guitar Pro palm mute plays Odin III's semi-closed mute
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 A palm mute is written for Odin III as keyswitch 28, the semi-closed mute, or 29, the same mute on an up stroke, where the note has one.
