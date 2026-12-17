@@ -8,6 +8,7 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
 import pytest
 from hypothesis import given
 
@@ -302,6 +303,25 @@ def test_a_bend_goes_on_over_the_ties_after_it() -> None:
     midi, _ = plain(guitar(beat("Half", bent), tied))
     assert in_bar(midi, 0) == [(55, 0, BAR, 89)]
     assert wheel_at(midi, 1920) == pytest.approx(1, abs=0.01)
+
+
+def test_the_wheel_costs_nothing_for_ties_with_no_time_of_their_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A file of a few KB can tie one beat's notes on one string together, a million times over."""
+    calls: list[int] = []
+    interp = np.interp
+
+    def counted(x: Any, *points: Any) -> Any:
+        calls.append(len(x))
+        return interp(x, *points)
+
+    monkeypatch.setattr(np, "interp", counted)
+    bent = {"bend": curve(0, 0, 50, 50, 50, 100, 100), "slide": 16 + 8}
+    tied = beat("Quarter", *[note(2, 7, tie_destination=True, **bent)] * 100)
+    plain(guitar(beat("Quarter", note(2, 7, **bent)), tied, tied, tied))
+    assert len(calls) == 4 * 3
+    assert all(calls)
 
 
 def test_the_wheel_goes_back_once_the_bent_note_ends_and_another_sounds() -> None:

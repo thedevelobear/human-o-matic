@@ -1044,31 +1044,44 @@ def _bent(sound: _Sound, slides: int) -> tuple[FloatArray, FloatArray]:
     and the tremolo bar, and then by its vibrato."""
     ticks = np.arange(sound.start, sound.end, WHEEL_TICKS, dtype=np.float64)
     bent, wave = np.zeros(len(ticks)), np.zeros(len(ticks))
+
+    def moves(start: int, end: int) -> slice:
+        """Those from one tick up to another."""
+        first, after = (-((sound.start - tick) // WHEEL_TICKS) for tick in (start, end))
+        return slice(max(first, 0), max(after, 0))
+
+    def share(here: slice, start: int, end: int) -> FloatArray:
+        return (ticks[here] - start) / max(end - start, 1)
+
     # A bend goes on over the ties after it, until `over`, where another bend or a slide starts.
-    end = over = sound.end
+    before = over = sound.end
     free = min(SLIDE_SEMITONES, WHEEL_RANGE)
     for place, stretch in reversed([*enumerate(sound.stretches)]):
         note, beat, start = stretch.note, stretch.slot.beat, stretch.slot.start
-        slid = note.midi - sound.stretches[0].note.midi
-        lines: list[tuple[int, list[float], list[float]]] = [(end, [0], [slid])]
+        end, before, until = before, start, over
+        if note.bend is not None or (place and sound.stretches[place - 1].note.midi != note.midi):
+            over = start
+        # A small file can hold a million of these with no time of their own.
+        here, bend = moves(start, end), moves(start, until)
+        if here.start >= here.stop and bend.start >= bend.stop:
+            continue
         if note.bend is not None:
-            lines.append((over, *_curve(note.bend)))
+            bent[bend] += np.interp(share(bend, start, until), *_curve(note.bend))
+        slid = note.midi - sound.stretches[0].note.midi
+        lines: list[tuple[list[float], list[float]]] = []
         if beat.whammy is not None:
-            lines.append((end, *_curve(beat.whammy)))
+            lines.append(_curve(beat.whammy))
         if note.slide & slides & 48:
-            far = -free if note.slide & 16 else free
-            lines.append((end, [0, SLIDE_SHARE], [far, 0]))
+            lines.append(([0, SLIDE_SHARE], [-free if note.slide & 16 else free, 0]))
         if note.slide & slides & 12:
-            far = -free if note.slide & 4 else free
-            lines.append((end, [1 - SLIDE_SHARE, 1], [0, far]))
+            lines.append(([1 - SLIDE_SHARE, 1], [0, -free if note.slide & 4 else free]))
         if slides & 3 and stretch.glide is not None:
             far = min(max(slid + stretch.glide, -WHEEL_RANGE), WHEEL_RANGE) - slid
-            lines.append((end, [1 - GLIDE_SHARE, 1], [0, far]))
-        for until, shares, semitones in lines:
-            here = slice(*np.searchsorted(ticks, (start, until)))
-            share = (ticks[here] - start) / max(until - start, 1)
-            bent[here] += np.interp(share, shares, semitones)
-        here = slice(*np.searchsorted(ticks, (start, end)))
+            lines.append(([1 - GLIDE_SHARE, 1], [0, far]))
+        bent[here] += slid
+        along = share(here, start, end)
+        for line in lines:
+            bent[here] += np.interp(along, *line)
         for strength, waves in (
             (note.vibrato, VIBRATO),
             (beat.vibrato_w_trem_bar, BAR_VIBRATO),
@@ -1076,7 +1089,4 @@ def _bent(sound: _Sound, slides: int) -> tuple[FloatArray, FloatArray]:
             if strength is not None:
                 depth, period = waves[strength]
                 wave[here] += depth * np.sin((ticks[here] - sound.start) * (2 * np.pi / period))
-        end = start
-        if note.bend is not None or (place and sound.stretches[place - 1].note.midi != note.midi):
-            over = start
     return bent, wave
