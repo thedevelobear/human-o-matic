@@ -51,6 +51,9 @@ real song has under 20,000 (ADR 0191)."""
 MAX_STRINGS = 16
 MAX_TRACKS = 64
 """Each track becomes a row on the page and a file. The largest real song has 14."""
+MAX_DEPTH = 64
+"""The most elements of the score inside one another, which a real one has 9 of. Python frees nested
+elements one inside the other, and under Pyodide a few thousand of them end the engine."""
 MAX_X_PROPERTIES = 64
 """The most extended properties of a beat or a note, since they are read each time it is played.
 Real ones have two at most."""
@@ -410,11 +413,24 @@ class Unread:
 # Reading
 
 
-class _NoDoctype(ElementTree.TreeBuilder):
-    """Refuses a document type, which no score has and which is where XML's attacks start."""
+class _Builder(ElementTree.TreeBuilder):
+    """Refuses a document type, which no score has and which is where XML's attacks start, and
+    elements too deep inside one another."""
+
+    depth = 0
 
     def doctype(self, name: str, pubid: str | None, system: str | None) -> NoReturn:
         raise GpFileError("the score has a document type, which no Guitar Pro file has")
+
+    def start(self, tag: str, attrs: dict[str, str], /) -> Element:
+        self.depth += 1
+        if self.depth > MAX_DEPTH:
+            raise GpFileError(f"the score's XML is over {MAX_DEPTH} elements deep")
+        return super().start(tag, attrs)
+
+    def end(self, tag: str, /) -> Element:
+        self.depth -= 1
+        return super().end(tag)
 
 
 def read_gp(data: bytes) -> tuple[Song, tuple[Unread, ...]]:
@@ -433,7 +449,7 @@ def _unzipped(data: bytes) -> tuple[Element, list[str]]:
     """The score's XML, and the names in the zip no score has."""
     if len(data) > MAX_ZIPPED:
         raise GpFileError(f"the file is over {MAX_ZIPPED // 1024 // 1024} MB")
-    parser = ElementTree.XMLParser(target=_NoDoctype())
+    parser = ElementTree.XMLParser(target=_Builder())
     size = 0
     try:
         with zipfile.ZipFile(BytesIO(data)) as archive:

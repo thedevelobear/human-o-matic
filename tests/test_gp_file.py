@@ -373,6 +373,8 @@ LAUGHS = '<!DOCTYPE GPIF [<!ENTITY a "ha"><!ENTITY b "&a;&a;&a;&a;&a;&a;&a;&a;">
         pytest.param(
             zipped('<?xml version="1.0" encoding="zzz"?><GPIF />'), "encoding", id="encoding"
         ),
+        pytest.param(zipped("<a>" * 100_000), "elements deep", id="deep and broken"),
+        pytest.param(zipped("<a>" * 65 + "</a>" * 65), "over 64 elements deep", id="deep"),
         pytest.param(b" " * (MAX_ZIPPED + 1), "over 2 MB", id="too big"),
         pytest.param(zipped(b" " * (MAX_UNZIPPED + 1)), "over 32 MB", id="zip bomb"),
         pytest.param(zipped(score(), method=zipfile.ZIP_LZMA), "compressed", id="LZMA"),
