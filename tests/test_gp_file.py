@@ -730,8 +730,8 @@ def songs(draw: st.DrawFn) -> Song:
     tempos = _made(
         Tempo,
         bar=st.integers(0, count - 1),
-        position=st.sampled_from((0, 0.25, 0.5)),
-        bpm=st.integers(20, 600).map(lambda bpm: bpm / 2),
+        position=st.floats(0, 1),
+        bpm=st.floats(1, 1000),
         unit=st.integers(1, 5),
         linear=st.booleans(),
         visible=st.booleans(),

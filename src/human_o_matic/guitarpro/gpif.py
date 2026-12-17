@@ -1125,16 +1125,21 @@ def _track_xml(track: Track, index: int) -> str:
     )
 
 
+def _number(number: float) -> str:
+    """Every digit it takes to read the same number back."""
+    return repr(number).removesuffix(".0")
+
+
 def _tempo_xml(tempo: Tempo) -> str:
     return _tag(
         "Automation",
         _tag("Type", "Tempo"),
         _tag("Linear", str(tempo.linear).lower()),
         _tag("Bar", str(tempo.bar)),
-        _tag("Position", f"{tempo.position:g}"),
+        _tag("Position", _number(tempo.position)),
         _tag("Visible", str(tempo.visible).lower()),
         _tag("Text", _cdata(tempo.text)) if tempo.text is not None else "",
-        _tag("Value", f"{tempo.bpm:g} {tempo.unit}"),
+        _tag("Value", f"{_number(tempo.bpm)} {tempo.unit}"),
     )
 
 
