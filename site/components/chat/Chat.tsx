@@ -256,7 +256,7 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
               {page.attached && <span className="font-mono text-xs">Attached, sent with your next message as &quot;my file&quot;</span>}
               <Button type="submit" className="ml-auto" disabled={!agent.next}>
                 <ArrowUpIcon aria-hidden="true" />
-                {agent.next === "apply" ? "Apply" : "Send"}
+                {idle && proposed.length > 0 && agent.next !== "send" ? "Apply" : "Send"}
               </Button>
             </InputGroupAddon>
           </InputGroup>

@@ -388,7 +388,7 @@ def test_a_change_of_the_agent_s_runs_only_from_the_composer() -> None:
     # The button says what the same function gives, so it never says one thing and does another.
     assert "next: next()," in text
     assert "disabled={!agent.next}" in page
-    assert '{agent.next === "apply" ? "Apply" : "Send"}' in page
+    assert '{idle && proposed.length > 0 && agent.next !== "send" ? "Apply" : "Send"}' in page
     assert sum(code(path).count("agent.enter(") for path in SOURCES) == 1
     assert page.count("onSubmit={submit}") == 1
     assert page.count("requestSubmit(") == 1

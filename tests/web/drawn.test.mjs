@@ -109,6 +109,9 @@ test("the button and the hint say what Enter does, whatever is typed", () => {
   assert.match(says({ next: "send", draft: "ok" })[0], /Sending this applies none of the changes$/);
   // Lines that have only just come up say the same, with the button off until they can be applied.
   assert.match(says({ next: null })[0], new RegExp(`${ENTER}$`));
+  assert.match(chat({ messages, proposed, next: null }).box, /<button[^>]*type="submit"[^>]* disabled=""[^>]*>.*Apply<\/button>/);
+  // Off too, but for what would be sent: with nothing proposed, or while a call runs, whatever is typed.
+  assert.deepEqual([says({ next: null, proposed: [] })[1], says({ next: null, busy: true, draft: "softer" })[1]], ["Send", "Send"]);
   // Once more, for lines that a change before them has changed, on the page and for a screen reader.
   const [again] = says({ next: "apply", again: true });
   assert.match(again, new RegExp(`The changes left now read differently, so check them. ${ENTER}$`));
