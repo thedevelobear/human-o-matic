@@ -1,8 +1,8 @@
 # human-o-matic Guitar Pro conversion: a song between Guitar Pro and the DAW
 
-> **Status:** Active. PR 1, `feat/gp-file`, is merged, and PR 2, `feat/gp-to-midi`, is in progress. M10 of [the app's plan](2026-11-08-human-o-matic.md) ([ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md)), built after M9's PR 3 and before its PR 4 ([ADR 0177](../decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md)), so until M9's last PR moves the site the tab runs on localhost.
+> **Status:** Active. PR 1, `feat/gp-file`, is merged, and PR 2, `feat/gp-to-midi`, is in review. M10 of [the app's plan](2026-11-08-human-o-matic.md) ([ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md)), built after M9's PR 3 and before its PR 4 ([ADR 0177](../decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md)), so until M9's last PR moves the site the tab runs on localhost.
 > A living document. Each PR updates the progress table and the sections its work changes. Decisions are in [`../decisions/`](../decisions/).
-> Last updated: 2026-12-17 (`feat/gp-to-midi` in progress: `to_midi.py`, with timing, drums, plain MIDI and Odin III, the first listening test's answers, the figures of Guitar Pro's own MIDI export and Odin III's tunings, in the progress table and sections 2, 4 and 6 to 10, with ADRs 0182 to 0187 proposed). Before: 2026-12-17 (`feat/gp-file` merged, so ADRs 0177 to 0181 are accepted, and `feat/gp-to-midi` started). Before: 2026-12-17 (`feat/gp-file` in review: `gpif.py`, the blank project and the technique file Guitar Pro 8.1.5 saved, which confirms the stored form of its techniques, in the progress table and sections 2, 4 and 6 to 10, with ADR 0181 proposed). Before: 2026-12-17 (`feat/gp-file` started, with section 9's choices answered, ADRs 0177 to 0180 proposed). Before: 2026-12-17 (written).
+> Last updated: 2026-12-17 (`feat/gp-to-midi` in review: `to_midi.py`, with timing, drums, plain MIDI and Odin III, the listening tests' answers, the figures of Guitar Pro's own MIDI export and Odin III's tunings, in the progress table and sections 2, 4 and 6 to 10, with ADRs 0182 to 0187 proposed). Before: 2026-12-17 (`feat/gp-file` merged, so ADRs 0177 to 0181 are accepted, and `feat/gp-to-midi` started). Before: 2026-12-17 (`feat/gp-file` in review: `gpif.py`, the blank project and the technique file Guitar Pro 8.1.5 saved, which confirms the stored form of its techniques, in the progress table and sections 2, 4 and 6 to 10, with ADR 0181 proposed). Before: 2026-12-17 (`feat/gp-file` started, with section 9's choices answered, ADRs 0177 to 0180 proposed). Before: 2026-12-17 (written).
 
 Handoff document for an implementing agent with no prior context. Read [`AGENTS.md`](../../AGENTS.md), [the app's plan](2026-11-08-human-o-matic.md) and [ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md) first. Anything not measured or read from a source named here is marked unverified.
 
@@ -11,7 +11,7 @@ Handoff document for an implementing agent with no prior context. Read [`AGENTS.
 | # | PR | Needs from the owner | Status |
 |---|---|---|---|
 | 1 | `feat/gp-file`: read and write `.gp` files | Opening the written files in Guitar Pro, and saving the technique file again there, done | Merged ([#34](https://github.com/thedevelobear/human-o-matic/pull/34)). Its exit criterion was met: the four local-only files and the technique file read and write back equal, and a blank project, the technique file and a real song written back open in Guitar Pro 8.1.5 |
-| 2 | `feat/gp-to-midi`: the engine from `.gp` to one MIDI file per track | The two listening tests of section 4, the first done | In progress. Built: timing, drums through every built-in kit, plain MIDI, and Odin III but for what section 4's second listening test decides |
+| 2 | `feat/gp-to-midi`: the engine from `.gp` to one MIDI file per track | The two listening tests of section 4, done | In review. Its exit criterion is met: each row of section 4's table has a test, a property test keeps every note's pitch and velocity out of the keyswitch ranges, every built-in kit converts a drum track or asks, and the same file and choices give the same bytes. What section 4 leaves unheard is for M10's gate |
 | 3 | `feat/web-gp-to-midi`: the Guitar Pro tab, with its first form | A check in the browser | Not started |
 | 4 | `feat/midi-to-gp`: the engine from MIDI files to one `.gp` | Opening the result in Guitar Pro | Not started |
 | 5 | `feat/web-midi-to-gp`: the tab's second form | The gate | Not started |
@@ -46,7 +46,7 @@ The instruments are every built-in drum kit, Odin III for guitars, and plain MID
 | Drum notes between kits | `maps/convert.py`, the `guitar-pro` kit and every other | |
 | Questions about notes a kit lacks | The `unmapped_notes` and `conversion` requests and the Remap tab's forms | |
 | `.gp` files | `guitarpro/gpif.py`, with `zipfile` and `xml.etree.ElementTree`: no new dependency | |
-| MIDI files from a song | `guitarpro/to_midi.py` | What section 4's second listening test decides |
+| MIDI files from a song | `guitarpro/to_midi.py` | Nothing |
 | Odin III | `data/guitars/odin-iii.toml`, read by `guitarpro/guitars.py` | Its tunings, for PR 4 |
 | Several files in one worker call | `web/worker.py` takes one | A list of them |
 
@@ -91,14 +91,15 @@ Read from the plug-in's own Keyswitch List. Its octaves count from C-2 as MIDI n
 
 - **Strings:** 101 to 108 choose strings 8 to 1.
 - **Velocity:** 127 plays a pinch harmonic, 35 to 126 alternate picking, 25 to 34 a palm mute, 15 to 24 a closed one and 0 to 14 a dead one. The list is right, and a keyswitch held under the note beats its velocity.
+- **Slides:** the names say what the slide does to the note sent. "From up" and "from down" start at its pitch and leave it, up for 0 and 4 and down for 1 and 5, which was heard. "To down" and "to up" arrive at it, from above for 2 and 6 and from below for 3 and 7. That is inferred from the names, and from 2, which was heard to slide down as its note began. 3, 6 and 7 are unheard. All four are to be heard at M10's gate.
 - (*) The list marks these two with an asterisk it doesn't explain. Both work only while they are held: 8 makes a power chord of a note, and 18 slides between two notes that overlap.
 
 Notes are written 12 above Guitar Pro's pitch: its low E, 28, is Odin's 40. A note that would land on 35 or lower, or on 101 or higher, is refused, naming its bar and its track, because it would be a key. The user then chooses another instrument for that track.
 
-**How a keyswitch is held,** as the first listening test settled:
+**How a keyswitch is held,** as the listening tests settled:
 - One at a time, under its notes and no others. Two held together don't combine. A note that asks for two plays one, in the order scrape, dead note, palm mute, harmonic, slap, pop, tremolo, legato slide, hammer-on or pull-off, slide in, slide out and pick stroke. A chord whose notes ask for different ones plays the one most of them ask for. Both are listed.
-- It is pressed a 32nd before its note where nothing sounds then, and at the note's own tick where something does. Whether its own tick is early enough waits for the second test.
-- 13, 14 and 18 need the note before to sound on into theirs, since notes that only touch are picked. It does for a quarter of a beat, and at most half of the second note. The key is pressed a 32nd before the second note, and never in the first half of the note before. 18 is held under both.
+- It changes the notes struck at its tick or while it is held, and never one that already sounds. So it is pressed at its note's own tick, or before it for the three below, and let go before the next note without it is struck. Each strike of a trill or of tremolo picking is a note of its own here: the first has a slide in, and the last a slide out.
+- 13, 14 and 18 need the note before to sound on into theirs, since notes that only touch are picked. It does for a quarter of a beat, and at most half of the second note. The key is pressed a 32nd before the second note, and never in the first half of the note before.
 - A string key is pressed with each note, at its tick and just before it. A chord takes one for each note.
 
 ### Guitar Pro to Odin III, and back
@@ -110,11 +111,11 @@ Names in the second column are the file's own, read in four real files or in alp
 | Dead note | `Muted` | 33, 34 down, 35 up | 10, 33 to 35, or velocity up to 14 |
 | Pick stroke | `PickStroke` | 25 down, 26 up | 25, 26, and the stroke of a mute |
 | Hammer-on, pull-off | `HopoOrigin`, `HopoDestination` | 13 when the pitch rises, 14 when it falls, the note before sounding on into it | 13, 14, joined to the note before |
-| Tapping | `Tapped`, `LeftHandTapped` | As a hammer-on. With no note before it on its string it is picked, and listed | As a hammer-on |
-| Legato slide | `Slide` 2 | 18, the note sounding on into the next. A key of the first note's own comes before it | 18 |
-| Shift slide | `Slide` 1 | 7 up or 6 down, the next note picked. Until the second test, the next note picked and the slide listed | 2, 3, 6 or 7 with a note following at once |
-| Slide out | `Slide` 4 down, 8 up | 2 or 6 down, 3 or 7 up: slow from a quarter note up. Until the second test it is held under the whole note, which slides too early | 2, 3, 6, 7 |
-| Slide in | `Slide` 16 from below, 32 from above | 1 or 5 from below, 0 or 4 from above, as the list names them. 1 was heard from above, so the second test checks all four | 0, 1, 4, 5 |
+| Tapping | `Tapped`, `LeftHandTapped` | As a hammer-on. With no note before it on its string it has no keyswitch, so it is picked, and listed | As a hammer-on |
+| Legato slide | `Slide` 2 | 18, the first note sounding on into the next. A keyswitch of the first note's own ends as 18 starts | 18 |
+| Shift slide | `Slide` 1 | The next note struck with the slide in from the first one's side: 7 going up, 6 going down. A next note with a keyswitch of its own keeps that one, and the slide is listed | 2, 3, 6 or 7 on a note struck as another ends |
+| Slide out | `Slide` 4 down, 8 up | 1 or 5 down, 0 or 4 up: the slow one for a quarter note, the fast one under it. They slide from the note's start, so a longer one, its ties counted, moves 2 semitones on the pitch wheel instead, as in plain MIDI, over the end of its last tied note, unheard | 0, 1, 4, 5 |
+| Slide in | `Slide` 16 from below, 32 from above | 3 or 7 from below, 2 or 6 from above: slow from a quarter note up | 2, 3, 6, 7 |
 | Pick scrape | `Slide` 64, 128 | 19 | 19, as 64 |
 | Bend, pre-bend, release | `Bended` and its points | The pitch wheel, along the points, up to 2 semitones. 16 and 17 bend a whole tone up and aren't written | The pitch wheel, 16, 17 |
 | Tremolo bar | `Whammy` and its points | The pitch wheel, along the points | As a bend |
@@ -140,7 +141,7 @@ Names in the second column are the file's own, read in four real files or in alp
 ### Plain MIDI
 Pitch, length, velocity, let ring, grace notes, spread chords, written-out tremolo and trills, and bends, slides, vibrato and the tremolo bar on the pitch wheel, within two semitones ([ADR 0185](../decisions/0185-plain-midi-bends-within-two-semitones-and-sends-no-range-message.md)). A legato slide within the range holds its first note. Mutes, harmonics and strokes have no plain form and are listed. A harmonic plays the pitch it sounds at, as in Guitar Pro's own export. A hammered or pulled note is a step softer than its dynamic. Read back, the wheel gives bends and vibrato.
 
-The wheel bends every note of the channel, so it follows the last struck of the notes that bend, and the bars where another sounds with it are listed. It goes back to the centre as the next note is struck, or at once when another still sounds. Odin III's wheel is the same, but that keyswitches play its slides: it reaches 2 semitones each way and ignores the message that sets a range. Every bend and tremolo bar move in the real files is a whole tone at most.
+The wheel bends every note of the channel, so it follows the last struck of the notes that bend, and the bars where another sounds with it are listed. It goes back to the centre as the next note is struck, or at once when another still sounds. Odin III's wheel is the same, but that keyswitches play its slides, except out of a long note: it reaches 2 semitones each way and ignores the message that sets a range. Every bend and tremolo bar move in the real files is a whole tone at most.
 
 One pitch twice at once is one note, the louder, and is listed. A note ends where its pitch is struck again.
 
@@ -183,17 +184,21 @@ They are constants at the top of `to_midi.py`. "Measured" is in Guitar Pro's own
 | | Slight: half that | This app's. alphaTab has the wide one's depth for both |
 
 ### The listening tests
-The owner plays generated MIDI files through Odin III, in its 6str E Standard tuning, with a bar for each question. The first one's answers, on 2026-12-17:
-1. Two keyswitches held together don't combine: a slide in with a slide out sounded doubled, and a palm mute beat a slide out.
+The owner plays generated MIDI files through Odin III, in its 6str E Standard tuning, with a bar for each question. What they settled, on 2026-12-17:
+1. Two keyswitches held together don't combine: 1 with 2 sounded doubled, and a palm mute beat a slide out.
 2. A string key works at its note's own tick. One for a whole chord and one for each of its notes both lose nothing. A key whose string can't reach the note is ignored.
-3. 21 sounds an octave above the note sent. 22's pitch wasn't clear.
+3. 21 sounds an octave above the note sent. The second test's harmonics varied but seemed right. 22's pitch wasn't clear.
 4. The wheel reaches 2 semitones each way, and the range message is ignored.
 5. 8 and 18 work while they are held and not after. 18 needs the notes to overlap, as 13 and 14 do.
 6. The velocity bands are always on with no keyswitch held, and a held one beats them.
 7. 16 and 17 bend a whole tone up from the note.
-8. A slide out starts as soon as its key and the note are both there.
+8. 1 and 5 start at the note's pitch and slide down, and 0 and 4 slide up. 4 and 5 are the faster ones. They start as soon as the key and the note are both there.
+9. A keyswitch does nothing to a note that already sounds: 2, 3, 6 and 7 were pressed on the third beat of one.
+10. A keyswitch works at its note's own tick, and stops when it is let go.
+11. 18 pressed just before the second of two overlapping notes slides into it, and so does a chain of them.
+12. Guitar Pro's low E, 28, sounds as 40, and nothing lower sounds in this tuning.
 
-**The second test** asks what is left: the lowest note that sounds, whether a palm mute's key ends with its release and works at its note's own tick, which way 0, 1, 4 and 5 slide, what 2, 3, 6 and 7 do when pressed while the note sounds, whether 18 pressed just before the second note slides into it, and 21's octave again. Both rows about 28 were silent in the first, and 1, "slide slow from down", was heard sliding in from above.
+Left for M10's gate: that 2, 3, 6 and 7 arrive at their note, a long note's slide out on the wheel, and every figure above marked as this app's.
 
 ### Odin III's tunings
 From the plug-in's menu, 2026-12-17, for PR 4: 8str F# Standard, 8str Double Drop E, 8str Double Drop D, 8str Double Drop C, 7str B Standard, 7str Drop A, 7str Drop G, 7str Drop F, 6str E Standard, 6str Drop D, 6str Drop C and 6str Drop B. The menu gives names only, so each string's notes are still to be confirmed for PR 4. The lowest string they name, Double Drop C's, would be 24 in Guitar Pro and 36 in Odin III, its lowest note here.
@@ -237,7 +242,7 @@ The largest real file measured is 220 KB, and 8 MB unzipped. The page accepts 2 
 
 1. Opening each written file in Guitar Pro. Done for PR 1 in 8.1.5: a blank project and the technique file, both made by this app, and a real song read and written back.
 2. Saving the technique file again in Guitar Pro. Done in 8.1.5: that copy is tracked as `tests/guitarpro/techniques.gp` ([ADR 0178](../decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md)).
-3. Section 4's listening tests. The first is done.
+3. Section 4's listening tests. Done.
 4. The technique file exported as MIDI by Guitar Pro. Done, local only.
 
 Answered: a palm mute plays as 28, or 29 on an up stroke ([ADR 0179](../decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md)), and drums take one voice, not separate hands and feet ([ADR 0180](../decisions/0180-drums-written-to-guitar-pro-take-one-voice.md)).
