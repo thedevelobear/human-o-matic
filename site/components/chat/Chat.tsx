@@ -24,6 +24,8 @@ import { Markdown } from "./Markdown.ts";
 import { Guarded, Turn } from "./Turn";
 import { useAgent } from "./useAgent.ts";
 
+/** Why changes that the user applied wait for another Enter, whatever before them changed their lines. */
+const AGAIN = "The changes left now read differently, so check them. ";
 const SMALL = "retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold tall";
 
 /** The agentic mode, which shows what useAgent.ts holds. */
@@ -172,8 +174,9 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
           )}
           <p>
             {proposed.length > 0 &&
-              `${agent.again ? "The sections have changed, so these wait for you again. " : ""}Proposed: ${proposed.flatMap(agent.linesOf).join(". ")}. To apply all of it, press Enter in the empty ` +
-                "message field, or its Apply button. If not, write what to change."}
+              `${agent.again ? AGAIN : ""}Proposed: ${proposed.flatMap(agent.linesOf).join(". ")}. ` +
+                "To apply all of it, press Enter in the empty message field, or its Apply button. " +
+                "If not, write what to change."}
           </p>
           <p>{form && "You can also answer about your file in a form, the last thing in the conversation."}</p>
         </div>
@@ -208,7 +211,7 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
                 <p>{doing}</p>
               ) : proposed.length > 0 && (
                 <p className="font-bold text-ink">
-                  {agent.again && "The sections have changed, so check the changes left. "}
+                  {agent.again && AGAIN}
                   {agent.next === "apply" ? (
                     <>
                       <span className="pointer-coarse:hidden">Enter to apply, or say what to change</span>

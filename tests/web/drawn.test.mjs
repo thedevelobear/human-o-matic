@@ -109,8 +109,8 @@ test("the button and the hint say what Enter does, whatever is typed", () => {
   assert.match(says({ next: "send", draft: "ok" })[0], /Sending this applies none of the changes$/);
   // Once more, for lines that a change before them has changed, on the page and for a screen reader.
   const [again] = says({ next: "apply", again: true });
-  assert.match(again, new RegExp(`The sections have changed, so check the changes left. ${ENTER}$`));
-  assert.match(again, /The sections have changed, so these wait for you again. Proposed: /);
+  assert.match(again, new RegExp(`The changes left now read differently, so check them. ${ENTER}$`));
+  assert.match(again, /The changes left now read differently, so check them. Proposed: /);
 });
 
 test("what the file leaves open is asked once, in the agent's words, with its form closed beside them", () => {
