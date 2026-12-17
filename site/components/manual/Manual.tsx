@@ -734,14 +734,17 @@ export function GuitarPro({ manual }: { manual: ReturnType<typeof useManual> }) 
           </div>
           <div id="gp-requests">
             {Object.entries(gp.asked).map(([at, asked]) => (
-              <Fragment key={at}>
-                <h3 className={TITLE}>{names[Number(at)]}</h3>
+              // Two drum tracks can ask the same, so each one's questions are a group with its name.
+              <div key={at} role="group" aria-labelledby={`gp-asks-${at}`}>
+                <h3 id={`gp-asks-${at}`} className={TITLE}>
+                  {names[Number(at)]}
+                </h3>
                 <Requests
                   asked={asked}
                   prefix={`gp-request-${at}`}
                   onChange={(name, value) => manual.answerGp(Number(at), name, value)}
                 />
-              </Fragment>
+              </div>
             ))}
           </div>
         </form>

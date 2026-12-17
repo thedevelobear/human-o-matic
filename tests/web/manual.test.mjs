@@ -180,6 +180,10 @@ test("from a file to the zip, with only the questions that came up, each track's
   const asking = draw(manual);
   const radios = [...asking.matchAll(/type="radio"[^>]*? name="([^"]*)"/g)].map(([, name]) => name);
   assert.equal(new Set(radios).size, 2, "each track's radios are a group of their own");
+  // The two tracks ask the same, so each one's questions are in a group with the track's name.
+  const groups = [...asking.matchAll(/<div role="group" aria-labelledby="([^"]*)"><h3 id="([^"]*)"[^>]*>([^<]*)<\/h3>(.*?)<\/fieldset>/gs)];
+  assert.deepEqual(groups.map(([, by, id, name]) => [by === id, name]), [[true, "2. Kit"], [true, "3. Kit"]]);
+  assert.ok(groups.every(([, , , , asks]) => /Note 30/.test(asks) && /crash\.1\.choke/.test(asks)));
   assert.doesNotMatch(asking, /another kit/);
   assert.match(asking, /id="gp-get"[^>]* hidden=""/);
   await convert(manual);
