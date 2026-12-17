@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from gp_files import bar, beat, drum, note, song, techniques_song, track
-from human_o_matic.guitarpro.gpif import ZIP_TIME, Song, write_gp
+from human_o_matic.guitarpro.gpif import SCORE, ZIP_TIME, Song, write_gp
 from human_o_matic.guitarpro.guitars import guitars
 from human_o_matic.guitarpro.to_midi import Drums, to_midi
 from human_o_matic.maps.loader import find_kit
@@ -188,7 +188,14 @@ def test_a_change_gives_its_first_runs_of_bars_and_counts_the_rest(worker: Worke
 def test_what_a_skipped_track_holds_is_not_listed(worker: Worker) -> None:
     wah = bar(beat("Whole", note(2, 2), wah="Open"))
     read = song(*(track(name, "electricGuitar", GUITAR, (wah,)) for name in ("One", "Two")))
-    assert {each["track"] for each in converted(worker, read, t1=PLAIN)["changes"]} == {1}
+    with zipfile.ZipFile(BytesIO(write_gp(read))) as archive:
+        xml = archive.read(SCORE).replace(b"</Track>", b"<New /></Track>")
+
+    reply = converted(worker, zipped(xml), t1=PLAIN)
+
+    changes = [(each["track"], each["what"]) for each in reply["changes"]]
+    assert changes == [(1, "A wah isn't played"), (1, "Not read from the file: New")]
+    assert reply["count"] == 2
 
 
 @pytest.mark.parametrize(
