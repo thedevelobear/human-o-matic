@@ -590,97 +590,108 @@ def test_a_tied_drum_is_struck_once_and_one_with_no_number_is_listed() -> None:
 # Odin III
 
 ODIN = guitars()["odin-iii"]
-KEYS: dict[str, tuple[list[tuple[int, int, int]], str | None]] = {
-    "palm mute": ([(28, 0, BAR)], None),
-    "dead note": ([(33, 0, BAR)], None),
-    "pick stroke down, up": ([(25, 0, 1920), (26, 1920, BAR)], None),
-    "slide out downwards": ([(2, 0, 1920)], None),
-    "slide out upwards": ([(3, 0, 1920)], None),
-    "slide in from below": ([(1, 0, 1920)], None),
-    "slide in from above": ([(0, 0, 1920)], None),
-    "pick scrape down": ([(19, 0, 1920)], None),
-    "pick scrape up": ([(19, 0, 1920)], None),
-    "tremolo picking at each speed": ([(20, 1920, 2880)], None),
-    "grace note on the beat": ([], None),
-    "brush down, up": ([], None),
-    "arpeggio down, up": ([], None),
-    "rasgueado": ([], "rasgueado"),
-    "slap": ([(11, 0, 1920)], None),
-    "pop": ([(9, 0, 1920)], None),
-    "let ring": ([], None),
-    "staccato": ([], None),
-    "ghost note, accent, heavy accent": ([], None),
-    "ppp to fff": ([], None),
-    "crescendo": ([], None),
-    "decrescendo": ([], None),
-    "wah open, closed": ([], "wah"),
-    "golpe finger, thumb": ([], "golpe"),
-    "fade in, fade out, volume swell": ([], "fade"),
-    "dotted quarter, triplet, tie": ([], None),
-    "the end of the tie": ([], None),
+HALF = [(-120, 1920)]
+"""Held for a half note, from a 32nd before it, since nothing sounds before."""
+KEYS: dict[str, tuple[int | None, list[tuple[int, int]], str | None]] = {
+    "palm mute": (28, [(0, BAR)], None),
+    "dead note": (33, [(0, BAR)], None),
+    "hammer-on": (13, [(840, 1920)], None),
+    "pull-off": (14, [(840, 1920)], None),
+    "tapping": (13, HALF, "no note before"),
+    "left-hand tapping": (13, HALF, "no note before"),
+    "legato slide": (18, HALF, None),
+    "shift slide": (None, [], "shift slide"),
+    "slide out downwards": (2, HALF, None),
+    "slide out upwards": (3, HALF, None),
+    "slide in from below": (1, HALF, None),
+    "slide in from above": (0, HALF, None),
+    "pick scrape down": (19, HALF, None),
+    "pick scrape up": (19, HALF, None),
+    "natural harmonic": (21, HALF, None),
+    "artificial harmonic": (22, HALF, None),
+    "pinch harmonic": (22, HALF, None),
+    "tap harmonic": (22, HALF, None),
+    "semi harmonic": (22, HALF, None),
+    "feedback harmonic": (23, HALF, None),
+    "tremolo picking at each speed": (20, [(1920, 2880)], None),
+    "slap": (11, HALF, None),
+    "pop": (9, HALF, None),
+    "rasgueado": (None, [], "rasgueado"),
+    "wah open, closed": (None, [], "wah"),
+    "golpe finger, thumb": (None, [], "golpe"),
+    "fade in, fade out, volume swell": (None, [], "fade"),
 }
-"""The keys held in each bar, and what is listed. The techniques that wait for the listening test
-aren't here."""
-WAITING = {
-    "hammer-on": "hammer-on",
-    "pull-off": "hammer-on",
-    "tapping": "hammer-on",
-    "left-hand tapping": "hammer-on",
-    "legato slide": "slide",
-    "shift slide": "slide",
-    "bend": "bend",
-    "bend and release": "bend",
-    "pre-bend": "bend",
-    "pre-bend and release": "bend",
-    "tremolo bar dip": "tremolo bar",
-    "tremolo bar dive": "tremolo bar",
-    "slight vibrato": "vibrato",
-    "wide vibrato": "vibrato",
-    "slight tremolo bar vibrato": "vibrato",
-    "wide tremolo bar vibrato": "vibrato",
-    "natural harmonic": "harmonic",
-    "artificial harmonic": "harmonic",
-    "pinch harmonic": "harmonic",
-    "tap harmonic": "harmonic",
-    "semi harmonic": "harmonic",
-    "feedback harmonic": "harmonic",
-    "trill": "trill",
+"""The key held in each bar, from when to when, and what is listed. A bar that isn't here holds
+none and lists nothing, or has a test of its own below."""
+OWN_KEYS = {"pick stroke down, up", "trill"}
+OWN_NOTES = {
+    *("hammer-on", "pull-off", "legato slide", "trill", "natural harmonic"),
+    "tremolo picking at each speed",
 }
-"""What each is listed as until then."""
+"""The bars that plain MIDI plays otherwise. Each has a test below."""
 
 
 def through_odin(read: Song) -> tuple[Played, Played, list[str]]:
-    """The first track's keys and its notes, from the start of the song, and what was listed."""
+    """The first track's keyswitches and its notes, from the start of the song, and what was
+    listed."""
     out = to_midi(read, {0: ODIN})
     notes = [(n.pitch, n.start, n.end, n.velocity) for n in parse_midi(out.files[0]).notes]
     keys = [n for n in notes if n[0] < ODIN.lowest]
-    return keys, [n for n in notes if n not in keys], [change.what for change in out.changes]
+    played = [n for n in notes if ODIN.lowest <= n[0] <= ODIN.highest]
+    return keys, played, [change.what for change in out.changes]
 
 
-def test_every_technique_is_settled_or_waits_for_the_listening_test() -> None:
-    assert KEYS.keys() | WAITING.keys() | {"grace note before the beat"} == GUITAR_TECHNIQUES.keys()
+@pytest.fixture(scope="module")
+def odin() -> tuple[MidiSong, tuple[Change, ...]]:
+    out = to_midi(TECHNIQUES, {0: ODIN})
+    return parse_midi(out.files[0]), out.changes
 
 
 @pytest.mark.parametrize("name", GUITAR_TECHNIQUES)
 def test_odin_iii_holds_each_technique_s_key(
-    name: str, techniques: tuple[MidiSong, tuple[Change, ...]]
+    name: str, odin: tuple[MidiSong, tuple[Change, ...]]
 ) -> None:
-    """And plays the rest as plain MIDI does, an octave up, within its velocities."""
+    midi, changes = odin
     number = list(GUITAR_TECHNIQUES).index(name)
-    out = to_midi(TECHNIQUES, {0: ODIN})
-    played = in_bar(parse_midi(out.files[0]), number)
-    held, listed = KEYS.get(name, ([], WAITING.get(name)))
-    assert [n[:3] for n in played if n[0] < ODIN.lowest] == held
-    assert {n[3] for n in played if n[0] < ODIN.lowest} <= {module.KEY_VELOCITY}
-    if name in KEYS and not name.startswith("tremolo"):
-        expected = in_bar(techniques[0], number)
-        assert [n for n in played if n[0] >= ODIN.lowest] == [
-            (pitch + 12, start, end, min(max(velocity, 35), 126))
-            for pitch, start, end, velocity in expected
-        ]
-    said = [change.what for change in out.changes if number in change.bars]
+    line = number * BAR
+    held = [
+        (n.pitch, n.start - line, n.end - line, n.velocity)
+        for n in midi.notes
+        if n.pitch < ODIN.lowest and line - 120 <= n.start < line + BAR - 120
+    ]
+    key, spans, listed = KEYS.get(name, (None, [], None))
+    if name not in OWN_KEYS:
+        assert held == [(key, start, end, 100) for start, end in spans]
+    said = [change.what for change in changes if number in change.bars]
     assert len(said) == (listed is not None)
     assert all(listed is not None and listed in what for what in said)
+
+
+@pytest.mark.parametrize("name", sorted(GUITAR_TECHNIQUES.keys() - OWN_NOTES))
+def test_odin_iii_plays_the_notes_of_plain_midi_an_octave_up_with_their_strings(
+    name: str,
+    techniques: tuple[MidiSong, tuple[Change, ...]],
+    odin: tuple[MidiSong, tuple[Change, ...]],
+) -> None:
+    """Within its velocities, and a pinched harmonic at the fretted pitch. Each note has the key
+    of its string, 108 for the highest, which is held with it."""
+    number = list(GUITAR_TECHNIQUES).index(name)
+    played = in_bar(odin[0], number)
+    notes = [n for n in played if ODIN.lowest <= n[0] <= ODIN.highest]
+    down = 12 if name.endswith("harmonic") else 0
+    assert notes == [
+        (pitch + 12 - down, start, end, min(max(velocity, 35), 126))
+        for pitch, start, end, velocity in in_bar(techniques[0], number)
+    ]
+    keys = [n for n in played if n[0] > ODIN.highest]
+    assert [n[1:] for n in keys] == [(*n[1:3], 100) for n in notes]
+    frets = [pitch - 12 - GUITAR[n[0] - 103] for (pitch, *_), n in zip(notes, keys, strict=True)]
+    assert all(0 <= fret <= 9 for fret in frets)
+
+
+def test_a_pick_stroke_has_its_key(odin: tuple[MidiSong, tuple[Change, ...]]) -> None:
+    played = in_bar(odin[0], list(GUITAR_TECHNIQUES).index("pick stroke down, up"))
+    assert [n[:3] for n in played if n[0] < ODIN.lowest] == [(25, 0, 1920), (26, 1920, BAR)]
 
 
 def test_odin_iii_picks_the_fastest_tremolo_itself() -> None:
@@ -688,6 +699,82 @@ def test_odin_iii_picks_the_fastest_tremolo_itself() -> None:
     keys, played, _ = through_odin(guitar(*picked, beat("Half")))
     assert keys == [(20, 960, 1920, 100)]
     assert [n[1] for n in played] == [0, 240, 480, 720, 960]
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "key"),
+    [
+        ({"hopo_origin": True}, {"hopo_destination": True}, 13),
+        ({}, {"tapped": True}, 13),
+        ({"slide": 2}, {}, 18),
+    ],
+)
+def test_a_slurred_note_is_struck_while_the_one_before_still_sounds(
+    first: dict[str, Any], second: dict[str, Any], key: int
+) -> None:
+    """Odin III picks the second note when the two only touch. A note a 64th long has half of it
+    to sound on into."""
+    for value, overlap in (("Quarter", 240), ("64th", 30)):
+        read = guitar(
+            beat("Quarter", note(2, 5, **first)), beat(value, note(2, 7, **second)), beat("Half")
+        )
+        keys, played, said = through_odin(read)
+        assert played[0][:3] == (67, 0, 960 + overlap)
+        assert played[1][1] == 960
+        assert [(n[0], n[1]) for n in keys] == [(key, 0 if key == 18 else 840)]
+        assert said == []
+
+
+def test_a_slur_s_key_is_never_held_under_the_note_before_it_from_its_start() -> None:
+    """It would slur that one too."""
+    run = [note(2, 5), note(2, 7, hopo_destination=True), note(2, 5, hopo_destination=True)]
+    keys, played, _ = through_odin(guitar(*(beat("64th", n) for n in run), beat("Half")))
+    assert [n[:3] for n in keys] == [(13, 30, 90), (14, 90, 180)]
+    assert [n[1:3] for n in played] == [(0, 90), (60, 150), (120, 180)]
+
+
+def test_a_trill_is_hammered_on_and_pulled_off() -> None:
+    keys, played, said = through_odin(guitar(beat("Quarter", note(2, 7, trill=59)), beat("Half")))
+    assert [n[:3] for n in played] == [(69, 0, 360), (71, 240, 600), (69, 480, 840), (71, 720, 960)]
+    assert [n[:3] for n in keys] == [(13, 120, 360), (14, 360, 600), (13, 600, 960)]
+    assert said == []
+
+
+def test_a_slide_in_comes_before_the_legato_slide_out_of_the_same_note() -> None:
+    read = guitar(beat("Quarter", note(2, 5, slide=16 + 2)), beat("Quarter", note(2, 7)))
+    keys, _, said = through_odin(read)
+    assert [n[:3] for n in keys] == [(1, 0, 840), (18, 840, 1920)]
+    assert said == []
+
+
+@pytest.mark.parametrize(("place", "sounds"), [(2.4, 36), (3.2, 31), (5, 24), (12, 12)])
+def test_a_natural_harmonic_is_sent_an_octave_under_where_it_sounds(
+    place: float, sounds: int
+) -> None:
+    natural = note(2, round(place), harmonic=True, harmonic_type="Natural", harmonic_fret=place)
+    keys, played, _ = through_odin(guitar(beat("Whole", natural)))
+    assert [n[0] for n in keys] == [21]
+    assert [n[0] for n in played] == [GUITAR[2] + sounds + 12 - 12]
+
+
+def test_only_a_pinch_harmonic_is_as_loud_as_the_velocity_that_plays_one() -> None:
+    pinched = {"harmonic": True, "harmonic_type": "Pinch", "harmonic_fret": 12}
+    for technique, velocity in (({}, 126), (pinched, 127)):
+        read = guitar(beat("Whole", note(2, 5, **technique), dynamic="FFF"))
+        assert [n[3] for n in through_odin(read)[1]] == [velocity]
+
+
+@pytest.mark.parametrize("name", WHEEL)
+def test_odin_iii_s_wheel_is_plain_midi_s_but_for_slides(
+    name: str,
+    techniques: tuple[MidiSong, tuple[Change, ...]],
+    odin: tuple[MidiSong, tuple[Change, ...]],
+) -> None:
+    line = list(GUITAR_TECHNIQUES).index(name) * BAR
+    for tick in range(line, line + 1920, 20):
+        expected = 0 if name.startswith("slide") else wheel_at(techniques[0], tick)
+        assert wheel_at(odin[0], tick) == expected
+    assert all(event.status & 0xF0 != 0xB0 for event in odin[0].events)
 
 
 @pytest.mark.parametrize(
@@ -712,19 +799,28 @@ def test_a_slide_shorter_than_a_quarter_is_the_fast_one(slide: int, key: int) ->
     assert keys == [(key, 0, 480, 100)]
 
 
-def test_a_key_is_struck_before_its_notes_and_let_go_before_the_next_without_it() -> None:
-    muted = beat("Quarter", note(0, 0, palm_muted=True, let_ring=True))
-    data = to_midi(guitar(muted, beat("Half", note(1, 0))), {0: ODIN}).files[0]
-    (timed,) = messages(data)
+def test_keys_come_before_their_notes_and_are_let_go_before_the_next_without_them() -> None:
+    """At one tick: what ends, the keyswitch, then each string's key and its note, from the lowest
+    string up. A key is pressed a 32nd early only where nothing sounds."""
+    muted = beat("Quarter", note(0, 0, palm_muted=True), note(1, 2, palm_muted=True))
+    read = guitar(
+        beat("Quarter"), muted, beat("Quarter", note(1, 0)), beat("Quarter", note(0, 0, muted=True))
+    )
+    (timed,) = messages(to_midi(read, {0: ODIN}).files[0])
     sounds = [(tick, raw[0] & 0xF0, raw[1]) for tick, raw in timed if raw[0] < 0xF0]
-    assert sounds == [
-        (0, 0x90, 28),
-        (0, 0x90, 52),
-        (960, 0x80, 28),
-        (960, 0x90, 57),
-        (2880, 0x80, 52),
-        (2880, 0x80, 57),
+    struck = [(tick, pitch) for tick, kind, pitch in sounds if kind == 0x90]
+    assert struck == [
+        *((840, 28), (960, 103), (960, 52), (960, 104), (960, 59)),
+        *((1920, 104), (1920, 57)),
+        *((2880, 33), (2880, 103), (2880, 52)),
     ]
+    # 0x80, a note's end, is before 0x90 at each tick, and nothing is left to sound on.
+    assert [n[:2] for n in sounds] == sorted(n[:2] for n in sounds)
+    ended = [
+        (tick, {p for at, kind, p in sounds if (at, kind) == (tick, 0x80)})
+        for tick in (1920, 2880, BAR)
+    ]
+    assert ended == [(1920, {28, 52, 59, 103, 104}), (2880, {57, 104}), (BAR, {33, 52, 103})]
 
 
 def test_notes_that_ask_for_two_techniques_play_one_and_are_listed() -> None:
@@ -755,10 +851,17 @@ def test_no_note_odin_iii_plays_is_a_key_or_changes_its_technique(read: Song) ->
             assert out == to_midi(read, {index: ODIN})
             midi = parse_midi(out.files[index])
             well_formed(midi)
-            keys = {*(key for _, key in _keys())}
+            keys = {*(key for _, key in _keys()), *ODIN.strings}
+            pinched = any(
+                n.harmonic_type not in (None, "Natural")
+                for s in read.tracks[index].staves
+                for v in _voices(s.bars)
+                for b in v
+                for n in b.notes
+            )
             for n in midi.notes:
                 assert (n.pitch in keys and n.velocity == 100) or (
-                    36 <= n.pitch <= 100 and 35 <= n.velocity <= 126
+                    36 <= n.pitch <= 100 and 35 <= n.velocity <= 126 + pinched
                 )
 
 
@@ -775,6 +878,7 @@ def test_no_two_techniques_share_a_key() -> None:
     keys = _keys()
     assert len({key for _, key in keys}) == len(keys)
     assert all(key < ODIN.lowest for _, key in keys)
+    assert all(key > ODIN.highest for key in ODIN.strings)
 
 
 # The choices and the limits

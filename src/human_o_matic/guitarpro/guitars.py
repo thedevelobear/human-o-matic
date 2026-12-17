@@ -29,6 +29,12 @@ class Keys(BaseModel):
     pop: Key
     pick_scrape: Key
     tremolo: Key
+    natural_harmonic: Key
+    pinch_harmonic: Key
+    feedback_harmonic: Key
+    hammer_on: Key
+    pull_off: Key
+    legato_slide: Key
     slide_in_from_above: tuple[Key, Key]
     slide_in_from_below: tuple[Key, Key]
     slide_out_down: tuple[Key, Key]
@@ -46,6 +52,10 @@ class Guitar(BaseModel):
     highest: Key
     softest: Velocity
     loudest: Velocity
+    natural_harmonic_above: int
+    """How far above its note a natural harmonic sounds."""
+    strings: tuple[Key, ...]
+    """The key that chooses each string, from the highest string to the lowest."""
     keys: Keys
 
 

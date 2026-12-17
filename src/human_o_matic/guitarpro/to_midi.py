@@ -24,6 +24,7 @@ import numpy as np
 from human_o_matic.decisions import DecisionRequest
 from human_o_matic.guitarpro.gpif import (
     MAX_EVENTS,
+    MAX_STRINGS,
     Beat,
     Curve,
     GpFileError,
@@ -93,9 +94,14 @@ SLOW_SLIDE = Fraction(1)
 """A guitar's slide in or out is its slow one from this length up, in quarters. The plan's."""
 KEY_VELOCITY = 100
 """Of a keyswitch, which its velocity doesn't change."""
+KEY_EARLY = PPQ // 8
+"""How long before its note a keyswitch is pressed, where that can't change the note before."""
+SLUR_OVERLAP = PPQ // 4
+"""How far a note sounds on into the one that is hammered on, pulled off or slid to from it, and
+at most half of that one. A guitar picks the second when the two only touch."""
 
-PLAIN_WHEEL = 2.0
-"""The semitones the pitch wheel bends an instrument that is told no other range."""
+WHEEL_RANGE = 2.0
+"""The semitones the pitch wheel bends a guitar, and an instrument that is told no other range."""
 WHEEL_TICKS = 20
 """How often a moving pitch wheel is written."""
 
@@ -353,6 +359,12 @@ class _Sound:
     """Where tremolo picking or a trill strikes it again."""
     trill: int | None = None
     """The pitch of every second strike of a trill."""
+    number: int = 0
+    """Its string as a guitarist counts them, 1 the highest. 0 for none."""
+    after: "_Sound | None" = None
+    """The sound that ends on its string as it starts."""
+    slurred: bool = False
+    """It is hammered on, pulled off or tapped."""
 
     @property
     def bar(self) -> int:
@@ -370,6 +382,7 @@ WIDE_SLIDE = "A slide is wider than the pitch wheel's range: the next note is st
 WIDE_BEND = "A bend stops at the end of the pitch wheel's range"
 ONE_TECHNIQUE = "A note has two techniques and plays one"
 ONE_KEY = "A chord's notes have different techniques and play one"
+NO_ORIGIN = "A hammered or tapped note with no note before it on its string is picked"
 SHARED_WHEEL = "The pitch wheel bends every note at once: notes that sound together aren't exact"
 
 type _Test = Callable[[Beat, Note], object]
@@ -394,20 +407,15 @@ PLAIN_UNPLAYED: tuple[tuple[str, _Test], ...] = (
 """What plain MIDI doesn't, beside."""
 GUITAR_UNPLAYED: tuple[tuple[str, _Test], ...] = (
     *UNPLAYED,
-    # shortcut: each of these is played as a plain note, until the listening test of section 4 of
-    # the plan says how the guitar plays it.
-    (
-        "A hammer-on, a pull-off or a tapped note is picked",
-        lambda _, note: note.hopo_destination or note.tapped or note.left_hand_tapped,
-    ),
-    ("A slide to the next note isn't played", lambda _, note: note.slide & 3),
-    ("A bend isn't played", lambda _, note: note.bend),
-    ("The tremolo bar isn't played", lambda beat, _: beat.whammy),
-    ("A vibrato isn't played", lambda beat, note: note.vibrato or beat.vibrato_w_trem_bar),
-    ("A harmonic is a plain note, where it is fretted", lambda _, note: note.harmonic),
-    ("A trill is picked", lambda _, note: note.trill is not None),
+    # shortcut: the note it slides to is only picked, until the second listening test of section 4
+    # of the plan says when a slide's key has to be pressed.
+    ("A shift slide isn't played", lambda _, note: note.slide & 1),
 )
 """What a guitar doesn't, beside."""
+
+
+NATURAL = (None, "Natural")
+"""The kinds of harmonic that are on the open string."""
 
 
 def harmonic_pitch(note: Note) -> int:
@@ -419,7 +427,7 @@ def harmonic_pitch(note: Note) -> int:
         for partial in range(2, 9)
         for node in range(1, partial)
     )
-    natural = note.harmonic_type in (None, "Natural")
+    natural = note.harmonic_type in NATURAL
     return note.midi - (note.fret or 0 if natural else 0) + round(12 * math.log2(partial))
 
 
@@ -479,6 +487,30 @@ def _clip(sound: _Sound) -> None:
         sound.end = begin + round((sound.end - begin) * share)
 
 
+def _one_by_one(sounds: list[_Sound]) -> Iterator[_Sound]:
+    """The sounds with each note of a trill one of its own, hammered on or pulled off. The last
+    is the sound itself, which the next one on its string may follow."""
+    for sound in sounds:
+        if sound.trill is not None:
+            pitches = sound.pitch, sound.trill
+            *earlier, start = sound.start, *sound.cuts
+            after, sound.cuts, sound.trill = sound.after, (), None
+            for place, (begin, end) in enumerate(pairwise((*earlier, start))):
+                after = replace(
+                    sound,
+                    pitch=pitches[place % 2],
+                    start=begin,
+                    end=end,
+                    after=after,
+                    slurred=sound.slurred or place > 0,
+                )
+                yield after
+            if earlier:
+                sound.pitch, sound.start = pitches[len(earlier) % 2], start
+                sound.after, sound.slurred = after, True
+        yield sound
+
+
 # The converter
 
 
@@ -514,10 +546,15 @@ class _Converter:
         self.count(1 + len(self.shared))
         name = self.song.tracks[index].name[:MAX_NAME].encode()
         sounds = self._sounds(index, choice)
-        keys = self._fit(index, sounds, choice) if isinstance(choice, Guitar) else []
-        notes = keys + self._notes(index, sounds, 9 if isinstance(choice, Drums) else 0)
-        wheel = self._wheel(index, sounds) if choice == "plain" else ()
-        events = [_meta(0, META_NAME, name), *self.shared, *wheel]
+        events = [_meta(0, META_NAME, name), *self.shared]
+        if not isinstance(choice, Drums):
+            events += self._wheel(index, sounds, slides=choice == "plain")
+        notes: list[midi.Note] = []
+        guitar = choice if isinstance(choice, Guitar) else None
+        if guitar is not None:
+            sounds = [*_one_by_one(sounds)]
+            notes += self._fit(index, sounds, guitar)
+        notes += self._notes(index, sounds, 9 if isinstance(choice, Drums) else 0, guitar)
         return midi.MidiSong(
             format=0,
             ppq=PPQ,
@@ -607,7 +644,7 @@ class _Converter:
             found: list[_Sound] = []
             ringing: list[tuple[_Sound, int]] = []
             for place in range(len(staff.bars[0].voices)):
-                self._voice(index, self._slots(index, staff, place), choice, found, ringing)
+                self._voice(index, staff, place, choice, found, ringing)
             _ring(found, ringing)
             sounds += found
         for sound in sounds:
@@ -617,15 +654,18 @@ class _Converter:
     def _voice(
         self,
         index: int,
-        slots: list[_Slot],
+        staff: Staff,
+        voice: int,
         choice: Choice,
         sounds: list[_Sound],
         ringing: list[tuple[_Sound, int]],
     ) -> None:
         """Add a voice's sounds, and those that ring, each with the tick it can ring until."""
         drums, plain = isinstance(choice, Drums), choice == "plain"
+        guitar = choice if isinstance(choice, Guitar) else None
         numbers = self.song.tracks[index].articulations
         unplayed = UNPLAYED if drums else PLAIN_UNPLAYED if plain else GUITAR_UNPLAYED
+        slots = self._slots(index, staff, voice)
         before: dict[int, _Sound] = {}
         end = 0
         for slot, silent in zip(slots, _silences(slots), strict=True):
@@ -650,14 +690,15 @@ class _Converter:
                     pitch = number
                 elif note.harmonic and plain:
                     pitch = min(max(harmonic_pitch(note), 0), 127)
+                elif note.harmonic and note.harmonic_type in NATURAL and guitar is not None:
+                    pitch = harmonic_pitch(note) - guitar.natural_harmonic_above
                 string = -1 - pitch if drums or note.string is None else note.string
                 # A guitar picks the fastest tremolo itself, as its keyswitch asks.
                 picked = beat.tremolo is not None and (drums or plain or beat.tremolo != "1/8")
                 again = picked or note.trill is not None
                 held = before.get(string)
-                if held is not None and (again or not self._joined(index, held, note, plain=plain)):
-                    held = None
-                if held is not None:
+                joined = held is not None and self._joined(index, held, note, plain=plain)
+                if held is not None and joined and not again:
                     held.stretches.append(_Stretch(note, slot))
                     held.end = slot.end
                     current[string] = held
@@ -669,6 +710,9 @@ class _Converter:
                     start=slot.start,
                     end=slot.end,
                     stretches=[_Stretch(note, slot)],
+                    number=0 if note.string is None else len(staff.tuning) - note.string,
+                    after=held,
+                    slurred=note.hopo_destination or note.tapped or note.left_hand_tapped,
                 )
                 current[string] = sound
                 sounds.append(sound)
@@ -687,9 +731,11 @@ class _Converter:
         no strike of its own."""
         last = held.stretches[-1]
         steps = note.midi - last.note.midi
-        if last.note.slide & 3 and plain:
+        if last.note.slide & 3:
             last.glide = steps
-            if abs(note.midi - held.stretches[0].note.midi) > PLAIN_WHEEL:
+            if not plain:
+                return False
+            if abs(note.midi - held.stretches[0].note.midi) > WHEEL_RANGE:
                 self.log.add(WIDE_SLIDE, index, last.slot.bar)
             elif last.note.slide & 2:
                 return True
@@ -712,21 +758,32 @@ class _Converter:
         self.count(strikes)
         sound.cuts = tuple(sound.start + round(place * size) for place in range(1, strikes))
 
-    def _notes(self, index: int, sounds: list[_Sound], channel: int) -> list[midi.Note]:
-        """The notes as MIDI has them, where a pitch sounds once at a time."""
-        found: list[tuple[int, int, int, int, int]] = []
+    def _notes(
+        self, index: int, sounds: list[_Sound], channel: int, guitar: Guitar | None
+    ) -> list[midi.Note]:
+        """The notes as MIDI has them, where a pitch sounds once at a time, and the key of each
+        one's string. At one tick they go from the lowest string up, each key just before its
+        note."""
+        # A string's key has no bar, since two at once are nothing to list.
+        found: list[tuple[int, int, int, int, int, int | None]] = []
         for sound in sounds:
+            order = 2 - 2 * min(sound.number, MAX_STRINGS) + 2 * MAX_STRINGS
             ends = pairwise((sound.start, *sound.cuts, sound.end))
             for place, (start, end) in enumerate(ends):
                 other = place % 2 and sound.trill is not None
                 pitch = sound.trill if other and sound.trill is not None else sound.pitch
-                found.append((pitch, start, max(end, start + 1), sound.velocity, sound.bar))
-        found.sort()
+                end = max(end, start + 1)
+                found.append((pitch, start, end, sound.velocity, order, sound.bar))
+            if guitar is not None and 1 <= sound.number <= len(guitar.strings):
+                key, end = guitar.strings[sound.number - 1], max(sound.end, sound.start + 1)
+                found.append((key, sound.start, end, KEY_VELOCITY, order - 1, None))
+        found.sort(key=lambda item: item[:5])
         notes: list[midi.Note] = []
-        for pitch, start, end, velocity, bar in found:
+        for pitch, start, end, velocity, order, bar in found:
             last = notes[-1] if notes and notes[-1].pitch == pitch else None
             if last is not None and last.start == start:
-                self.log.add(UNISON, index, bar)
+                if bar is not None:
+                    self.log.add(UNISON, index, bar)
                 velocity = max(velocity, last.velocity)
                 notes.pop()
             elif last is not None and last.end > start:
@@ -739,7 +796,7 @@ class _Converter:
                     start=start,
                     end=end,
                     velocity=velocity,
-                    order=2,
+                    order=order,
                 )
             )
         return notes
@@ -748,45 +805,58 @@ class _Converter:
 
     def _fit(self, index: int, sounds: list[_Sound], guitar: Guitar) -> list[midi.Note]:
         """Move the sounds to the notes and velocities the guitar plays, and give the keyswitches:
-        each is held for as long as its notes, or until one without it is struck."""
+        one at a time, held for as long as its notes or until one without it is struck. Two held
+        together don't combine."""
+        self.count(2 * len(sounds))
         chords: defaultdict[int, list[_Sound]] = defaultdict(list)
         for sound in sounds:
             chords[sound.start].append(sound)
-            sound.velocity = min(max(sound.velocity, guitar.softest), guitar.loudest)
             sound.pitch += guitar.transpose
-            if sound.trill is not None:
-                sound.trill += guitar.transpose
-            for pitch in (sound.pitch, sound.trill):
-                if pitch is not None and not guitar.lowest <= pitch <= guitar.highest:
-                    name = self.song.tracks[index].name[:MAX_NAME]
-                    raise GpFileError(
-                        f"{guitar.name} can't play a note in bar {sound.bar + 1} of {name}: it "
-                        f"would be note {pitch}, outside {guitar.lowest} to {guitar.highest}"
-                    )
-        self.count(len(chords))
+            if not guitar.lowest <= sound.pitch <= guitar.highest:
+                name = self.song.tracks[index].name[:MAX_NAME]
+                raise GpFileError(
+                    f"{guitar.name} can't play a note in bar {sound.bar + 1} of {name}: it would "
+                    f"be note {sound.pitch}, outside {guitar.lowest} to {guitar.highest}"
+                )
+            # Only a pinch harmonic may be as loud as the velocity that plays one.
+            note = sound.stretches[0].note
+            pinched = note.harmonic and note.harmonic_type not in NATURAL
+            sound.velocity = max(sound.velocity, guitar.softest)
+            if not pinched:
+                sound.velocity = min(sound.velocity, guitar.loudest)
+        slurs = (guitar.keys.hammer_on, guitar.keys.pull_off, guitar.keys.legato_slide)
         held: list[midi.Note] = []
+        before, silent = -1, 0
         for start, chord in sorted(chords.items()):
-            wanted = Counter(self._key(index, sound, guitar) for sound in chord)
-            if len(wanted) > 1:
+            wanted = [self._key(index, sound, guitar) for sound in chord]
+            if len({*wanted}) > 1:
                 self.log.add(ONE_KEY, index, chord[0].bar)
-            (key, _), *_ = wanted.most_common(1)
+            key = Counter(wanted).most_common(1)[0][0]
             end = max(max(sound.end for sound in chord), start + 1)
-            last = held[-1] if held and held[-1].end >= start else None
+            press = start
+            if key in slurs:
+                press = max(start - KEY_EARLY, (before + start + 1) // 2)
+                for sound, own in zip(chord, wanted, strict=True):
+                    if own == key and sound.after is not None:
+                        sound.after.end = start + min(SLUR_OVERLAP, (sound.end - start) // 2)
+            elif key is not None and silent <= start - KEY_EARLY:
+                press = start - KEY_EARLY
+            before, silent = start, max(silent, end)
+            last = held[-1] if held and held[-1].end >= press else None
             if last is not None and last.pitch == key:
                 held[-1] = replace(last, end=max(last.end, end))
                 continue
             if last is not None:
-                held[-1] = replace(last, end=start)
+                held[-1] = replace(last, end=press)
             if key is not None:
                 held.append(
                     midi.Note(
                         track=0,
                         channel=0,
                         pitch=key,
-                        start=start,
+                        start=press,
                         end=end,
                         velocity=KEY_VELOCITY,
-                        order=1,  # Before the notes it is for, which are struck at its tick.
                     )
                 )
         return held
@@ -794,10 +864,12 @@ class _Converter:
     def _key(self, index: int, sound: _Sound, guitar: Guitar) -> int | None:
         """The keyswitch of a sound's technique. Of two, it is the one that changes it more."""
         first, last = sound.stretches[0], sound.stretches[-1]
-        note, beat, keys = first.note, first.slot.beat, guitar.keys
+        note, beat, keys, after = first.note, first.slot.beat, guitar.keys, sound.after
         fast = _length(beat.rhythm) < SLOW_SLIDE
         dead = {"Down": keys.dead_note_down, "Up": keys.dead_note_up}
         strokes = {"Down": keys.stroke_down, "Up": keys.stroke_up}
+        harmonics = {"Natural": keys.natural_harmonic, "Feedback": keys.feedback_harmonic}
+        falls = after is not None and sound.pitch < after.pitch
         wanted = [
             key
             for asked, key in (
@@ -807,9 +879,15 @@ class _Converter:
                     note.palm_muted,
                     keys.palm_mute_up if beat.pick_stroke == "Up" else keys.palm_mute,
                 ),
+                (
+                    note.harmonic,
+                    harmonics.get(note.harmonic_type or "Natural", keys.pinch_harmonic),
+                ),
                 (beat.slapped, keys.slap),
                 (beat.popped, keys.pop),
                 (beat.tremolo == "1/8", keys.tremolo),
+                (after and after.stretches[-1].note.slide & 2, keys.legato_slide),
+                (sound.slurred, keys.pull_off if falls else keys.hammer_on),
                 (note.slide & 16, keys.slide_in_from_below[fast]),
                 (note.slide & 32, keys.slide_in_from_above[fast]),
                 (last.note.slide & 4, keys.slide_out_down[fast]),
@@ -821,25 +899,31 @@ class _Converter:
             wanted.append(strokes[beat.pick_stroke])
         if len(wanted) > 1:
             self.log.add(ONE_TECHNIQUE, index, sound.bar)
+        if sound.slurred and after is None:
+            self.log.add(NO_ORIGIN, index, sound.bar)
+        # A slide to the next note is heard under both, but its own note's key comes first.
+        if not wanted and last.note.slide & 2 and last.glide is not None:
+            return keys.legato_slide
         return wanted[0] if wanted else None
 
     # The pitch wheel
 
-    def _wheel(self, index: int, sounds: list[_Sound]) -> Iterator[midi.Event]:
-        """The wheel's moves. It bends the whole channel, so it follows the last struck of the
-        sounds that bend, and goes back once that one ends: at once when another still sounds,
-        or else as the next is struck, so that the end of a slide isn't heard to jump."""
+    def _wheel(self, index: int, sounds: list[_Sound], *, slides: bool) -> Iterator[midi.Event]:
+        """The wheel's moves, with the slides where no keyswitch plays them. It bends the whole
+        channel, so it follows the last struck of the sounds that bend, and goes back once that
+        one ends: at once when another still sounds, or else as the next is struck, so that the
+        end of a slide isn't heard to jump."""
         moving: list[tuple[_Sound, IntArray]] = []
         for sound in sounds:
             for stretch in sound.stretches:
                 if stretch.note.slide & 3 and stretch.glide is None:
                     self.log.add(NO_TARGET, index, stretch.slot.bar)
-            if any(map(_moves, sound.stretches)):
+            if any(_moves(stretch, slides=slides) for stretch in sound.stretches):
                 self.count((sound.end - sound.start) // WHEEL_TICKS + 2)
-                bent, wave = _bent(sound)
-                if np.abs(bent).max(initial=0) > PLAIN_WHEEL:
+                bent, wave = _bent(sound, slides=slides)
+                if np.abs(bent).max(initial=0) > WHEEL_RANGE:
                     self.log.add(WIDE_BEND, index, sound.bar)
-                steps = np.rint((bent + wave) * (8192 / PLAIN_WHEEL)).astype(np.int64)
+                steps = np.rint((bent + wave) * (8192 / WHEEL_RANGE)).astype(np.int64)
                 moving.append((sound, np.clip(steps, -8192, 8191)))
         alike = Counter((sound.start, sound.end, steps.tobytes()) for sound, steps in moving)
         in_order = sorted(sounds, key=lambda sound: sound.start)
@@ -884,9 +968,10 @@ def _bend(tick: int, step: int) -> midi.Event:
     return midi.Event(track=0, tick=tick, status=PITCH_WHEEL, data=bytes((value & 127, value >> 7)))
 
 
-def _moves(stretch: _Stretch) -> object:
+def _moves(stretch: _Stretch, *, slides: bool) -> object:
     note, beat = stretch.note, stretch.slot.beat
-    return note.bend or beat.whammy or note.vibrato or beat.vibrato_w_trem_bar or note.slide & 0x3F
+    bent = note.bend or beat.whammy or note.vibrato or beat.vibrato_w_trem_bar
+    return bent or (slides and note.slide & 0x3F)
 
 
 def _curve(curve: Curve) -> tuple[list[float], list[float]]:
@@ -901,14 +986,14 @@ def _curve(curve: Curve) -> tuple[list[float], list[float]]:
     return [*accumulate((at / 100 for at, _ in points), max)], [value / 50 for _, value in points]
 
 
-def _bent(sound: _Sound) -> tuple[FloatArray, FloatArray]:
+def _bent(sound: _Sound, *, slides: bool) -> tuple[FloatArray, FloatArray]:
     """How far a sound is bent, in semitones, at each move of the wheel: by its bends, its slides
     and the tremolo bar, and then by its vibrato."""
     ticks = np.arange(sound.start, sound.end, WHEEL_TICKS, dtype=np.float64)
     bent, wave = np.zeros(len(ticks)), np.zeros(len(ticks))
     # A bend goes on over the ties after it, until `over`, where another bend or a slide starts.
     end = over = sound.end
-    free = min(SLIDE_SEMITONES, PLAIN_WHEEL)
+    free = min(SLIDE_SEMITONES, WHEEL_RANGE)
     for place, stretch in reversed([*enumerate(sound.stretches)]):
         note, beat, start = stretch.note, stretch.slot.beat, stretch.slot.start
         slid = note.midi - sound.stretches[0].note.midi
@@ -917,14 +1002,14 @@ def _bent(sound: _Sound) -> tuple[FloatArray, FloatArray]:
             lines.append((over, *_curve(note.bend)))
         if beat.whammy is not None:
             lines.append((end, *_curve(beat.whammy)))
-        if note.slide & 48:
+        if slides and note.slide & 48:
             far = -free if note.slide & 16 else free
             lines.append((end, [0, SLIDE_SHARE], [far, 0]))
-        if note.slide & 12:
+        if slides and note.slide & 12:
             far = -free if note.slide & 4 else free
             lines.append((end, [1 - SLIDE_SHARE, 1], [0, far]))
-        if stretch.glide is not None:
-            far = min(max(slid + stretch.glide, -PLAIN_WHEEL), PLAIN_WHEEL) - slid
+        if slides and stretch.glide is not None:
+            far = min(max(slid + stretch.glide, -WHEEL_RANGE), WHEEL_RANGE) - slid
             lines.append((end, [1 - GLIDE_SHARE, 1], [0, far]))
         for until, shares, semitones in lines:
             here = slice(*np.searchsorted(ticks, (start, until)))

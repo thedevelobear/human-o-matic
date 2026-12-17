@@ -1,6 +1,6 @@
 # Odin III, a guitar played by keyswitches: notes too low to be played that choose how the others
-# are. The numbers are its own Keyswitch List's, as MIDI notes, where C-2 is 0.
-# Sources: section 4 of docs/plans/2026-12-17-guitar-pro.md.
+# are. The numbers are its own Keyswitch List's, as MIDI notes, where C-2 is 0, and the rest was
+# heard in the listening test. Sources: section 4 of docs/plans/2026-12-17-guitar-pro.md.
 
 id = "odin-iii"
 name = "Odin III"
@@ -13,6 +13,10 @@ highest = 100
 # A softer note plays a mute, and a louder one a pinch harmonic.
 softest = 35
 loudest = 126
+# A natural harmonic sounds this far above its note.
+natural_harmonic_above = 12
+# The key of each string, from the highest string to the lowest.
+strings = [108, 107, 106, 105, 104, 103, 102, 101]
 
 [keys]
 stroke_down = 25
@@ -26,6 +30,14 @@ slap = 11
 pop = 9
 pick_scrape = 19
 tremolo = 20
+natural_harmonic = 21
+pinch_harmonic = 22
+feedback_harmonic = 23
+
+# These three need the note before to sound on into theirs.
+hammer_on = 13
+pull_off = 14
+legato_slide = 18
 
 # The slow slide, then the fast one.
 slide_in_from_above = [0, 4]
