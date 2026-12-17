@@ -1,5 +1,5 @@
 {
-  "about": "The calls both runtimes make on the site's check song, built in code by tools/build_site.py, and the SHA-256 of the file the download gives: natively, by tests/test_web_site.py, and under Pyodide in Node, by tests/web/engine.test.mjs. \"$session\" is the session open_session returned. \"remap\" holds a remap's calls on the same song, which keep no session, and the SHA-256 of the file the last gives, which the remap tool writes.",
+  "about": "The calls both runtimes make on the site's check song, built in code by tools/build_site.py, and the SHA-256 of the file the download gives: natively, by tests/test_web_site.py, and under Pyodide in Node, by tests/web/engine.test.mjs. \"$session\" is the session open_session returned. \"remap\" holds a remap's calls on the same song, which keep no session, and the SHA-256 of the file the last gives, which the remap tool writes. \"gp\" holds the Guitar Pro tab's calls on a song with every technique, vibrato included, and the SHA-256 of the zip each list's last gives.",
   "song": "check-song.mid",
   "calls": [
     {"call": "open_session", "args": {"name": "check-song.mid", "from_map": "gm", "to_map": "sleep-token-ii/default"}},
@@ -19,5 +19,24 @@
       {"call": "remap", "args": {"name": "check-song.mid", "from_map": "gm", "to_map": "sleep-token-ii/default", "track": 0, "substitutions": {"crash.1.hit": "crash.2.hit"}, "download": true}}
     ],
     "sha256": "5c8b708b9aec1d9631508256862ba7f51d7baa133687df459923a84ff028e5be"
+  },
+  "gp": {
+    "song": "tests/guitarpro/techniques.gp",
+    "flows": [
+      {
+        "calls": [
+          {"call": "gp_tracks", "args": {"name": "techniques.gp"}},
+          {"call": "gp_to_midi", "args": {"name": "techniques.gp", "choices": {"0": {"instrument": "plain"}, "1": {"instrument": "gm/default"}}}},
+          {"call": "gp_to_midi", "args": {"name": "techniques.gp", "choices": {"0": {"instrument": "plain"}, "1": {"instrument": "gm/default", "substitutions": {"crash.1.choke": "crash.1.hit"}}}, "download": true}}
+        ],
+        "sha256": "94d970cfca92bf9b6d7437812319799fea105123b8f3251a0646e029ae479f11"
+      },
+      {
+        "calls": [
+          {"call": "gp_to_midi", "args": {"name": "techniques.gp", "choices": {"0": {"instrument": "odin-iii"}, "1": {"instrument": "guitar-pro/default"}}, "download": true}}
+        ],
+        "sha256": "7dc1984a96174571c3ac5709827ea2acdaebdd518ce75f21502a1aa2a66ea796"
+      }
+    ]
   }
 }
