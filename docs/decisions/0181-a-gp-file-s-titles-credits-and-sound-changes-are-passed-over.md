@@ -1,6 +1,6 @@
 # 0181. A .gp file's titles, credits and sound changes are passed over
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 Reading a `.gp` file leaves out its title, artist, album and credits, how the score looks and sounds in Guitar Pro, and a track's changes of sound in the middle of the song. It doesn't report them. Everything else it doesn't know is reported, with its track and bar.

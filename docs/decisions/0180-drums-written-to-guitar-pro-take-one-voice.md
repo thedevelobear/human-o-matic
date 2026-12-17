@@ -1,6 +1,6 @@
 # 0180. Drums written to Guitar Pro take one voice
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 A drum track written to Guitar Pro has all its notes in one voice, not the hands in one and the feet in another.

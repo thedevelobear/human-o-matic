@@ -35,7 +35,7 @@ What was decided, specifically enough to check the code against.
 | [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, M9, the agentic chat, paused after its PR 3, and M10, the Guitar Pro conversion, in progress. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. M9's PR 1 removes its feedback form, and PR 2 ports its page to React and removes the static version it describes. |
 | [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 to 3 of 7, `feat/chat-shell`, `feat/manual-react` and `feat/chat-agent`, are merged, and PR 4 waits for M10's gate; some choices still wait for the owner. |
-| [2026-12-17-guitar-pro](plans/2026-12-17-guitar-pro.md) | Active. M10, the Guitar Pro conversion, built after M9's PR 3 and before its PR 4: a tab that converts a `.gp` file to one MIDI file per track, for drum kits, Odin III or plain MIDI, and MIDI files to one `.gp` file. |
+| [2026-12-17-guitar-pro](plans/2026-12-17-guitar-pro.md) | Active. M10, the Guitar Pro conversion, built after M9's PR 3 and before its PR 4: a tab that converts a `.gp` file to one MIDI file per track, for drum kits, Odin III or plain MIDI, and MIDI files to one `.gp` file. PR 1 of 5, `feat/gp-file`, is merged, and PR 2, `feat/gp-to-midi`, is in progress. |
 
 ### Research
 | Page | Compares |
@@ -222,8 +222,8 @@ What was decided, specifically enough to check the code against.
 | [0174](decisions/0174-the-chat-s-log-messages-and-composer-are-ai-elements-parts-copied-into-site-with-streamdown-for-a-reply-s-markdown.md) | The chat's log, messages and composer are AI Elements' parts copied into site/, with streamdown for a reply's Markdown | Accepted |
 | [0175](decisions/0175-a-hook-keeps-agents-from-reading-env-files.md) | A hook keeps Claude Code's agents from reading `.env` and `.env.local` | Accepted |
 | [0176](decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md) | Guitar Pro conversion is milestone M10, built after M9, and is the only guitar logic | Accepted. Its place in the order is amended by [ADR 0177](decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md) |
-| [0177](decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md) | M10 is built after M9's PR 3 and before its PR 4 | Proposed |
-| [0178](decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md) | The blank Guitar Pro project is this app's own data, and the technique file is saved by Guitar Pro | Proposed |
-| [0179](decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md) | A Guitar Pro palm mute plays Odin III's semi-closed mute | Proposed |
-| [0180](decisions/0180-drums-written-to-guitar-pro-take-one-voice.md) | Drums written to Guitar Pro take one voice | Proposed |
-| [0181](decisions/0181-a-gp-file-s-titles-credits-and-sound-changes-are-passed-over.md) | A .gp file's titles, credits and sound changes are passed over | Proposed |
+| [0177](decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md) | M10 is built after M9's PR 3 and before its PR 4 | Accepted |
+| [0178](decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md) | The blank Guitar Pro project is this app's own data, and the technique file is saved by Guitar Pro | Accepted |
+| [0179](decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md) | A Guitar Pro palm mute plays Odin III's semi-closed mute | Accepted |
+| [0180](decisions/0180-drums-written-to-guitar-pro-take-one-voice.md) | Drums written to Guitar Pro take one voice | Accepted |
+| [0181](decisions/0181-a-gp-file-s-titles-credits-and-sound-changes-are-passed-over.md) | A .gp file's titles, credits and sound changes are passed over | Accepted |

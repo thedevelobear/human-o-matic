@@ -1,6 +1,6 @@
 # 0177. M10 is built after M9's PR 3 and before its PR 4
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 M10, the Guitar Pro conversion ([ADR 0176](0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md)), is built now. M9 pauses after its PR 3 and resumes with its PR 4 after M10's gate.
