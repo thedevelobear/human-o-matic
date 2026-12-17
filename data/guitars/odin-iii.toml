@@ -1,6 +1,6 @@
 # Odin III, a guitar played by keyswitches: notes too low to be played that choose how the others
 # are. The numbers are its own Keyswitch List's, as MIDI notes, where C-2 is 0, and the rest was
-# heard in the listening test. Sources: section 4 of docs/plans/2026-12-17-guitar-pro.md.
+# heard in the listening tests. Sources: section 4 of docs/plans/2026-12-17-guitar-pro.md.
 
 id = "odin-iii"
 name = "Odin III"
@@ -39,8 +39,9 @@ hammer_on = 13
 pull_off = 14
 legato_slide = 18
 
-# The slow slide, then the fast one.
-slide_in_from_above = [0, 4]
-slide_in_from_below = [1, 5]
-slide_out_down = [2, 6]
-slide_out_up = [3, 7]
+# The slow slide, then the fast one. The plug-in names them for the note sent: "from up" leaves it
+# upwards, and "to down" comes down to it. 0, 1, 4 and 5 were heard so. The others are inferred.
+slide_in_from_above = [2, 6]
+slide_in_from_below = [3, 7]
+slide_out_down = [1, 5]
+slide_out_up = [0, 4]
