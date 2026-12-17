@@ -693,8 +693,8 @@ KEYS: dict[str, tuple[int | None, list[tuple[int, int]], str | None]] = {
     "dead note": (33, [(0, BAR)], None),
     "hammer-on": (13, [(840, 1920)], None),
     "pull-off": (14, [(840, 1920)], None),
-    "tapping": (None, [], "no note before"),
-    "left-hand tapping": (None, [], "no note before"),
+    "tapping": (None, [], "no other pitch before"),
+    "left-hand tapping": (None, [], "no other pitch before"),
     "legato slide": (18, [(840, 1920)], None),
     "shift slide": (7, [(960, 1920)], None),
     "slide in from below": (3, HALF, None),
@@ -824,6 +824,28 @@ def test_the_fastest_tremolo_is_written_out_where_another_note_is_struck_or_tied
     assert keys == []
     assert [n[1:3] for n in played[-2:]] == [(1680, 1800), (1800, BAR)]
     assert said == []
+
+
+@pytest.mark.parametrize(
+    "technique", [{"slide": 64}, {"slide": 16}, {"muted": True}, {"palm_muted": True}]
+)
+def test_a_technique_that_starts_on_a_tied_note_is_listed(technique: dict[str, Any]) -> None:
+    """A keyswitch does nothing to a note that already sounds. One the note has from its start
+    goes on."""
+    for first, listed in (({}, [module.TIED_TECHNIQUE]), (technique, [])):
+        tied = beat("Half", note(2, 7, tie_destination=True, **technique))
+        read = guitar(beat("Half", note(2, 7, tie_origin=True, **first)), tied)
+        _, played, said = through_odin(read)
+        assert [n[1:3] for n in played] == [(0, BAR)]
+        assert said == (listed if technique != {"slide": 16} else [module.TIED_TECHNIQUE])
+
+
+def test_a_note_hammered_onto_its_own_pitch_is_picked_and_listed() -> None:
+    hammered = beat("Half", note(2, 5, hopo_destination=True))
+    keys, played, said = through_odin(guitar(beat("Half", note(2, 5, hopo_origin=True)), hammered))
+    assert keys == []
+    assert [n[1:3] for n in played] == [(0, 1920), (1920, BAR)]
+    assert said == [module.NO_ORIGIN]
 
 
 @pytest.mark.parametrize(

@@ -406,7 +406,8 @@ WIDE_BEND = "A bend stops at the end of the pitch wheel's range"
 ONE_TECHNIQUE = "A note has two techniques and plays one"
 ONE_KEY = "A chord's notes have different techniques and play one"
 SHIFT_SLIDE = "A shift slide isn't played: the next note has a technique of its own"
-NO_ORIGIN = "A hammered or tapped note with no note before it on its string is picked"
+NO_ORIGIN = "A hammered or tapped note with no other pitch before it on its string is picked"
+TIED_TECHNIQUE = "A technique that starts on a tied note isn't played: the note already sounds"
 SHARED_WHEEL = "The pitch wheel bends every note at once: notes that sound together aren't exact"
 
 type _Test = Callable[[Beat, Note], object]
@@ -511,6 +512,14 @@ def _clip(sound: _Sound) -> None:
         share = STACCATISSIMO if last.note.accent & 2 else STACCATO
         begin = max(last.slot.start, sound.start)
         sound.end = begin + round((sound.end - begin) * share)
+
+
+def _starts_late(held: _Sound, note: Note, beat: Beat) -> bool:
+    """Whether a tied note asks for a technique that only a strike of its own would play."""
+    first = held.stretches[0]
+    had = _struck_as(first.note, first.slot.beat)
+    asked = zip(_struck_as(note, beat), had, strict=True)
+    return bool(note.slide & 48) or any(now and not then for now, then in asked)
 
 
 def _one_by_one(sounds: list[_Sound]) -> Iterator[_Sound]:
@@ -758,6 +767,8 @@ class _Converter:
                 held = held or before.get(string)
                 joined = held is not None and self._joined(index, held, note, plain=plain)
                 if held is not None and joined and not again:
+                    if guitar is not None and _starts_late(held, note, beat):
+                        self.log.add(TIED_TECHNIQUE, index, bar)
                     held.stretches.append(_Stretch(note, slot))
                     held.end = slot.end
                     current[string] = current[string, note.midi] = held
@@ -952,6 +963,7 @@ class _Converter:
         strokes = {"Down": keys.stroke_down, "Up": keys.stroke_up}
         harmonics = {"Natural": keys.natural_harmonic, "Feedback": keys.feedback_harmonic}
         falls = after is not None and sound.pitch < after.pitch
+        slurred = sound.slurred and after is not None and sound.pitch != after.pitch
         struck_as = (
             keys.pick_scrape,
             dead.get(beat.pick_stroke or "", keys.dead_note),
@@ -966,7 +978,7 @@ class _Converter:
                 *zip(_struck_as(note, beat), struck_as, strict=True),
                 (sound.picked, keys.tremolo),
                 (origin & 2, keys.legato_slide),
-                (sound.slurred and after, keys.pull_off if falls else keys.hammer_on),
+                (slurred, keys.pull_off if falls else keys.hammer_on),
                 (note.slide & 16, keys.slide_in_from_below[fast]),
                 (note.slide & 32, keys.slide_in_from_above[fast]),
                 (slide_out & 4, keys.slide_out_down[fast]),
@@ -978,7 +990,7 @@ class _Converter:
             wanted.append(strokes[beat.pick_stroke])
         if len(wanted) > 1:
             self.log.add(ONE_TECHNIQUE, index, sound.bar)
-        if sound.slurred and after is None:
+        if sound.slurred and not slurred:
             self.log.add(NO_ORIGIN, index, sound.bar)
         if origin & 1 and not origin & 2:
             # It is heard as the next note slid into, from the side it comes from.
