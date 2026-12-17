@@ -1,6 +1,7 @@
 """A `.gp` song as MIDI files. Each technique is read from `tests/guitarpro/techniques.gp`, which
 Guitar Pro itself saved, and each tick is counted at 960 to a quarter."""
 
+import contextlib
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
@@ -34,11 +35,13 @@ from human_o_matic.guitarpro.gpif import (
     Tempo,
     read_gp,
 )
+from human_o_matic.guitarpro.guitars import guitars
 from human_o_matic.guitarpro.to_midi import Change, Choice, Drums, harmonic_pitch, to_midi
 from human_o_matic.maps.loader import built_in_maps, find_kit
 from human_o_matic.midi.io import MidiSong, parse_midi
 from human_o_matic.midi.tempo import META_TEMPO, META_TIME_SIGNATURE
 from human_o_matic.normalize.answers import AnswerError
+from midi_files import messages
 from test_gp_file import songs
 
 PRIVATE_GP = Path(__file__).resolve().parents[1] / "private" / "gp"
@@ -584,6 +587,196 @@ def test_a_tied_drum_is_struck_once_and_one_with_no_number_is_listed() -> None:
     assert [change.what for change in out.changes] == [module.NO_DRUM]
 
 
+# Odin III
+
+ODIN = guitars()["odin-iii"]
+KEYS: dict[str, tuple[list[tuple[int, int, int]], str | None]] = {
+    "palm mute": ([(28, 0, BAR)], None),
+    "dead note": ([(33, 0, BAR)], None),
+    "pick stroke down, up": ([(25, 0, 1920), (26, 1920, BAR)], None),
+    "slide out downwards": ([(2, 0, 1920)], None),
+    "slide out upwards": ([(3, 0, 1920)], None),
+    "slide in from below": ([(1, 0, 1920)], None),
+    "slide in from above": ([(0, 0, 1920)], None),
+    "pick scrape down": ([(19, 0, 1920)], None),
+    "pick scrape up": ([(19, 0, 1920)], None),
+    "tremolo picking at each speed": ([(20, 1920, 2880)], None),
+    "grace note on the beat": ([], None),
+    "brush down, up": ([], None),
+    "arpeggio down, up": ([], None),
+    "rasgueado": ([], "rasgueado"),
+    "slap": ([(11, 0, 1920)], None),
+    "pop": ([(9, 0, 1920)], None),
+    "let ring": ([], None),
+    "staccato": ([], None),
+    "ghost note, accent, heavy accent": ([], None),
+    "ppp to fff": ([], None),
+    "crescendo": ([], None),
+    "decrescendo": ([], None),
+    "wah open, closed": ([], "wah"),
+    "golpe finger, thumb": ([], "golpe"),
+    "fade in, fade out, volume swell": ([], "fade"),
+    "dotted quarter, triplet, tie": ([], None),
+    "the end of the tie": ([], None),
+}
+"""The keys held in each bar, and what is listed. The techniques that wait for the listening test
+aren't here."""
+WAITING = {
+    "hammer-on": "hammer-on",
+    "pull-off": "hammer-on",
+    "tapping": "hammer-on",
+    "left-hand tapping": "hammer-on",
+    "legato slide": "slide",
+    "shift slide": "slide",
+    "bend": "bend",
+    "bend and release": "bend",
+    "pre-bend": "bend",
+    "pre-bend and release": "bend",
+    "tremolo bar dip": "tremolo bar",
+    "tremolo bar dive": "tremolo bar",
+    "slight vibrato": "vibrato",
+    "wide vibrato": "vibrato",
+    "slight tremolo bar vibrato": "vibrato",
+    "wide tremolo bar vibrato": "vibrato",
+    "natural harmonic": "harmonic",
+    "artificial harmonic": "harmonic",
+    "pinch harmonic": "harmonic",
+    "tap harmonic": "harmonic",
+    "semi harmonic": "harmonic",
+    "feedback harmonic": "harmonic",
+    "trill": "trill",
+}
+"""What each is listed as until then."""
+
+
+def through_odin(read: Song) -> tuple[Played, Played, list[str]]:
+    """The first track's keys and its notes, from the start of the song, and what was listed."""
+    out = to_midi(read, {0: ODIN})
+    notes = [(n.pitch, n.start, n.end, n.velocity) for n in parse_midi(out.files[0]).notes]
+    keys = [n for n in notes if n[0] < ODIN.lowest]
+    return keys, [n for n in notes if n not in keys], [change.what for change in out.changes]
+
+
+def test_every_technique_is_settled_or_waits_for_the_listening_test() -> None:
+    assert KEYS.keys() | WAITING.keys() | {"grace note before the beat"} == GUITAR_TECHNIQUES.keys()
+
+
+@pytest.mark.parametrize("name", GUITAR_TECHNIQUES)
+def test_odin_iii_holds_each_technique_s_key(
+    name: str, techniques: tuple[MidiSong, tuple[Change, ...]]
+) -> None:
+    """And plays the rest as plain MIDI does, an octave up, within its velocities."""
+    number = list(GUITAR_TECHNIQUES).index(name)
+    out = to_midi(TECHNIQUES, {0: ODIN})
+    played = in_bar(parse_midi(out.files[0]), number)
+    held, listed = KEYS.get(name, ([], WAITING.get(name)))
+    assert [n[:3] for n in played if n[0] < ODIN.lowest] == held
+    assert {n[3] for n in played if n[0] < ODIN.lowest} <= {module.KEY_VELOCITY}
+    if name in KEYS and not name.startswith("tremolo"):
+        expected = in_bar(techniques[0], number)
+        assert [n for n in played if n[0] >= ODIN.lowest] == [
+            (pitch + 12, start, end, min(max(velocity, 35), 126))
+            for pitch, start, end, velocity in expected
+        ]
+    said = [change.what for change in out.changes if number in change.bars]
+    assert len(said) == (listed is not None)
+    assert all(listed is not None and listed in what for what in said)
+
+
+def test_odin_iii_picks_the_fastest_tremolo_itself() -> None:
+    picked = [beat("Quarter", note(2, 7), tremolo=speed) for speed in ("1/4", "1/8")]
+    keys, played, _ = through_odin(guitar(*picked, beat("Half")))
+    assert keys == [(20, 960, 1920, 100)]
+    assert [n[1] for n in played] == [0, 240, 480, 720, 960]
+
+
+@pytest.mark.parametrize(
+    ("technique", "key"),
+    [
+        ({"palm_muted": True}, {"Down": 28, "Up": 29}),
+        ({"muted": True}, {"Down": 34, "Up": 35}),
+    ],
+)
+def test_a_mute_s_key_has_its_stroke(technique: dict[str, Any], key: dict[str, int]) -> None:
+    for stroke, held in key.items():
+        keys, _, said = through_odin(
+            guitar(beat("Whole", note(2, 7, **technique), pick_stroke=stroke))
+        )
+        assert [n[0] for n in keys] == [held]
+        assert said == []
+
+
+@pytest.mark.parametrize(("slide", "key"), [(4, 6), (8, 7), (16, 5), (32, 4)])
+def test_a_slide_shorter_than_a_quarter_is_the_fast_one(slide: int, key: int) -> None:
+    keys, _, _ = through_odin(guitar(beat("Eighth", note(2, 7, slide=slide)), beat("Half")))
+    assert keys == [(key, 0, 480, 100)]
+
+
+def test_a_key_is_struck_before_its_notes_and_let_go_before_the_next_without_it() -> None:
+    muted = beat("Quarter", note(0, 0, palm_muted=True, let_ring=True))
+    data = to_midi(guitar(muted, beat("Half", note(1, 0))), {0: ODIN}).files[0]
+    (timed,) = messages(data)
+    sounds = [(tick, raw[0] & 0xF0, raw[1]) for tick, raw in timed if raw[0] < 0xF0]
+    assert sounds == [
+        (0, 0x90, 28),
+        (0, 0x90, 52),
+        (960, 0x80, 28),
+        (960, 0x90, 57),
+        (2880, 0x80, 52),
+        (2880, 0x80, 57),
+    ]
+
+
+def test_notes_that_ask_for_two_techniques_play_one_and_are_listed() -> None:
+    _, _, said = through_odin(guitar(beat("Whole", note(2, 7, slide=16 + 4))))
+    assert said == [module.ONE_TECHNIQUE]
+    dead = [note(string, 0, muted=True) for string in (0, 1)]
+    keys, _, said = through_odin(guitar(beat("Whole", *dead, note(2, 2))))
+    assert [n[0] for n in keys] == [33]
+    assert said == [module.ONE_KEY]
+
+
+@pytest.mark.parametrize(("pitch", "plays"), [(23, False), (24, True), (88, True), (89, False)])
+def test_a_note_odin_iii_would_take_for_a_key_is_refused_by_bar(pitch: int, plays: bool) -> None:
+    """Its keyswitches are up to 35 and its string keys from 101, an octave above the pitch."""
+    read = guitar(then=(bar(beat("Whole", note(0, 0, (pitch,)))),))
+    if plays:
+        assert through_odin(read)[1] == [(pitch + 12, BAR, 2 * BAR, 95)]
+        return
+    with pytest.raises(GpFileError, match="Odin III can't play a note in bar 2 of Guitar"):
+        to_midi(read, {0: ODIN})
+
+
+@given(read=songs())
+def test_no_note_odin_iii_plays_is_a_key_or_changes_its_technique(read: Song) -> None:
+    for index in range(len(read.tracks)):
+        with contextlib.suppress(GpFileError):
+            out = to_midi(read, {index: ODIN})
+            assert out == to_midi(read, {index: ODIN})
+            midi = parse_midi(out.files[index])
+            well_formed(midi)
+            keys = {*(key for _, key in _keys())}
+            for n in midi.notes:
+                assert (n.pitch in keys and n.velocity == 100) or (
+                    36 <= n.pitch <= 100 and 35 <= n.velocity <= 126
+                )
+
+
+def _keys() -> list[tuple[str, int]]:
+    """Every key in the guitar's data."""
+    return [
+        (name, key)
+        for name, value in ODIN.keys.model_dump().items()
+        for key in (value if isinstance(value, tuple) else (value,))
+    ]
+
+
+def test_no_two_techniques_share_a_key() -> None:
+    keys = _keys()
+    assert len({key for _, key in keys}) == len(keys)
+    assert all(key < ODIN.lowest for _, key in keys)
+
+
 # The choices and the limits
 
 
@@ -593,7 +786,8 @@ def test_a_track_with_no_choice_is_skipped() -> None:
 
 
 @pytest.mark.parametrize(
-    "choices", [{2: "plain"}, {-1: "plain"}, {1: "plain"}, {0: Drums(kit=find_kit("guitar-pro"))}]
+    "choices",
+    [{2: "plain"}, {-1: "plain"}, {1: "plain"}, {1: ODIN}, {0: Drums(kit=find_kit("guitar-pro"))}],
 )
 def test_a_choice_that_fits_no_track_is_an_error(choices: Mapping[int, Choice]) -> None:
     with pytest.raises(ValueError, match="track"):
@@ -654,16 +848,18 @@ def _voices(bars: tuple[Bar, ...]) -> list[tuple[Beat, ...]]:
 
 @pytest.mark.private
 def test_real_files_become_midi() -> None:
-    """Every track, and every file ends together."""
+    """Every track, the electric guitars through Odin III, and every file ends together."""
     files = sorted(PRIVATE_GP.glob("*.gp"))
     if not files:
         pytest.skip("no .gp files in private/gp/")
-    kit = Drums(kit=find_kit("guitar-pro"))
+    players: dict[str, Choice] = {
+        "drumKit": Drums(kit=find_kit("guitar-pro")),
+        "electricGuitar": ODIN,
+    }
     for place, path in enumerate(files):
         read, _ = read_gp(path.read_bytes())
         choices: dict[int, Choice] = {
-            index: kit if each.instrument == "drumKit" else "plain"
-            for index, each in enumerate(read.tracks)
+            index: players.get(each.instrument, "plain") for index, each in enumerate(read.tracks)
         }
         out = to_midi(read, choices)
         assert out == to_midi(read, choices), f"file {place}"
