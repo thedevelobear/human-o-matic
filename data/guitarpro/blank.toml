@@ -1,5 +1,5 @@
 # What a `.gp` file this app writes holds beside the music: Guitar Pro needs it, and the app has no
-# use for it. The names are Guitar Pro's own, from alphaTab's description of the format
+# use for it. The names are Guitar Pro's own, from alphaTab's source code and from real files
 # (docs/plans/2026-12-17-guitar-pro.md, section 10). `guitarpro/gpif.py` fills the `$` fields.
 
 # The score's page and layout settings, with no text on the page.
@@ -109,7 +109,8 @@ staff = """
 """
 
 # Guitar Pro's drum kit, in its order: a drum note names its sound by its place in this list,
-# counted from 0. The list is kept as facts of the format, from alphaTab's description of it.
+# counted from 0. The list was taken from alphaTab's source code, and is kept as facts of the
+# format.
 drums = [
   # element, type, soundbank, sound, staff line, noteheads, symbol's place, symbol, MIDI number in,
   # RSE sound, MIDI number out

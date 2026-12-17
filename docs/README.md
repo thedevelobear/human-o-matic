@@ -226,3 +226,4 @@ What was decided, specifically enough to check the code against.
 | [0178](decisions/0178-the-blank-guitar-pro-project-is-this-app-s-own-data-and-the-technique-file-is-saved-by-guitar-pro.md) | The blank Guitar Pro project is this app's own data, and the technique file is saved by Guitar Pro | Proposed |
 | [0179](decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md) | A Guitar Pro palm mute plays Odin III's semi-closed mute | Proposed |
 | [0180](decisions/0180-drums-written-to-guitar-pro-take-one-voice.md) | Drums written to Guitar Pro take one voice | Proposed |
+| [0181](decisions/0181-a-gp-file-s-titles-credits-and-sound-changes-are-passed-over.md) | A .gp file's titles, credits and sound changes are passed over | Proposed |
