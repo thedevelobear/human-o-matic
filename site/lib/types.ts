@@ -60,6 +60,8 @@ export interface Section {
   group: string;
   name: string;
   plays: string;
+  /** Its most typical bar, which a silent section hasn't. */
+  pattern: { lines: string[] } | null;
   take: number;
   questions: string[];
   controls: Controls;

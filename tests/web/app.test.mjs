@@ -5,7 +5,6 @@
 // `site/` run first.
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
 import { get } from "node:http";
 import { join, relative } from "node:path";
@@ -13,36 +12,19 @@ import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-const app = new URL("../../site/", import.meta.url);
+import { app, startApp } from "./start.mjs";
+
 const engine = new URL("public/engine/", app);
 
 let server;
 let origin;
 
 before(async () => {
-  const next = fileURLToPath(new URL("node_modules/next/dist/bin/next", app));
-  server = spawn(process.execPath, [next, "start", "-H", "127.0.0.1", "-p", "0"], {
-    cwd: fileURLToPath(app),
-    env: { ...process.env, NEXT_TELEMETRY_DISABLED: "1" },
-  });
-  let said = "";
-  origin = await new Promise((resolve, reject) => {
-    const hear = (data) => {
-      said += data;
-      const [url] = said.match(/http:\/\/127\.0\.0\.1:\d+/) ?? [];
-      if (url && said.includes("Ready")) {
-        resolve(url);
-      }
-    };
-    server.stdout.on("data", hear);
-    server.stderr.on("data", hear);
-    server.on("exit", () =>
-      reject(new Error(`the app didn't start: run \`pnpm install\` and \`pnpm run build\` in site/ first\n${said}`)),
-    );
-  });
+  server = await startApp();
+  origin = server.origin;
 });
 
-after(() => server.kill());
+after(() => server.stop());
 
 /** A path's status, its body, and its headers as sent, each `[name, value]`, one twice if it is. */
 function served(path) {
@@ -304,6 +286,34 @@ test("the mode chooser links both modes and loads nothing of the engine", async 
   assert.ok(loaded.length > 3 && loaded.some((url) => url.endsWith(".js")));
   for (const [at, text] of [html, ...texts].entries()) {
     assert.doesNotMatch(text, /pyodide|engine\.json|engine\.js|\.whl|app\.zip|worker\.js/i, ["/", ...loaded][at]);
+  }
+});
+
+test("the agentic mode says where what is typed goes, and its log is announced by a line of its own", async () => {
+  // The log is silent, so a reply isn't read out word by word: the polite line has it once it is whole.
+  const html = (await served("/chat/")).body.toString();
+  const elements = elementsOf(html);
+  const log = elements.find(({ at }) => at.role === "log");
+  const files = elements.filter(({ tag, at }) => tag === "input" && at.type === "file");
+
+  assert.deepEqual([log.at["aria-live"], log.at["aria-busy"], log.at["aria-label"]], ["off", "false", "Messages"]);
+  // What scrolls is a region that the keyboard reaches.
+  assert.ok(log.within.some(({ at }) => at.role === "region" && at["aria-label"] === "The conversation" && at.tabindex === "0"));
+  assert.ok(elements.some(({ at }) => at["aria-live"] === "polite" && at.class === "sr-only"));
+  assert.equal(files.length, 1);
+  for (const path of ["/", "/chat/"]) {
+    const text = (await served(path)).body.toString();
+    assert.match(text, /What you type goes to an AI provider, which may train on it/);
+    assert.match(text, /MIDI file stays on your computer/);
+    assert.doesNotMatch(text, /ready yet/i);
+  }
+});
+
+test("`pnpm start` and `pnpm dev` listen on this computer alone, where the chat spends the owner's key", async () => {
+  const { scripts } = JSON.parse(await readFile(new URL("package.json", app), "utf8"));
+
+  for (const name of ["start", "dev"]) {
+    assert.match(scripts[name], /next \w+ -H 127\.0\.0\.1$/, name);
   }
 });
 

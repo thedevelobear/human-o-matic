@@ -36,9 +36,9 @@ Agent:  Taking that as maximum energy, tight, little light and shade: kick about
 - **Repeatable.** The same session and seed always give the same file. Another seed plays another take of the song, and another take of a section leaves the other sections as they were.
 - **Creative mode, off by default.** It lets a section add ghost notes, cymbals where it has few, a fill into the next section where it has none, flams, rimshots and chokes, only on drums the section plays. The agent turns it on only when you ask for notes the song lacks. Otherwise no note is added.
 
-The same engine also runs as a website, entirely in the browser: the page asks the questions itself, and your MIDI file never leaves your computer.
+The same engine also runs as a website, entirely in the browser: the page asks the questions itself, and your MIDI file never leaves your computer. A chat for it, with an AI assistant that asks them and waits for your OK before each change, is being built, and runs only locally so far.
 
-Not included: a DAW bridge or a built-in LLM. The connected agent, or the page, asks the questions, so there is no API key. A chat for the website, with an assistant that asks them, is being built. There is no live preview: you listen by dragging the exported MIDI file into the DAW. No piano or guitar.
+Not included: a DAW bridge or a built-in LLM. The connected agent, or the page, asks the questions, so there is no API key. Only the website's chat has a model, and a key on its server. There is no live preview: you listen by dragging the exported MIDI file into the DAW. No piano or guitar.
 
 ## Install
 Needs [uv](https://docs.astral.sh/uv/), which provides Python 3.12, and Claude Code. The commands assume the checkout is at `~/Projects/human-o-matic`.
@@ -106,6 +106,15 @@ pnpm install --frozen-lockfile
 pnpm run build
 pnpm start                                  # http://localhost:3000
 ```
+
+The chat needs a model on [Vercel AI Gateway](https://vercel.com/ai-gateway) and a key to it, in `site/.env.local`, which git ignores, before `pnpm start`:
+
+```sh
+CHAT_MODEL=alibaba/qwen3.7-flash
+AI_GATEWAY_API_KEY=your-key
+```
+
+The gateway's monthly free credit covers it, once the Vercel account has a payment method. Buy no credits, since that ends the free credit, and leave auto top-up off.
 
 With the app built, `node --test tests/web/`, from the repository's root, runs the website's tests.
 

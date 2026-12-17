@@ -1,4 +1,4 @@
-import { CARD, HEADING, MAIN, Page, SECONDARY } from "../components/Page";
+import { CARD, HEADING, MAIN, Page } from "../components/Page";
 
 /** The mode chooser (ADR 0158). It loads nothing of the engine. */
 export default function Chooser() {
@@ -20,14 +20,14 @@ export default function Chooser() {
         </section>
         <section aria-labelledby="agentic" className={`${CARD} flex flex-col items-start gap-4`}>
           <h3 id="agentic" className="font-display text-xl sm:text-2xl font-bold">
-            Agentic <span className="badge">Not ready yet</span>
+            Agentic
           </h3>
           <p className="grow">
-            The plan is a chat: you tell an assistant the feel you want, in your own words, and it asks, proposes each
-            change and waits for your OK. What you type would go to an AI provider, which may train on it.
+            Tell an assistant the feel you want, in your own words. It asks, proposes each change and waits for your OK.
+            What you type goes to an AI provider, which may train on it.
           </p>
-          <a href="/chat/" className={SECONDARY}>
-            About the agentic mode
+          <a href="/chat/" className={MAIN}>
+            Talk it through
           </a>
         </section>
       </div>

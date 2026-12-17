@@ -8,12 +8,11 @@ import { barsLabel, conversionLines, creativeLines, remapLines } from "../../lib
 import type { Option, Section } from "../../lib/types";
 import { Mascot } from "../Mascot";
 import { Brand, CARD, HEADING, MAIN, SECONDARY } from "../Page";
-import { Fields } from "./Fields";
 import { Modal, QUIET } from "./Modal";
+import { Requests } from "./Requests";
 import { RoundCard } from "./RoundCard";
 import { Next, STEP_ICONS, Sparkle, Star, TAB_ICONS, Trash } from "./icons";
 import {
-  type Asked,
   type Drawn,
   type Page,
   STEPS,
@@ -652,28 +651,6 @@ function KitPickers(props: { ids: [string, string]; tab: TabName; manual: Return
       {picker(ids[1], "to_map", "Which drum instrument will play it?", "to", kits.to)}
     </>
   );
-}
-
-/** Each open request's message and form, its inputs drawn afresh each time. */
-function Requests(props: {
-  asked: Asked;
-  prefix: string;
-  onChange: (name: string, value: string | boolean) => void;
-  onKits: () => void;
-}) {
-  const { asked, prefix, onChange, onKits } = props;
-  return asked.forms.map(({ message, fields }, index) => (
-    <div key={`${asked.at}-${index}`} className="request">
-      <p>{message}</p>
-      <Fields
-        fields={fields}
-        prefix={`${prefix}-${index}`}
-        values={asked.values}
-        onChange={onChange}
-        onButton={onKits}
-      />
-    </div>
-  ));
 }
 
 /** A round as drawn, anew each time. */

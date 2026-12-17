@@ -231,6 +231,8 @@ def test_a_ramp_plays_over_its_bars_into_a_higher_next_section_that_plays_and_is
         if target <= begin:
             assert ramp is None
             continue
+        # A gap a few floats wide, such as from 0 to 5e-324, has no room for a step between.
+        assume(target - begin > 1e-9)
         assert ramp is not None
         assert ramp.bar == section.end - bars
         assert len(ramp.energies) == bars

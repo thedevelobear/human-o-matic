@@ -1,6 +1,6 @@
 # 0175. A hook keeps Claude Code's agents from reading `.env` and `.env.local`
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 
 - `.claude/settings.json` registers a `PreToolUse` hook, `.claude/hooks/deny_env_reads.py`, for Read, Edit, Grep and Bash, whose hooks Claude Code also runs on Monitor's commands. It blocks a call whose path, glob or command names a file called exactly `.env` or `.env.local`, in any folder and any letter case, and tells the agent why. It applies to the orchestrator, to subagents and to sessions in panes.

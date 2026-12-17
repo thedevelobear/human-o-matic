@@ -16,6 +16,14 @@
   --font-display: var(--font-fredoka), sans-serif;
   --font-sans: var(--font-space-grotesk), sans-serif;
   --font-mono: var(--font-space-mono), monospace;
+  /* The site's palette under the names that shadcn/ui's parts use. */
+  --color-background: var(--color-cream);
+  --color-foreground: var(--color-ink);
+  --color-primary: var(--sunset-orange);
+  --color-primary-foreground: var(--color-ink);
+  --color-muted: var(--color-parchment);
+  --color-muted-foreground: var(--ink-muted);
+  --color-input: var(--color-ink);
 }
 
 @layer base {
@@ -71,6 +79,11 @@ body :focus-visible {
 /* A heading the page moves focus to as it shows its step or group, focused only by script, so
    it has no ring. */
 body [tabindex="-1"]:focus {
+  outline: none;
+}
+
+/* The chat's message field has none either: its caret shows the focus. */
+#say:focus-visible {
   outline: none;
 }
 
@@ -301,6 +314,120 @@ body .secondary:disabled {
   list-style: disc;
   font-family: var(--font-mono);
   font-size: 0.8125rem;
+}
+
+/* The chat. A button of it that a finger hits is at least 44 px tall. */
+
+body .tall {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  white-space: normal;
+}
+
+body .tall:disabled {
+  background: var(--color-parchment);
+  border-style: dashed;
+  box-shadow: none;
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* What a line of the conversation opens or does, as text, a line that opens with its marker beside
+   its lines and not under it. */
+body [role="log"] summary {
+  margin-left: 1.25rem;
+  list-style-position: outside;
+  cursor: pointer;
+}
+
+.text-btn {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 4px;
+}
+
+.text-btn:disabled {
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+/* At least 44 px tall for a finger, whatever its lines. */
+@media (pointer: coarse) {
+  body [role="log"] summary,
+  .text-btn {
+    padding-block: calc((2.75rem - 1lh) / 2);
+  }
+
+  body [role="log"] .field :is(input:not([type="checkbox"], [type="radio"]), select) {
+    min-height: 2.75rem;
+  }
+}
+
+/* A reply of the assistant's, drawn from its Markdown. */
+.reply > * + * {
+  margin-top: 0.75rem;
+}
+
+.reply :is(ul, ol) {
+  padding-left: 1.5rem;
+  list-style: disc;
+}
+
+.reply ol {
+  list-style: decimal;
+}
+
+.reply h3 {
+  font-weight: 700;
+}
+
+.reply :is(code, pre) {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+}
+
+/* Wider than a phone, these scroll by themselves. */
+.reply :is(pre, table) {
+  display: block;
+  overflow-x: auto;
+}
+
+.reply :is(th, td) {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--color-ink);
+}
+
+/* "Change mode" and "Delete my file now": a popover on a phone, and in the header where it is
+   wide enough, whatever the browser's own rules for a closed popover. */
+#chat-menu:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: auto;
+  padding: 1.25rem;
+  border: 2.5px solid var(--color-ink);
+  border-radius: 1rem;
+  background: var(--color-cream);
+}
+
+@media (min-width: 40rem) {
+  body .menu {
+    display: none;
+  }
+
+  body #chat-menu {
+    display: flex;
+    position: static;
+    flex-direction: row;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    overflow: visible;
+  }
 }
 
 /* The forms' fields. */
@@ -623,7 +750,7 @@ body main legend {
   background: linear-gradient(125deg, var(--soft-1) 0%, var(--soft-2) 52%, var(--soft-3) 100%);
 }
 
-/* A badge: "Not ready yet" on a mode, "Manual" on "Set it by hand", "New" on a question that has just come up. */
+/* A badge: "Manual" on "Set it by hand", "New" on a question that has just come up. */
 .badge {
   display: inline-block;
   padding: 0.25rem 0.625rem;
