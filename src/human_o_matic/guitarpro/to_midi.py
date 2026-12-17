@@ -380,6 +380,8 @@ class _Sound:
     """The sound that ends on its string as it starts."""
     slurred: bool = False
     """It is hammered on, pulled off or tapped."""
+    picked: bool = False
+    """The guitar picks its tremolo itself, as the tremolo's keyswitch asks."""
 
     @property
     def bar(self) -> int:
@@ -431,6 +433,13 @@ PLAIN_UNPLAYED: tuple[tuple[str, _Test], ...] = (
 
 NATURAL = (None, "Natural")
 """The kinds of harmonic that are on the open string."""
+
+
+def _struck_as(note: Note, beat: Beat) -> tuple[object, ...]:
+    """The techniques whose keyswitches win over a tremolo's, and which a note has from its start:
+    the one that changes it most comes first."""
+    slide, palm = note.slide & 192, note.palm_muted
+    return slide, note.muted, palm, note.harmonic, beat.slapped, beat.popped
 
 
 def harmonic_pitch(note: Note) -> int:
@@ -694,6 +703,8 @@ class _Converter:
                 self._voice(index, staff, place, choice, found, ringing)
             _ring(found, ringing)
             sounds += found
+        if isinstance(choice, Guitar):
+            self._write_out(index, sounds)
         for sound in sounds:
             _clip(sound)
         return sounds
@@ -741,9 +752,7 @@ class _Converter:
                 elif note.harmonic and note.harmonic_type in NATURAL and guitar is not None:
                     pitch = harmonic_pitch(note) - guitar.natural_harmonic_above
                 string = -1 - pitch if drums or note.string is None else note.string
-                # A guitar picks the fastest tremolo itself, as its keyswitch asks.
-                picked = beat.tremolo is not None and (drums or plain or beat.tremolo != "1/8")
-                again = picked or note.trill is not None
+                again = beat.tremolo is not None or note.trill is not None
                 # A tie goes on from its own pitch, where its string has two.
                 held = before.get((string, note.midi)) if note.tie_destination else None
                 held = held or before.get(string)
@@ -765,10 +774,13 @@ class _Converter:
                     number=0 if note.string is None else len(staff.tuning) - note.string,
                     after=held,
                     slurred=note.hopo_destination or note.tapped or note.left_hand_tapped,
+                    picked=guitar is not None
+                    and (beat.tremolo, note.trill) == ("1/8", None)
+                    and not any(_struck_as(note, beat)),
                 )
                 current[string] = current[string, note.midi] = sound
                 sounds.append(sound)
-                if again:
+                if again and not sound.picked:
                     self._strike_again(index, sound)
                 else:
                     struck.append(sound)
@@ -793,6 +805,24 @@ class _Converter:
                 return True
         return note.tie_destination and steps == 0
 
+    def _write_out(self, index: int, sounds: list[_Sound]) -> None:
+        """Write out the tremolos a guitar would pick itself, where its keyswitch would end too
+        soon, as another note is struck meanwhile, or too late, as the note sounds on without it."""
+        others = sorted(at for s in sounds if not s.picked for at in (s.start, *s.cuts))
+        group: list[_Sound] = []
+        end = 0
+        for sound in [*sorted((s for s in sounds if s.picked), key=lambda s: s.start), None]:
+            if group and (sound is None or sound.start >= end):
+                struck = bisect_left(others, end) > bisect_left(others, group[0].start)
+                if struck or any(each.end > each.stretches[0].slot.end for each in group):
+                    for each in group:
+                        each.picked = False
+                        self._strike_again(index, each)
+                group = []
+            if sound is not None:
+                group.append(sound)
+                end = max(end, sound.end)
+
     def _strike_again(self, index: int, sound: _Sound) -> None:
         """Write out a trill, or tremolo picking, whose strokes halve a quarter's length or the
         note's own, whichever is shorter, once for each."""
@@ -806,7 +836,7 @@ class _Converter:
             rhythm = slot.beat.rhythm
             value = min(NOTE_VALUES[rhythm.note_value], Fraction(1)) * _tuplet(rhythm)
             size = float(value * Fraction(slot.beat.tremolo) * PPQ)
-        strikes = max(round((sound.end - sound.start) / size), 1)
+        strikes = max(round((slot.end - sound.start) / size), 1)
         self.count(strikes)
         sound.cuts = tuple(sound.start + round(place * size) for place in range(1, strikes))
 
@@ -922,22 +952,19 @@ class _Converter:
         strokes = {"Down": keys.stroke_down, "Up": keys.stroke_up}
         harmonics = {"Natural": keys.natural_harmonic, "Feedback": keys.feedback_harmonic}
         falls = after is not None and sound.pitch < after.pitch
+        struck_as = (
+            keys.pick_scrape,
+            dead.get(beat.pick_stroke or "", keys.dead_note),
+            keys.palm_mute_up if beat.pick_stroke == "Up" else keys.palm_mute,
+            harmonics.get(note.harmonic_type or "Natural", keys.pinch_harmonic),
+            keys.slap,
+            keys.pop,
+        )
         wanted = [
             key
             for asked, key in (
-                (note.slide & 192, keys.pick_scrape),
-                (note.muted, dead.get(beat.pick_stroke or "", keys.dead_note)),
-                (
-                    note.palm_muted,
-                    keys.palm_mute_up if beat.pick_stroke == "Up" else keys.palm_mute,
-                ),
-                (
-                    note.harmonic,
-                    harmonics.get(note.harmonic_type or "Natural", keys.pinch_harmonic),
-                ),
-                (beat.slapped, keys.slap),
-                (beat.popped, keys.pop),
-                (beat.tremolo == "1/8", keys.tremolo),
+                *zip(_struck_as(note, beat), struck_as, strict=True),
+                (sound.picked, keys.tremolo),
                 (origin & 2, keys.legato_slide),
                 (sound.slurred and after, keys.pull_off if falls else keys.hammer_on),
                 (note.slide & 16, keys.slide_in_from_below[fast]),

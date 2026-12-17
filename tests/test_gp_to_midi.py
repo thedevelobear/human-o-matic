@@ -796,6 +796,37 @@ def test_odin_iii_picks_the_fastest_tremolo_itself() -> None:
 
 
 @pytest.mark.parametrize(
+    ("technique", "key"), [({"palm_muted": True}, 28), ({"muted": True}, 33), ({"slide": 64}, 19)]
+)
+def test_the_fastest_tremolo_is_written_out_under_another_key(
+    technique: dict[str, Any], key: int
+) -> None:
+    picked = beat("Quarter", note(2, 7, **technique), tremolo="1/8")
+    keys, played, said = through_odin(guitar(picked, beat("Half")))
+    assert keys == [(key, 0, 960, 100)]
+    assert [n[1:3] for n in played] == [(120 * i, 120 * i + 120) for i in range(8)]
+    assert said == []
+
+
+def test_the_fastest_tremolo_is_written_out_where_another_note_is_struck_or_tied_on() -> None:
+    """Its keyswitch would end with the first one, and go on under the second."""
+    picked = beat("Half", note(4, 5), tremolo="1/8")
+    other = (beat("Quarter"), beat("Quarter", note(0, 3)))
+    read = song(
+        track("Guitar", "electricGuitar", GUITAR, (Bar(voices=((picked,), other, None, None)),))
+    )
+    keys, played, said = through_odin(read)
+    assert keys == []
+    assert [n[1] for n in played if n[0] == 76] == [120 * i for i in range(16)]
+    assert said == []
+    tied = beat("Half", note(4, 5, tie_destination=True))
+    keys, played, said = through_odin(guitar(picked, tied))
+    assert keys == []
+    assert [n[1:3] for n in played[-2:]] == [(1680, 1800), (1800, BAR)]
+    assert said == []
+
+
+@pytest.mark.parametrize(
     ("first", "second", "key"),
     [
         ({"hopo_origin": True}, {"hopo_destination": True}, 13),
