@@ -227,3 +227,7 @@ What was decided, specifically enough to check the code against.
 | [0179](decisions/0179-a-guitar-pro-palm-mute-plays-odin-iii-s-semi-closed-mute.md) | A Guitar Pro palm mute plays Odin III's semi-closed mute | Accepted |
 | [0180](decisions/0180-drums-written-to-guitar-pro-take-one-voice.md) | Drums written to Guitar Pro take one voice | Accepted |
 | [0181](decisions/0181-a-gp-file-s-titles-credits-and-sound-changes-are-passed-over.md) | A .gp file's titles, credits and sound changes are passed over | Accepted |
+| [0182](decisions/0182-a-guitar-pro-bar-with-a-swing-feel-is-written-swung.md) | A Guitar Pro bar with a swing feel is written swung | Proposed |
+| [0183](decisions/0183-a-guitar-pro-pickup-bar-is-written-as-a-full-bar-with-silence-first.md) | A Guitar Pro pickup bar is written as a full bar, with silence first | Proposed |
+| [0184](decisions/0184-a-guitar-pro-fermata-is-listed-and-never-played.md) | A Guitar Pro fermata is listed and never played | Proposed |
+| [0185](decisions/0185-plain-midi-bends-within-two-semitones-and-sends-no-range-message.md) | Plain MIDI bends within two semitones and sends no range message | Proposed |
