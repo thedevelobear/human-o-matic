@@ -443,6 +443,10 @@ def _struck_as(note: Note, beat: Beat) -> tuple[object, ...]:
     return slide, note.muted, palm, note.harmonic, beat.slapped, beat.popped
 
 
+def _slurred(note: Note) -> bool:
+    return note.hopo_destination or note.tapped or note.left_hand_tapped
+
+
 def harmonic_pitch(note: Note) -> int:
     """Where a note's harmonic sounds: the lowest one with a node nearest to its place, which is on
     the string when it is natural, and above the fretted note when it isn't."""
@@ -517,9 +521,13 @@ def _clip(sound: _Sound) -> None:
 def _starts_late(held: _Sound, note: Note, beat: Beat) -> bool:
     """Whether a tied note asks for a technique that only a strike of its own would play."""
     first = held.stretches[0]
-    had = _struck_as(first.note, first.slot.beat)
-    asked = zip(_struck_as(note, beat), had, strict=True)
-    return bool(note.slide & 48) or any(now and not then for now, then in asked)
+    had, has = (
+        (*_struck_as(n, b), _slurred(n), b.pick_stroke)
+        for n, b in ((first.note, first.slot.beat), (note, beat))
+    )
+    return bool(note.slide & 48) or any(
+        now and now != then for now, then in zip(has, had, strict=True)
+    )
 
 
 def _one_by_one(sounds: list[_Sound]) -> Iterator[_Sound]:
@@ -784,7 +792,7 @@ class _Converter:
                     stretches=[_Stretch(note, slot)],
                     number=0 if note.string is None else len(staff.tuning) - note.string,
                     after=held,
-                    slurred=note.hopo_destination or note.tapped or note.left_hand_tapped,
+                    slurred=_slurred(note),
                     picked=guitar is not None
                     and (beat.tremolo, note.trill) == ("1/8", None)
                     and not any(_struck_as(note, beat)),

@@ -839,17 +839,33 @@ def test_the_fastest_tremolo_is_written_out_where_another_note_is_struck_or_tied
 
 
 @pytest.mark.parametrize(
-    "technique", [{"slide": 64}, {"slide": 16}, {"muted": True}, {"palm_muted": True}]
+    ("technique", "stroke"),
+    [
+        *(({"slide": 64}, None), ({"muted": True}, None), ({"palm_muted": True}, None)),
+        *(({"tapped": True}, None), ({"left_hand_tapped": True}, None)),
+        *(({"hopo_destination": True}, None), ({}, "Down")),
+    ],
 )
-def test_a_technique_that_starts_on_a_tied_note_is_listed(technique: dict[str, Any]) -> None:
+def test_a_technique_that_starts_on_a_tied_note_is_listed(
+    technique: dict[str, Any], stroke: str | None
+) -> None:
     """A keyswitch does nothing to a note that already sounds. One the note has from its start
     goes on."""
-    for first, listed in (({}, [module.TIED_TECHNIQUE]), (technique, [])):
-        tied = beat("Half", note(2, 7, tie_destination=True, **technique))
-        read = guitar(beat("Half", note(2, 7, tie_origin=True, **first)), tied)
-        _, played, said = through_odin(read)
-        assert [n[1:3] for n in played] == [(0, BAR)]
-        assert said == (listed if technique != {"slide": 16} else [module.TIED_TECHNIQUE])
+    before = beat("Quarter", note(2, 5))
+    tied = beat("Half", note(2, 7, tie_destination=True, **technique), pick_stroke=stroke)
+    plainly = beat("Quarter", note(2, 7, tie_origin=True))
+    alike = beat("Quarter", note(2, 7, tie_origin=True, **technique), pick_stroke=stroke)
+    for first, listed in ((plainly, [module.TIED_TECHNIQUE]), (alike, [])):
+        _, played, said = through_odin(guitar(before, first, tied))
+        assert played[-1][1:3] == (960, BAR)
+        assert said == listed
+
+
+def test_a_slide_into_a_tied_note_is_listed() -> None:
+    for slide in (0, 16):
+        tied = beat("Half", note(2, 7, tie_destination=True, slide=16))
+        first = beat("Half", note(2, 7, tie_origin=True, slide=slide))
+        assert through_odin(guitar(first, tied))[2] == [module.TIED_TECHNIQUE]
 
 
 def test_a_note_hammered_onto_its_own_pitch_is_picked_and_listed() -> None:
