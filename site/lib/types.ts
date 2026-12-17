@@ -29,6 +29,13 @@ export interface Field {
   items?: string[];
 }
 
+/** A track of `gp_tracks`: its first guess is what plays it, but a drum track has none. */
+export interface GpTrack {
+  name: string;
+  drums: boolean;
+  guess: string | null;
+}
+
 /** A question of a round. */
 export interface Tab {
   id: string;

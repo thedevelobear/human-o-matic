@@ -4,7 +4,7 @@ import { type DragEvent, Fragment, type KeyboardEvent, type ReactNode } from "re
 
 import { capital, count, editBars } from "../../lib/forms.js";
 import { cameUp, groupTabs, inSongOrder } from "../../lib/questions.js";
-import { barsLabel, conversionLines, creativeLines, remapLines } from "../../lib/review.js";
+import { barsLabel, changeLines, conversionLines, creativeLines, remapLines } from "../../lib/review.js";
 import type { Option, Section } from "../../lib/types";
 import { Mascot } from "../Mascot";
 import { Brand, CARD, HEADING, MAIN, SECONDARY } from "../Page";
@@ -14,7 +14,9 @@ import { RoundCard } from "./RoundCard";
 import { Next, STEP_ICONS, Sparkle, Star, TAB_ICONS, Trash } from "./icons";
 import {
   type Drawn,
+  type KitsTab,
   type Page,
+  SKIP,
   STEPS,
   type Step,
   TABS,
@@ -25,19 +27,29 @@ import {
   useManual,
 } from "./useManual";
 
-const TAB_NAMES: Record<TabName, string> = { reperform: "Re-perform", remap: "Remap" };
+const TAB_NAMES: Record<TabName, string> = {
+  reperform: "Re-perform",
+  remap: "Remap",
+  guitarpro: "Guitar Pro",
+};
 const SMALL = "retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold";
 const TITLE = "font-display font-bold text-xl mt-6 mb-2";
 
-/** The manual mode: the steps from choosing a file to the download, and Remap (ADRs 0097 and 0131),
- * over the engine in a Web Worker. It shows what useManual.ts holds, and sends nothing itself. */
+/** The manual mode: the steps from choosing a file to the download, Remap and Guitar Pro (ADRs 0097,
+ * 0131 and 0189), over the engine in a Web Worker. It shows what useManual.ts holds, and sends nothing itself. */
 export function Manual() {
   const manual = useManual();
   const { page, dialogs } = manual;
-  const { engine, file, tab, step, sections, rounds, summary, remap } = page;
+  const { engine, file, tab, step, sections, rounds, summary, remap, gp } = page;
   const ready = engine.phase === "ready";
   const kitsLoaded = page.kits.from.length > 0;
   const song = file && (page.bars ? `${file.name}, ${count(page.bars, "bar")}` : file.name);
+  // The files the page holds, the MIDI file's and the Guitar Pro tab's, as the dialogs name them.
+  const held = [song, gp.file?.name].filter(Boolean);
+  const yours =
+    held.length > 1
+      ? `your files, ${held.join(" and ")}, and everything made from them`
+      : `your file, ${held[0]}, and everything made from it`;
   const more = page.cameUp.length > 0 ? cameUp(page.cameUp) : null;
 
   const changeTab = (event: KeyboardEvent) => {
@@ -101,7 +113,7 @@ export function Manual() {
                   href="/"
                   className={SMALL}
                   onClick={(event) => {
-                    if (file) {
+                    if (held.length > 0) {
                       event.preventDefault();
                       manual.openDialog(dialogs.mode.current);
                     }
@@ -438,9 +450,15 @@ export function Manual() {
                 </button>
               </div>
             </section>
+
+            {/* Guitar Pro: a file of its own, what plays each track, the requests that came up and the zip
+                (ADR 0189). */}
+            <section id="guitarpro" role="tabpanel" aria-labelledby="guitarpro-tab" hidden={tab !== "guitarpro"}>
+              <GuitarPro manual={manual} />
+            </section>
           </main>
 
-          <footer id="delete-box" className="mt-7 gap-4 flex flex-col items-start" hidden={!file}>
+          <footer id="delete-box" className="mt-7 gap-4 flex flex-col items-start" hidden={held.length === 0}>
             <button
               type="button"
               id="delete"
@@ -526,9 +544,7 @@ export function Manual() {
         >
           <div className="modal-body">
             <p id="delete-what" className="text-sm text-ink/80">
-              {song &&
-                `This ends the engine, which holds your file, ${song}, and everything made from it, and starts ` +
-                  "again from step 1."}
+              {held.length > 0 && `This ends the engine, which holds ${yours}, and starts again from step 1.`}
             </p>
           </div>
         </Modal>
@@ -546,9 +562,7 @@ export function Manual() {
         >
           <div className="modal-body">
             <p id="mode-what" className="text-sm text-ink/80">
-              {file &&
-                `This page drops your file, ${file.name}, and everything made from it, and the mode you choose ` +
-                  "next starts afresh."}
+              {held.length > 0 && `This page drops ${yours}, and the mode you choose next starts afresh.`}
             </p>
           </div>
         </Modal>
@@ -590,9 +604,22 @@ function StepCard(props: {
   );
 }
 
-/** A tab's file picker, which the other's lets go of its file for, and the file chosen. */
-function FilePicker(props: { prefix: string; name?: string; choose: ReturnType<typeof useManual>["choose"] }) {
-  const { prefix, name, choose } = props;
+/** The files a picker takes. */
+const FILES = {
+  midi: { label: "A drum MIDI file, .mid or .midi, up to 512 KB", accept: ".mid,.midi" },
+  score: { label: "A Guitar Pro file, .gp, up to 2 MB", accept: ".gp" },
+};
+
+/** A tab's file picker, which another's of the same `kind` lets go of its file for, and the file
+ * chosen. */
+function FilePicker(props: {
+  prefix: string;
+  kind?: keyof typeof FILES;
+  name?: string;
+  choose: ReturnType<typeof useManual>["choose"];
+}) {
+  const { prefix, kind = "midi", name, choose } = props;
+  const { label, accept } = FILES[kind];
   const drop = (event: DragEvent) => {
     event.preventDefault();
     choose(event.dataTransfer.files[0]);
@@ -605,13 +632,13 @@ function FilePicker(props: { prefix: string; name?: string; choose: ReturnType<t
         onDragOver={(event) => event.preventDefault()}
         onDrop={drop}
       >
-        <label htmlFor={`${prefix}midi`} className="block font-bold mb-2">
-          A drum MIDI file, .mid or .midi, up to 512 KB
+        <label htmlFor={`${prefix}${kind}`} className="block font-bold mb-2">
+          {label}
         </label>
         <input
-          id={`${prefix}midi`}
+          id={`${prefix}${kind}`}
           type="file"
-          accept=".mid,.midi"
+          accept={accept}
           className="max-w-full font-mono text-sm rounded-xl file:mr-3 file:rounded-xl file:px-3 file:py-1.5 file:font-bold file:text-ink"
           onChange={({ currentTarget }) => choose(currentTarget.files?.[0], currentTarget)}
         />
@@ -625,7 +652,7 @@ function FilePicker(props: { prefix: string; name?: string; choose: ReturnType<t
 }
 
 /** A tab's two kits: where the file came from, and what will play it. */
-function KitPickers(props: { ids: [string, string]; tab: TabName; manual: ReturnType<typeof useManual> }) {
+function KitPickers(props: { ids: [string, string]; tab: KitsTab; manual: ReturnType<typeof useManual> }) {
   const { ids, tab, manual } = props;
   const { kits, chosen } = manual.page;
   const picker = (id: string, name: string, label: string, side: "from" | "to", options: Option[]) => (
@@ -649,6 +676,108 @@ function KitPickers(props: { ids: [string, string]; tab: TabName; manual: Return
     <>
       {picker(ids[0], "from_map", "Where did this MIDI come from?", "from", kits.from)}
       {picker(ids[1], "to_map", "Which drum instrument will play it?", "to", kits.to)}
+    </>
+  );
+}
+
+/** The Guitar Pro tab: the song's tracks, each with what plays it, and once it is converted, what was
+ * changed and the zip. */
+export function GuitarPro({ manual }: { manual: ReturnType<typeof useManual> }) {
+  const { gp, kits } = manual.page;
+  // By number, as Guitar Pro lists them, since two tracks can have one name.
+  const names = gp.tracks.map(({ name }, at) => `${at + 1}. ${name || "No name"}`);
+  return (
+    <>
+      <div className={CARD}>
+        <h2 id="guitarpro-title" tabIndex={-1} className={`${HEADING} mb-4`}>
+          Guitar Pro to MIDI
+        </h2>
+        <p className="mb-4">
+          Turn a Guitar Pro song into a MIDI file for each track, written for the instrument that will play it. Every
+          file starts at bar 1 and has the song&apos;s tempo and time signatures. Your file stays in your browser.
+        </p>
+        <form id="gp-form" onSubmit={manual.convertGp}>
+          <FilePicker prefix="gp-" kind="score" name={gp.file?.name} choose={manual.chooseGp} />
+          {gp.tracks.length > 0 && <h3 className={TITLE}>What plays each track?</h3>}
+          <div id="gp-tracks">
+            {gp.tracks.map(({ drums }, at) => {
+              const id = `gp-track-${at}`;
+              const refused = gp.refused[at];
+              const players = drums ? kits.to : [...gp.guitars, { value: "plain", label: "Plain MIDI" }];
+              return (
+                <div key={at} className="field">
+                  <label htmlFor={id}>{names[at]}</label>
+                  <select
+                    id={id}
+                    required
+                    value={gp.choices[at]}
+                    aria-invalid={refused ? true : undefined}
+                    aria-describedby={refused && `${id}-refused`}
+                    onChange={(event) => manual.chooseInstrument(at, event.target.value)}
+                  >
+                    {!gp.choices[at] && <option value="">Choose a drum kit, or skip it</option>}
+                    <option value={SKIP}>Skip</option>
+                    {players.map(({ value, label }) => (
+                      <option key={value} value={value}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  {refused && (
+                    <p id={`${id}-refused`} className="font-bold text-sm text-[#B91C3C]">
+                      {refused}
+                    </p>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <div id="gp-requests">
+            {Object.entries(gp.asked).map(([at, asked]) => (
+              <Fragment key={at}>
+                <h3 className={TITLE}>{names[Number(at)]}</h3>
+                <Requests
+                  asked={asked}
+                  prefix={`gp-request-${at}`}
+                  onChange={(name, value) => manual.answerGp(Number(at), name, value)}
+                />
+              </Fragment>
+            ))}
+          </div>
+        </form>
+        <div id="gp-done" hidden={!gp.made}>
+          <h3 className={TITLE}>What was changed or left out</h3>
+          <ul id="gp-changes" className="list-disc pl-6 space-y-1">
+            {gp.made && <Lines lines={changeLines(gp.made, names)} />}
+          </ul>
+          <p id="gp-listen" className="mt-3">
+            The download is a zip. Drag each file in it to bar 1 of the track whose instrument is at the end of its name.
+          </p>
+          <p id="gp-saved" role="status" className="font-mono text-sm mt-3 empty:hidden">
+            {gp.saved}
+          </p>
+        </div>
+      </div>
+      <div className="cta">
+        <button
+          id="gp-run"
+          form="gp-form"
+          className={`next ${MAIN}`}
+          disabled={kits.to.length === 0 || gp.choices.every((choice) => choice === SKIP)}
+          hidden={gp.made !== null}
+        >
+          Convert <Next />
+        </button>
+        <button
+          type="button"
+          id="gp-get"
+          className={`next ${MAIN}`}
+          hidden={gp.made === null}
+          onClick={manual.downloadGp}
+        >
+          Download the zip
+        </button>
+      </div>
     </>
   );
 }

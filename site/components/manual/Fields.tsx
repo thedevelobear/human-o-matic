@@ -51,7 +51,8 @@ export function FieldInput({ field, prefix, values, onChange, disabled, onButton
               <input
                 type="radio"
                 id={`${id}-${index}`}
-                name={name}
+                // Its own id, as below: two tracks of a song can ask the same.
+                name={id}
                 value={option.value}
                 checked={option.value === value}
                 required={required}
