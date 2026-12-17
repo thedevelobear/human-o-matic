@@ -429,6 +429,20 @@ def test_change_mode_asks_first_when_a_file_is_open() -> None:
     assert 'onClose={(value) => value === "change" && location.replace("/")}' in markup
 
 
+def test_the_delete_box_and_the_dialogs_speak_of_each_file_the_page_holds() -> None:
+    # Two at most, the MIDI file with its bars and the Guitar Pro tab's (ADR 0189). Only the button,
+    # whose name is the page's promise, says "my file" whatever the page holds.
+    markup = re.sub(r"\s+", " ", code(MANUAL))
+    words = markup[markup.index('id="delete-box"') : markup.index('id="toast"')]
+    words += markup[markup.index('id="delete" title=') : markup.index("function StepCard")]
+
+    assert '`${file.name} (${count(page.bars, "bar")})`' in markup
+    assert 'held.length > 1 ? ["files", "them"] : ["file", "it"]' in markup
+    assert re.findall(r"\b(?:my|your) files?\b", words) == ["my file"]
+    assert "<span>Delete my file now</span>" in words
+    assert [words.count(each) for each in ("${files}", "${them}", "${yours}")] == [3, 2, 2]
+
+
 def test_the_page_is_inert_until_the_engine_is_ready_and_leaving_it_ends_the_engine() -> None:
     markup = code(MANUAL)
     functions, top = flow()

@@ -296,6 +296,12 @@ test("Delete my file now leaves nothing of either file, and ends the worker that
   assert.equal(live.size, 0);
   assert.equal(engine.ended, ended + 1);
   assert.deepEqual(Object.values(pickers).map(({ value }) => value), ["", "", ""]);
+  assert.equal(manual().page.deleted, "Your files are deleted: the engine that held them has ended, and starts again.");
+
+  await pick(manual, "gp-score", "song.gp");
+  manual().deleteFile();
+  await settled();
+  assert.equal(manual().page.deleted, "Your file is deleted: the engine that held it has ended, and starts again.");
 });
 
 test("a file that isn't a .gp, or can't be read, says why, and nothing can be converted", async () => {

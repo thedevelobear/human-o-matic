@@ -1114,7 +1114,8 @@ export function useManual() {
 
   function deleteFile() {
     now.current.urls.forEach((url) => URL.revokeObjectURL(url));
-    const { reperform, remap } = now.current.chosen;
+    const { file, gp, chosen } = now.current;
+    const { reperform, remap } = chosen;
     startOver({
       engine: engineState({}),
       saved: "",
@@ -1128,7 +1129,8 @@ export function useManual() {
     showTab("reperform");
     show("file");
     // Apart from the status, which the new engine's progress takes over, until a file is chosen.
-    set({ deleted: "Your file is deleted: the engine that held it has ended, and starts again." });
+    const [gone, them] = file && gp.file ? ["files are", "them"] : ["file is", "it"];
+    set({ deleted: `Your ${gone} deleted: the engine that held ${them} has ended, and starts again.` });
   }
 
   return {

@@ -43,13 +43,11 @@ export function Manual() {
   const { engine, file, tab, step, sections, rounds, summary, remap, gp } = page;
   const ready = engine.phase === "ready";
   const kitsLoaded = page.kits.from.length > 0;
-  const song = file && (page.bars ? `${file.name}, ${count(page.bars, "bar")}` : file.name);
+  const song = file && (page.bars ? `${file.name} (${count(page.bars, "bar")})` : file.name);
   // The files the page holds, the MIDI file's and the Guitar Pro tab's, as the dialogs name them.
   const held = [song, gp.file?.name].filter(Boolean);
-  const yours =
-    held.length > 1
-      ? `your files, ${held.join(" and ")}, and everything made from them`
-      : `your file, ${held[0]}, and everything made from it`;
+  const [files, them] = held.length > 1 ? ["files", "them"] : ["file", "it"];
+  const yours = `your ${files}, ${held.join(" and ")}, and everything made from ${them}`;
   const more = page.cameUp.length > 0 ? cameUp(page.cameUp) : null;
 
   const changeTab = (event: KeyboardEvent) => {
@@ -470,7 +468,7 @@ export function Manual() {
               <span>Delete my file now</span>
             </button>
             <p id="delete-about" className="text-xs text-ink/75">
-              Ends the engine, which holds your file and everything made from it, and starts again from step 1.
+              {`Ends the engine, which holds your ${files} and everything made from ${them}, and starts again from step 1.`}
             </p>
           </footer>
         </div>
@@ -533,12 +531,12 @@ export function Manual() {
         <Modal
           ref={dialogs.deleting}
           id="delete"
-          title="Delete your file now?"
+          title={`Delete your ${files} now?`}
           danger
           describedBy="delete-what"
           buttons={[
-            { value: "keep", label: "Keep my file", className: QUIET },
-            { value: "delete", label: "Yes, delete it", className: "bg-[#E2587A]" },
+            { value: "keep", label: `Keep my ${files}`, className: QUIET },
+            { value: "delete", label: `Yes, delete ${them}`, className: "bg-[#E2587A]" },
           ]}
           onClose={(value) => value === "delete" && manual.deleteFile()}
         >
