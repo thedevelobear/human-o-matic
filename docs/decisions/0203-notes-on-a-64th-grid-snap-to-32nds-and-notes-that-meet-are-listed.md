@@ -1,4 +1,4 @@
-# 0203. Notes closer than a 32nd snap to 32nds, and notes that meet are listed
+# 0203. Notes on a 64th grid snap to 32nds, and notes that meet are listed
 
 - **Status:** Proposed
 - **Date:** 2026-12-18
