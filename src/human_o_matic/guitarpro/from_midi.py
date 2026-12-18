@@ -604,8 +604,9 @@ def _beats(
     log: Log,
 ) -> tuple[list[_Beat], DecisionRequest | None]:
     """A track's beats in one voice, their onsets on the grid and how long each lasts, and the
-    request for the beats whose grid is unclear. Onsets that snap to one tick are one beat, and
-    listed."""
+    request for the beats whose grid is unclear. A beat played with onsets closer than a 32nd,
+    unless its grid is answered, has them on the 32nd's points, the earlier where one is halfway,
+    and isn't asked. Onsets that snap to one tick are one beat, and listed."""
     if not hits:
         if grids:
             snap(np.zeros(0), np.zeros(0), beat_windows(signatures, 1), tempos, grids)
@@ -618,12 +619,27 @@ def _beats(
     onset_of, onset_ms = _onsets(hits, ms, grace_of, tempos, drums=drums)
     last = max(max(hit.end for hit in hits), float(tempos.ms_to_tick(float(onset_ms.max()))))
     windows = beat_windows(signatures, signatures.bar_start(signatures.bar_at(int(last)) + 2) + 1)
-    snapped = snap(tempos.ms_to_ticks(onset_ms), onset_ms, windows, tempos, grids)
+    ticks = tempos.ms_to_ticks(onset_ms)
+    played = np.maximum(np.searchsorted(windows.starts, ticks, side="right") - 1, 0)
+    close = np.flatnonzero(np.diff(ticks) < THIRTY_SECOND)
+    fine = np.isin(played, played[np.concatenate([close, close + 1])]) & np.array(
+        [(int(windows.bars[at]), int(windows.numbers[at])) not in grids for at in played],
+        dtype=bool,
+    )
+    snapped = snap(ticks[~fine], onset_ms[~fine], windows, tempos, grids)
+    placed = np.zeros(len(ticks), dtype=np.int64)
+    placed[~fine] = snapped.ticks
+    for at in np.flatnonzero(fine):
+        start, end = int(windows.starts[played[at]]), int(windows.ends[played[at]])
+        count = max((end - start) // THIRTY_SECOND, 1)
+        step = (end - start) / count
+        point = math.ceil((ticks[at] - start) / step - 0.5)  # halfway goes to the earlier
+        placed[at] = start + round(min(max(point, 0), count) * step)
     by_tick: dict[int, _Beat] = {}
     onset_at: dict[int, int] = {}
     for place, hit in enumerate(hits):
         if onset_of[place] >= 0:
-            tick = int(snapped.ticks[onset_of[place]])
+            tick = int(placed[onset_of[place]])
             by_tick.setdefault(tick, _Beat(start=tick, end=tick, hits=[])).hits.append(hit)
             if onset_at.setdefault(tick, onset_of[place]) != onset_of[place]:
                 log.add(ONE_STEP, hit.row, signatures.bar_at(tick))
@@ -632,7 +648,7 @@ def _beats(
     graces: defaultdict[int, list[_Hit]] = defaultdict(list)
     for place, main in enumerate(grace_of):
         if main is not None:
-            graces[int(snapped.ticks[onset_of[main]])].append(hits[place])
+            graces[int(placed[onset_of[main]])].append(hits[place])
     for tick, found in graces.items():
         by_tick[tick].graces = _grace_beats(found, tempos, drums=drums)
     struck: defaultdict[int, list[int]] = defaultdict(list)

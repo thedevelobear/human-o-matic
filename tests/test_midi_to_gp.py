@@ -548,18 +548,19 @@ def test_a_slur_goes_through_notes_on_other_strings_and_one_with_no_origin_is_li
         assert listed(out) == [(what, (0,))]
 
 
-def test_notes_closer_than_a_32nd_snap_to_32nds_and_those_that_meet_are_listed() -> None:
-    """Sixteen 64ths at 200 BPM are eight 32nds: on one drum, one hit each, and on a guitar,
-    chords."""
+@pytest.mark.parametrize("bpm", [90, 120, 150, 187, 200])
+def test_notes_closer_than_a_32nd_snap_to_32nds_and_those_that_meet_are_listed(bpm: int) -> None:
+    """Sixteen 64ths are eight 32nds, with no question at any tempo: on one drum, one hit each,
+    and on a guitar, chords."""
     snare = [(SNARE, step / 16, (step + 1) / 16) for step in range(16)]
-    out = from_midi([drums(*snare)], 200)
+    out = from_midi([drums(*snare)], bpm)
     assert out.song is not None
     assert [beat[1:] for beat in written(out.song) if beat[3]][:8] == [
         (Fraction(step, 8), Fraction(1, 8), (SNARE,)) for step in range(7)
     ] + [(Fraction(7, 8), Fraction(3), (SNARE,))]
     assert sorted(listed(out)) == [(ONE_DRUM, (0,)), (ONE_STEP, (0,))]
     run = [(64 + step % 3, step / 16, (step + 1) / 16) for step in range(16)]
-    out = from_midi([odin(*run)], 200)
+    out = from_midi([odin(*run)], bpm)
     assert out.song is not None
     chords = [beat[3] for beat in written(out.song) if beat[3]]
     assert chords == [
