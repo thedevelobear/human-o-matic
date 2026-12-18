@@ -1,0 +1,690 @@
+"""MIDI files as one Guitar Pro song: the inputs of section 3 of
+`docs/plans/2026-12-17-guitar-pro.md`, the rules of its section 5, and a song taken from `.gp` to
+Odin III's MIDI and back. Times are in quarter notes, and ticks are counted at 960 to a quarter."""
+
+from collections.abc import Sequence
+from fractions import Fraction
+from typing import Any
+
+import pytest
+from hypothesis import assume, given
+from hypothesis import strategies as st
+
+from gp_files import DRUM_KIT, GUITAR
+from human_o_matic.guitarpro.from_midi import (
+    MAX_ROWS,
+    ONE_DRUM,
+    POWER_CHORD,
+    Row,
+    Strings,
+    from_midi,
+)
+from human_o_matic.guitarpro.gpif import (
+    Bar,
+    Beat,
+    Curve,
+    MasterBar,
+    Note,
+    Rhythm,
+    Song,
+    Staff,
+    Tempo,
+    Track,
+    read_gp,
+    write_gp,
+)
+from human_o_matic.guitarpro.guitars import bass, guitars
+from human_o_matic.guitarpro.to_midi import DRUMS_KIT, NOTE_VALUES, UNISON, Drums, to_midi
+from human_o_matic.maps.loader import find_kit
+from human_o_matic.midi.io import MidiSong, parse_midi
+from human_o_matic.normalize.answers import AnswerError
+from midi_files import build, off, on, signature
+from midi_files import track as midi_track
+
+ODIN = guitars()["odin-iii"]
+GP_KIT = Drums(kit=find_kit(DRUMS_KIT))
+E_STANDARD = ODIN.tunings["6str E Standard"]
+KICK, SNARE, HAT = 36, 38, 42
+
+type Played = tuple[int, float, float] | tuple[int, float, float, int]
+"""A note's pitch, start and end, and its velocity, 89 when it isn't given."""
+
+
+def midi(
+    *notes: Played, time: tuple[int, int] | None = (4, 4), ppq: int = 960, channel: int = 0
+) -> MidiSong:
+    """A file of one track."""
+    items: list[tuple[int, int, Any]] = []
+    if time is not None:
+        items.append((0, 0, signature(*time)))
+    for pitch, start, end, *velocity in notes:
+        items.append((round(start * ppq), 2, on(pitch, velocity[0] if velocity else 89, channel)))
+        items.append((round(end * ppq), 1, off(pitch, channel)))
+    items.sort(key=lambda item: item[:2])
+    messages = midi_track(*((tick, message) for tick, _, message in items))
+    return parse_midi(build(messages, midi_format=0, ppq=ppq))
+
+
+def drums(*notes: Played, name: str = "Drums", **file: Any) -> Row:
+    return Row(name=name, song=midi(*notes, channel=9, **file), played=GP_KIT)
+
+
+def odin(*notes: Played, tuning: tuple[int, ...] = E_STANDARD, **file: Any) -> Row:
+    return Row(name="Guitar", song=midi(*notes, **file), played=Strings(tuning=tuning, guitar=ODIN))
+
+
+def made(*rows: Row, bpm: float = 120) -> Song:
+    out = from_midi(rows, bpm)
+    assert out.song is not None, (out.decisions, out.refused)
+    return out.song
+
+
+def length(beat: Beat) -> Fraction:
+    """How long a beat lasts, in quarters: a grace note takes no time of its own."""
+    if beat.grace_notes is not None:
+        return Fraction(0)
+    rhythm = beat.rhythm
+    size = NOTE_VALUES[rhythm.note_value] * (2 - Fraction(1, 2**rhythm.augmentation_dot))
+    if rhythm.primary_tuplet is not None:
+        size = size * rhythm.primary_tuplet[1] / rhythm.primary_tuplet[0]
+    return size
+
+
+type Written = tuple[int, Fraction, Fraction, tuple[int, ...]]
+"""A beat's bar, its start from the bar line and length, and its notes' pitches."""
+
+
+def written(song: Song, number: int = 0) -> list[Written]:
+    """The beats of a track's one voice."""
+    found: list[Written] = []
+    for index, each in enumerate(song.tracks[number].staves[0].bars):
+        assert each.voices[1:] == (None, None, None)
+        at = Fraction(0)
+        for beat in each.voices[0] or ():
+            found.append((index, at, length(beat), tuple(note.midi for note in beat.notes)))
+            at += length(beat)
+    return found
+
+
+def notes(song: Song, number: int = 0) -> list[Note]:
+    return [
+        note
+        for each in song.tracks[number].staves[0].bars
+        for beat in each.voices[0] or ()
+        for note in beat.notes
+    ]
+
+
+# Section 3: what the form takes
+
+
+def test_the_tempo_is_required_and_kept() -> None:
+    row = drums((SNARE, 0, 1))
+    assert made(row, bpm=97.5).tempos == (Tempo(bar=0, position=0, bpm=97.5),)
+    for bpm in (0, 3.5, 1001):
+        with pytest.raises(ValueError, match="BPM"):
+            from_midi([row], bpm)
+
+
+def test_a_song_takes_one_to_32_rows_each_with_a_name() -> None:
+    row = drums((SNARE, 0, 1))
+    assert len(made(*[row] * MAX_ROWS).tracks) == 1
+    for rows in ([], [row] * (MAX_ROWS + 1), [drums((SNARE, 0, 1), name=" ")]):
+        with pytest.raises(ValueError, match="row"):
+            from_midi(rows, 120)
+
+
+def test_files_must_agree_on_their_time_signatures() -> None:
+    three = drums((KICK, 0, 1), name="Kick", time=(3, 4))
+    unset = drums((SNARE, 3, 4), name="Snare", time=None)
+    song = made(three, unset)
+    assert [bar.time for bar in song.master_bars] == [(3, 4), (3, 4)]
+    assert written(song, 1) == [(1, 0, Fraction(3), (SNARE,))]
+    assert [bar.time for bar in made(unset).master_bars] == [(4, 4)]
+    # The same changes in ticks of another resolution agree.
+    assert made(three, drums((HAT, 0, 1), name="Hat", time=(3, 4), ppq=480))
+    with pytest.raises(ValueError, match="rows 1 and 2 are in different time signatures"):
+        from_midi([three, drums((HAT, 0, 1), name="Hat")], 120)
+
+
+def test_rows_with_one_name_are_one_track() -> None:
+    superior = find_kit("superior-drummer-3")
+    snare = superior.write("snare.center").pitch
+    rows = (
+        drums((KICK, 0, 1)),
+        Row(name="Bass", song=midi((40, 0, 4)), played=Strings(tuning=(28, 33, 38, 43))),
+        Row(name="Drums", song=midi((snare, 0, 1)), played=Drums(kit=superior)),
+    )
+    song = made(*rows)
+    assert [(track.name, track.instrument) for track in song.tracks] == [
+        ("Drums", "drumKit"),
+        ("Bass", "electricBass"),
+    ]
+    assert written(song)[0] == (0, 0, Fraction(4), (KICK, SNARE))
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        Row(name="Guitar", song=midi((52, 0, 1)), played="other"),
+        Row(name="Guitar", song=midi((52, 0, 1)), played=Strings(tuning=E_STANDARD)),
+        odin((64, 0, 1), tuning=ODIN.tunings["6str Drop D"]),
+    ],
+)
+def test_rows_of_one_track_are_played_by_one_instrument_in_one_tuning(other: Row) -> None:
+    with pytest.raises(ValueError, match="different instruments or tunings"):
+        from_midi([odin((64, 0, 1)), other], 120)
+
+
+def test_each_type_of_row_is_its_family_of_the_blank_project() -> None:
+    rows = (
+        drums((SNARE, 0, 1)),
+        odin((64, 0, 1)),
+        Row(
+            name="Bass",
+            song=midi((40, 0, 1)),
+            played=Strings(tuning=bass().tunings["4str E Standard"]),
+        ),
+        Row(name="Keys", song=midi((30, 0, 1), (72, 0, 1)), played="other"),
+    )
+    song, _ = read_gp(write_gp(made(*rows)))
+    assert [(t.instrument, t.octave, t.staves[0].bars[0].clef) for t in song.tracks] == [
+        ("drumKit", 0, "Neutral"),
+        ("electricGuitar", -1, "G2"),
+        ("electricBass", -1, "F4"),
+        ("acousticPiano", 0, "G2"),
+    ]
+    # Anything else is written on a six-string lowered an octave at a time to its lowest note.
+    assert song.tracks[3].staves[0].tuning == tuple(pitch - 12 for pitch in GUITAR)
+    assert [(n.midi, n.string, n.fret) for n in notes(song, 3)] == [(30, 0, 2), (72, 5, 20)]
+
+
+def test_the_song_ends_at_the_last_file_s_end() -> None:
+    late = Row(name="Late", song=midi((64, 0, 1), (64, 8, 9)), played="other")
+    song = made(drums((SNARE, 0, 1)), late)
+    assert len(song.master_bars) == 3
+    assert [bar.voices for bar in song.tracks[0].staves[0].bars[1:]] == [(None,) * 4] * 2
+
+
+# Section 5: notation from MIDI
+
+
+def test_onsets_snap_to_the_grid() -> None:
+    # 5 ms off at 120 BPM is a hundredth of a quarter note.
+    hits = [(HAT, step / 4 + (-1) ** step * 0.01, step / 4 + 0.2) for step in range(16)]
+    assert [beat[:2] for beat in written(made(drums(*hits)))] == [
+        (0, Fraction(step, 4)) for step in range(16)
+    ]
+
+
+def test_unclear_beats_are_asked_and_the_answer_places_them() -> None:
+    row = drums((SNARE, 0, 0.1), (SNARE, 0.3, 0.4))
+    out = from_midi([row], 120)
+    assert out.song is None
+    assert [request.kind for request in out.decisions[0]] == ["ambiguous_bars"]
+    for grid, at in (("16th", Fraction(1, 4)), ("8th_triplet", Fraction(1, 3))):
+        answered = Row(name="Drums", song=row.song, played=GP_KIT, grids={(0, 0): grid})
+        assert [beat[1] for beat in written(made(answered)) if beat[3]] == [0, at]
+    with pytest.raises(AnswerError):
+        from_midi([Row(name="Drums", song=row.song, played=GP_KIT, grids={(0, 3): "16th"})], 120)
+
+
+def test_a_drum_lasts_until_the_next_hit_or_the_bar_line_as_one_value_then_rests() -> None:
+    song = made(drums((KICK, 0, 0.1), (SNARE, 1.25, 1.3), (KICK, 7, 7.1)))
+    assert written(song) == [
+        (0, 0, Fraction(1), (KICK,)),
+        (0, 1, Fraction(1, 4), ()),
+        (0, Fraction(5, 4), Fraction(2), (SNARE,)),
+        (0, Fraction(13, 4), Fraction(3, 4), ()),
+        (1, 0, Fraction(3), ()),
+        (1, 3, Fraction(1), (KICK,)),
+    ]
+    assert not any(note.tie_origin or note.tie_destination for note in notes(song))
+    assert written(made(drums((SNARE, 0, 0.1))))[0] == (0, 0, Fraction(4), (SNARE,))
+
+
+def test_other_lengths_snap_close_up_to_the_next_note_and_tie_over_bar_lines() -> None:
+    row = odin((64, 0, 0.55), (66, 1, 1.94), (67, 2, 2.2), (69, 3, 5), (71, 5, 9))
+    song = made(row)
+    assert written(song) == [
+        (0, 0, Fraction(1, 2), (52,)),
+        (0, Fraction(1, 2), Fraction(1, 2), ()),
+        (0, 1, Fraction(1), (54,)),
+        (0, 2, Fraction(1, 4), (55,)),
+        (0, Fraction(9, 4), Fraction(3, 4), ()),
+        (0, 3, Fraction(1), (57,)),
+        (1, 0, Fraction(1), (57,)),
+        (1, 1, Fraction(3), (59,)),
+        (2, 0, Fraction(1), (59,)),
+        (2, 1, Fraction(3), ()),
+    ]
+    ties = [(n.tie_origin, n.tie_destination) for n in notes(song)]
+    assert ties == [(False, False)] * 3 + [(True, False), (False, True)] * 2
+
+
+def test_a_track_is_one_voice_and_a_note_held_past_the_next_rings() -> None:
+    song = made(odin((64, 0, 3), (69, 1, 2), (71, 2, 2.2)))
+    assert written(song)[:3] == [
+        (0, 0, Fraction(1), (52,)),
+        (0, 1, Fraction(1), (57,)),
+        (0, 2, Fraction(1, 4), (59,)),
+    ]
+    assert [note.let_ring for note in notes(song)] == [True, False, False]
+
+
+def test_a_string_key_decides_the_string() -> None:
+    keyed = made(odin((62, 0, 1), (103, 0, 1), (62, 1, 2)))
+    assert [(n.string, n.fret) for n in notes(keyed)] == [(0, 10), (2, 0)]
+
+
+def test_a_string_that_cannot_reach_the_note_leaves_the_choice_to_the_hand() -> None:
+    assert [(n.string, n.fret) for n in notes(made(odin((62, 0, 1), (108, 0, 1))))] == [(2, 0)]
+
+
+def test_the_hand_moves_least() -> None:
+    # After the 12th fret, D is played there, not on the open string.
+    song = made(odin((88, 0, 1), (74, 1, 2)))
+    assert [(n.string, n.fret) for n in notes(song)] == [(5, 12), (2, 12)]
+
+
+def test_a_chord_s_notes_are_on_strings_of_their_own_within_four_frets() -> None:
+    chord = [(pitch + 12, 0, 1) for pitch in (43, 47, 50, 55, 59, 67)]
+    assert [(n.string, n.fret) for n in notes(made(odin(*chord)))] == [
+        (0, 3),
+        (1, 2),
+        (2, 0),
+        (3, 0),
+        (4, 0),
+        (5, 3),
+    ]
+    stretched = [(pitch + 12, 0, 1) for pitch in (45, 52, 57)]
+    frets = [n.fret for n in notes(made(odin(*stretched)))]
+    assert max(frets) - min(frets) <= 3
+
+
+def test_a_note_no_string_reaches_is_refused_by_bar() -> None:
+    low = Row(
+        name="Bass", song=midi((40, 0, 1), (20, 5, 6)), played=Strings(tuning=(28, 33, 38, 43))
+    )
+    out = from_midi([drums((SNARE, 0, 1)), low], 120)
+    assert out.song is None
+    assert out.refused == {1: "a note in bar 2 is out of reach of every string of Bass"}
+
+
+def test_a_kit_s_third_crash_is_its_second_and_listed() -> None:
+    superior = find_kit("superior-drummer-3")
+    crash = superior.write("crash.3.hit").pitch
+    out = from_midi([Row(name="Drums", song=midi((crash, 0, 1)), played=Drums(kit=superior))], 120)
+    assert out.song is not None
+    assert [note.midi for note in notes(out.song)] == [
+        find_kit(DRUMS_KIT).write("crash.2.hit").pitch
+    ]
+    assert [(change.what, change.track, change.bars) for change in out.changes] == [
+        ("crash.3.hit is written as crash.2.hit", 0, (0,))
+    ]
+
+
+def test_a_drum_struck_twice_at_once_is_one_note_the_louder_and_listed() -> None:
+    out = from_midi([drums((SNARE, 0, 1, 60)), drums((SNARE, 0, 1, 100))], 120)
+    assert out.song is not None
+    assert len(notes(out.song)) == 1
+    assert [(change.what, change.track) for change in out.changes] == [(ONE_DRUM, 1)]
+
+
+def test_every_drum_of_the_guitar_pro_map_is_in_guitar_pro_s_kit() -> None:
+    for articulation in find_kit(DRUMS_KIT).articulations:
+        assert all(binding.note in DRUM_KIT for binding in articulation.bindings)
+
+
+def test_a_flam_is_a_grace_note_before_its_hit() -> None:
+    song = made(drums((SNARE, 1 - 0.05, 1), (SNARE, 1, 1.1)))
+    beats = song.tracks[0].staves[0].bars[0].voices[0] or ()
+    assert [(beat.grace_notes, length(beat)) for beat in beats if beat.notes] == [
+        ("BeforeBeat", 0),
+        (None, 3),
+    ]
+
+
+def test_a_soft_drum_is_a_ghost_and_a_loud_one_accented() -> None:
+    song = made(drums((SNARE, 0, 1, 89), (SNARE, 1, 2, 51), (SNARE, 2, 3, 102), (SNARE, 3, 4, 114)))
+    beats = [beat for each in song.tracks[0].staves[0].bars for beat in each.voices[0] or ()]
+    assert {beat.dynamic for beat in beats} == {"F"}
+    marks = [(n.anti_accent, n.accent) for n in notes(song)]
+    assert marks == [(None, 0), ("Normal", 0), (None, 8), (None, 4)]
+
+
+def test_one_pitch_twice_at_once_is_one_note_and_listed() -> None:
+    out = from_midi([odin((64, 0, 1, 60)), odin((64, 0, 1, 100))], 120)
+    assert out.song is not None
+    assert [n.midi for n in notes(out.song)] == [52]
+    assert [change.what for change in out.changes] == [UNISON]
+
+
+# Odin III's keys
+
+
+@pytest.mark.parametrize(
+    ("velocity", "technique"),
+    [
+        (14, (False, True, None)),
+        (15, (True, False, None)),
+        (34, (True, False, None)),
+        (35, (False, False, None)),
+        (126, (False, False, None)),
+        (127, (False, False, "Pinch")),
+    ],
+)
+def test_odin_iii_s_velocity_bands_are_read(
+    velocity: int, technique: tuple[bool, bool, str | None]
+) -> None:
+    (note,) = notes(made(odin((64, 0, 1, velocity))))
+    assert (note.palm_muted, note.muted, note.harmonic_type) == technique
+
+
+def test_a_power_chord_is_its_note_and_the_fifth_and_listed() -> None:
+    out = from_midi([odin((52, 0, 1), (8, 0, 1))], 120)
+    assert out.song is not None
+    assert [n.midi for n in notes(out.song)] == [40, 47]
+    assert [change.what for change in out.changes] == [POWER_CHORD]
+
+
+def test_a_natural_harmonic_is_placed_where_a_string_has_it() -> None:
+    (note,) = notes(made(odin((62, 0, 1), (21, 0, 1))))
+    assert (note.midi, note.string, note.fret, note.harmonic_type, note.harmonic_fret) == (
+        62,
+        2,
+        12,
+        "Natural",
+        12.0,
+    )
+    (fifth,) = notes(made(odin((69, 0, 1), (21, 0, 1))))
+    assert (fifth.string, fifth.fret, fifth.harmonic_fret) == (2, 7, 7.0)
+
+
+def test_keys_16_and_17_bend_a_whole_tone() -> None:
+    fast, slow = notes(made(odin((64, 0, 1), (16, 0, 1), (64, 1, 2), (17, 1, 2))))
+    assert fast.bend == Curve(
+        origin_value=0, origin_offset=0, destination_value=100, destination_offset=25
+    )
+    assert slow.bend is not None
+    assert slow.bend.destination_offset == 100
+
+
+# Data
+
+
+def test_odin_iii_offers_its_twelve_tunings_with_the_strings_their_names_give() -> None:
+    assert list(ODIN.tunings) == [
+        f"{strings}str {name}"
+        for strings, names in (
+            (8, ("F# Standard", "Double Drop E", "Double Drop D", "Double Drop C")),
+            (7, ("B Standard", "Drop A", "Drop G", "Drop F")),
+            (6, ("E Standard", "Drop D", "Drop C", "Drop B")),
+        )
+        for name in names
+    ]
+    for name, tuning in ODIN.tunings.items():
+        assert len(tuning) == int(name[0])
+        assert list(tuning) == sorted(tuning)
+    assert ODIN.tunings["6str E Standard"] == GUITAR
+    assert ODIN.tunings["8str Double Drop C"][0] == 24
+    assert ODIN.tunings["7str Drop F"][0] == 29
+
+
+def test_the_bass_has_its_four_tunings() -> None:
+    assert bass().tunings == {
+        "4str E Standard": (28, 33, 38, 43),
+        "4str Drop D": (26, 33, 38, 43),
+        "5str B Standard": (23, 28, 33, 38, 43),
+        "5str Drop A": (21, 28, 33, 38, 43),
+    }
+
+
+def test_every_key_of_odin_iii_is_read_back() -> None:
+    assert set(ODIN.read) == set(range(ODIN.lowest))
+
+
+# A song taken from `.gp` to Odin III and back
+
+
+SIXTEENTHS: dict[int, tuple[str, int]] = {
+    16: ("Whole", 0),
+    8: ("Half", 0),
+    6: ("Quarter", 1),
+    4: ("Quarter", 0),
+    3: ("Eighth", 1),
+    2: ("Eighth", 0),
+    1: ("16th", 0),
+}
+"""Each value drawn, by its 16ths. A beat of three triplet eighths is drawn as well."""
+TRIPLET = Rhythm(note_value="Eighth", primary_tuplet=(3, 2))
+DYNAMIC_NAMES = ("PPP", "PP", "P", "MP", "MF", "F", "FF", "FFF")
+MARKS: list[dict[str, Any]] = [{}, {"anti_accent": "Normal"}, {"accent": 8}, {"accent": 4}]
+
+type Technique = tuple[dict[str, Any], dict[str, Any]]
+"""What a note and its beat are written with."""
+PINCH = {"harmonic": True, "harmonic_type": "Pinch", "harmonic_fret": 12.0}
+ANY: list[tuple[Technique, Technique]] = [
+    (sent, sent)
+    for sent in (
+        ({}, {}),
+        ({"palm_muted": True}, {}),
+        ({"palm_muted": True}, {"pick_stroke": "Up"}),
+        ({"muted": True}, {}),
+        ({"muted": True}, {"pick_stroke": "Down"}),
+        ({"muted": True}, {"pick_stroke": "Up"}),
+        ({}, {"pick_stroke": "Down"}),
+        ({}, {"pick_stroke": "Up"}),
+        ({}, {"slapped": True}),
+        ({}, {"popped": True}),
+        ({"slide": 64}, {}),
+        (PINCH, {}),
+    )
+] + [
+    (({"palm_muted": True}, {"pick_stroke": "Down"}), ({"palm_muted": True}, {})),
+    (({"slide": 128}, {}), ({"slide": 64}, {})),
+    *(
+        (({"harmonic": True, "harmonic_type": kind, "harmonic_fret": 12.0}, {}), (PINCH, {}))
+        for kind in ("Artificial", "Tap", "Semi", "Feedback")
+    ),
+]
+"""What any beat can be written with, and what comes back: itself, or its nearest in section 4."""
+SLURS: list[tuple[dict[str, Any], dict[str, Any]]] = [
+    ({"hopo_origin": True}, {"hopo_destination": True}),
+    ({"slide": 2}, {}),
+    ({"slide": 1}, {}),
+]
+BEND = Curve(origin_value=0, origin_offset=0, destination_value=100, destination_offset=50)
+
+
+def _alone(size: int, fret: int, after_rest: bool) -> list[tuple[Technique, Technique]]:
+    """What a note on its own can be written with, by how long it is: a slide out has its key up
+    to a quarter note, and the wheel needs time for a bend or a vibrato."""
+    found = list(ANY)
+    if fret == 12:
+        natural = {"harmonic": True, "harmonic_type": "Natural", "harmonic_fret": 12.0}
+        found.append(((natural, {}), (natural, {})))
+    if 0 < size <= 4:
+        found += [(({"slide": out}, {}), ({"slide": out}, {})) for out in (4, 8)]
+    if size >= 4:
+        found += [
+            (each, each)
+            for each in (
+                ({}, {"tremolo": "1/8"}),
+                ({"vibrato": "Slight"}, {}),
+                ({"vibrato": "Wide"}, {}),
+                ({"bended": True, "bend": BEND}, {}),
+            )
+        ]
+    if after_rest:
+        found += [(({"slide": into}, {}), ({"slide": into}, {})) for into in (16, 32)]
+    return found
+
+
+@st.composite
+def odin_songs(draw: st.DrawFn) -> tuple[Song, Song]:
+    """A song of one track that Odin III plays, in one of its tunings, with notes on the 16th or
+    the triplet grid and chords in the order of their strings, and the song it comes back as."""
+    tuning = draw(st.sampled_from(sorted(ODIN.tunings.values())))
+    reach = [(s, f) for s in range(len(tuning)) for f in range(25) if 24 <= tuning[s] + f <= 88]
+    sent: list[list[Beat]] = []
+    back: list[list[Beat]] = []
+    slur: tuple[int, int, dict[str, Any]] | None = None
+    """The string and fret of a note slurred or slid into the next, and what the next takes."""
+    rest = True
+
+    def beat(size: int, chord: Sequence[tuple[int, int]], technique: Technique) -> Beat:
+        rhythm = (
+            TRIPLET
+            if size == 0
+            else Rhythm(note_value=SIXTEENTHS[size][0], augmentation_dot=SIXTEENTHS[size][1])  # type: ignore[arg-type]
+        )
+        on, fields = technique
+        played = tuple(
+            Note(midi=tuning[s] + f, string=s, fret=f).model_copy(update=on) for s, f in chord
+        )
+        return Beat(rhythm=rhythm, notes=played).model_copy(update=fields)
+
+    for _ in range(draw(st.integers(1, 3))):
+        sent.append([])
+        back.append([])
+        left = 16
+        while left:
+            if left % 4 == 0 and draw(st.integers(0, 4)) == 0:
+                sizes = [0, 0, 0]
+                left -= 4
+            else:
+                sizes = [draw(st.sampled_from([s for s in SIXTEENTHS if s <= left]))]
+                left -= sizes[0]
+            for size in sizes:
+                kind = draw(st.sampled_from(("rest", "chord", "chord", "alone", "slur")))
+                if slur is not None:
+                    string, fret, then = slur
+                    frets = [f for s, f in reach if s == string and f != fret]
+                    chord, techniques, slur = (
+                        [(string, draw(st.sampled_from(frets)))],
+                        ((then, {}),) * 2,
+                        None,
+                    )
+                elif kind == "rest":
+                    chord, techniques = [], (({}, {}),) * 2
+                elif kind == "slur":
+                    chord = [draw(st.sampled_from(reach))]
+                    first, then = draw(st.sampled_from(SLURS))
+                    techniques, slur = ((first, {}),) * 2, (*chord[0], then)
+                elif kind == "alone":
+                    chord = [draw(st.sampled_from(reach))]
+                    techniques = draw(st.sampled_from(_alone(size, chord[0][1], rest)))
+                else:
+                    count = draw(st.integers(1, 3))
+                    strings = draw(
+                        st.lists(
+                            st.sampled_from(range(len(tuning))),
+                            min_size=count,
+                            max_size=count,
+                            unique=True,
+                        )
+                    )
+                    chord = [
+                        (s, draw(st.sampled_from([f for t, f in reach if t == s])))
+                        for s in sorted(strings)
+                    ]
+                    pitches = [tuning[s] + f for s, f in chord]
+                    assume(pitches == sorted(set(pitches)))
+                    techniques = draw(st.sampled_from(ANY))
+                dynamic = {"dynamic": draw(st.sampled_from(DYNAMIC_NAMES))}
+                marks = [draw(st.sampled_from(MARKS)) for _ in chord]
+                for beats, (note_on, fields) in zip((sent, back), techniques, strict=True):
+                    made = beat(size, chord, (note_on, fields | dynamic))
+                    notes = tuple(
+                        n.model_copy(update=m) for n, m in zip(made.notes, marks, strict=True)
+                    )
+                    beats[-1].append(made.model_copy(update={"notes": notes}))
+                rest = not chord
+    assume(slur is None)
+
+    def song(bars: list[list[Beat]]) -> Song:
+        staff = Staff(
+            tuning=tuning, bars=tuple(Bar(voices=(tuple(b), None, None, None)) for b in bars)
+        )
+        return Song(
+            tracks=(Track(name="Guitar", instrument="electricGuitar", octave=-1, staves=(staff,)),),
+            master_bars=tuple(MasterBar(time=(4, 4)) for _ in bars),
+            tempos=(Tempo(bar=0, position=0, bpm=bpm),),
+        )
+
+    bpm = draw(st.integers(60, 200))
+    return song(sent), song(back)
+
+
+NOTE_TECHNIQUES = (
+    "palm_muted",
+    "muted",
+    "hopo_origin",
+    "hopo_destination",
+    "slide",
+    "harmonic",
+    "harmonic_type",
+    "harmonic_fret",
+    "vibrato",
+    "let_ring",
+    "bended",
+)
+BEAT_TECHNIQUES = ("pick_stroke", "slapped", "popped", "tremolo")
+
+type Sound = tuple[int, int, int, int, int, dict[str, Any]]
+"""A note as it sounds, over its ties: start and end in ticks, pitch, string, fret, and
+techniques, a bend by where it starts and ends in semitones. Every bar is in 4/4."""
+
+
+def sounds(song: Song) -> list[Sound]:
+    found: list[list[Any]] = []
+    held: dict[int, int] = {}
+    for index, each in enumerate(song.tracks[0].staves[0].bars):
+        at = index * 3840
+        for beat in each.voices[0] or ():
+            ticks = round(length(beat) * 960)
+            for n in beat.notes:
+                if n.tie_destination:
+                    found[held[n.string or 0]][1] = at + ticks
+                    continue
+                techniques = {
+                    name: getattr(n, name) for name in NOTE_TECHNIQUES if getattr(n, name)
+                } | {name: getattr(beat, name) for name in BEAT_TECHNIQUES if getattr(beat, name)}
+                if n.bend is not None:
+                    techniques["bend"] = (
+                        round(n.bend.origin_value / 50),
+                        round(n.bend.destination_value / 50),
+                    )
+                held[n.string or 0] = len(found)
+                found.append([at, at + ticks, n.midi, n.string, n.fret, techniques])
+            at += ticks
+    return [tuple(sound) for sound in found]  # type: ignore[misc]
+
+
+def played(song: Song) -> list[tuple[int, int, int, int]]:
+    """The notes Odin III is sent for a song: keys, strings and the notes played, as each pitch,
+    start, end and velocity."""
+    return [
+        (n.pitch, n.start, n.end, n.velocity)
+        for n in parse_midi(to_midi(song, {0: ODIN}).files[0]).notes
+    ]
+
+
+@given(songs=odin_songs())
+def test_a_song_taken_to_odin_iii_and_back_keeps_its_notes_and_techniques(
+    songs: tuple[Song, Song],
+) -> None:
+    sent, back = songs
+    there = parse_midi(to_midi(sent, {0: ODIN}).files[0])
+    row = Row(
+        name="Guitar",
+        song=there,
+        played=Strings(tuning=sent.tracks[0].staves[0].tuning, guitar=ODIN),
+    )
+    out = from_midi([row], sent.tempos[0].bpm)
+    assert out.song is not None, (out.decisions, out.refused)
+    assert sounds(out.song) == sounds(back)
+    assert played(out.song) == played(back)
+    assert len(out.song.master_bars) == len(sent.master_bars)
+    assert read_gp(write_gp(out.song))[0] == out.song

@@ -1,0 +1,1120 @@
+"""MIDI files as one Guitar Pro song (sections 3 to 5 of `docs/plans/2026-12-17-guitar-pro.md`).
+
+Each row is a MIDI file, the track it goes in and what played it: a drum kit, a guitar of
+`data/guitars/` or a bass, each in a tuning, or anything else. Rows with one name are one track, in
+one voice. Each track's onsets snap to the grid `normalize/grid.py` picks for each beat at the BPM
+given, and its unclear beats are asked about as a re-performance asks them. Drums are read through
+their kit into Guitar Pro's numbers by `remap.py`, so what the kit's map can't place is asked as the
+Remap tab asks it. A guitar's keyswitches, and the pitch wheel, give the techniques they play, or
+the nearest Guitar Pro has.
+
+Requests, refusals and changes are given by the row's index, and what belongs to a track of several
+rows by its first row's. Nothing is drawn at random, so the same files and choices give the same
+song.
+"""
+
+import math
+from bisect import bisect_left, bisect_right
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
+from fractions import Fraction
+from itertools import combinations, pairwise
+from typing import Literal
+
+import numpy as np
+
+from human_o_matic.decisions import DecisionRequest
+from human_o_matic.guitarpro.gpif import (
+    Bar,
+    Beat,
+    Curve,
+    MasterBar,
+    Note,
+    Rhythm,
+    Song,
+    Staff,
+    Strength,
+    Tempo,
+    Track,
+    blank,
+)
+from human_o_matic.guitarpro.guitars import Guitar, ReadAs, Tuning
+from human_o_matic.guitarpro.to_midi import (
+    DRUMS_KIT,
+    DYNAMICS,
+    NOTE_VALUES,
+    PPQ,
+    SLUR_EARLY,
+    SLUR_OVERLAP,
+    UNISON,
+    VIBRATO,
+    WHEEL_RANGE,
+    Change,
+    Drums,
+    Log,
+    swapped,
+)
+from human_o_matic.maps.loader import find_kit
+from human_o_matic.midi import io as midi
+from human_o_matic.midi.tempo import (
+    META_TIME_SIGNATURE,
+    MIN_BPM,
+    FloatArray,
+    TempoMap,
+    TimeSignature,
+    TimeSignatureMap,
+    time_signature_map,
+)
+from human_o_matic.normalize.grid import (
+    GRIDS,
+    PENALTY_MS,
+    Beats,
+    Grid,
+    ambiguous_request,
+    applies,
+    beat_windows,
+    snap,
+    steps,
+)
+from human_o_matic.normalize.quantize import GRACE_MS, LIMB_MS, UNISON_MS, grid_like
+from human_o_matic.remap import remap
+
+MAX_ROWS = 32
+"""Section 7's limit."""
+MAX_BPM = 1000.0
+"""The fastest tempo Guitar Pro keeps."""
+MAX_FRET = 24
+"""The frets of a string in the blank project."""
+OTHER_TUNING = (40, 45, 50, 55, 59, 64)
+"""The strings an instrument with none is written on, as Guitar Pro writes a keyboard's, an octave
+lower at a time until the lowest reaches its lowest note. Its frets have no end."""
+THIRTY_SECOND = PPQ // 8
+"""A note that ends this close to the next onset is closed up to it."""
+LET_RING = SLUR_OVERLAP
+"""A note that sounds on past the next onset by more than this is let ring. A slurred one sounds on
+this far into the next at most."""
+GHOST_SHARE = 0.6
+"""A drum under this share of its beat's loudest is a ghost note, as Re-perform reads soft hits."""
+GRACE = Rhythm(note_value="32nd")
+"""How a grace note is written, as in the technique file."""
+PITCH_WHEEL = 0xE0
+
+type Kind = Literal["drums", "guitar", "bass", "other"]
+INSTRUMENTS: Mapping[Kind, str] = {
+    "drums": "drumKit",
+    "guitar": "electricGuitar",
+    "bass": "electricBass",
+    "other": "acousticPiano",
+}
+"""Guitar Pro's type of instrument for each kind of row, and so its family in the blank project."""
+CLEFS: Mapping[Kind, str] = {"drums": "Neutral", "guitar": "G2", "bass": "F4", "other": "G2"}
+OCTAVES: Mapping[Kind, int] = {"drums": 0, "guitar": -1, "bass": -1, "other": 0}
+"""How far from its sound the score is written, as in real files."""
+
+POWER_CHORD = "An auto power chord is written as its note and the fifth above it"
+NO_OVERTONE = (
+    "A natural harmonic that no string has as an overtone is written as the note it sounds"
+)
+ONE_DRUM = "Drums struck at once that Guitar Pro writes as one are one note, the louder"
+DRUM_KIT = tuple(drum.midi for drum in blank().drums)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Strings:
+    """A row played on strings, in a tuning: by a guitar of `data/guitars/`, whose keyswitches are
+    read, or else by a bass, in plain MIDI."""
+
+    tuning: Tuning
+    guitar: Guitar | None = None
+
+
+type Played = Drums | Strings | Literal["other"]
+"""What played a row. `other` is plain MIDI for anything with no strings."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Row:
+    """A MIDI file, the track it goes in, and what played it."""
+
+    name: str
+    song: midi.MidiSong
+    played: Played
+    grids: Mapping[tuple[int, int], Grid] = field(default_factory=dict[tuple[int, int], Grid])
+    """Answers to the `ambiguous_bars` request of a track, given on its first row."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Made:
+    """The song, and what was changed, asked or refused, by the row's index."""
+
+    song: Song | None
+    """None while a row is asked about or refused."""
+    changes: tuple[Change, ...]
+    decisions: dict[int, tuple[DecisionRequest, ...]]
+    refused: dict[int, str]
+    """Why a row with a note that no string of its tuning reaches has no place in the song."""
+
+
+def from_midi(rows: Sequence[Row], bpm: float) -> Made:
+    """The rows as one song at `bpm`, a track for each name.
+
+    Raises `ValueError` for no rows or too many, a tempo out of range, a row with no name, rows
+    of one track played differently, or files whose time signatures disagree, and `AnswerError`
+    for an answer that doesn't fit.
+    """
+    if not 1 <= len(rows) <= MAX_ROWS:
+        raise ValueError(f"a song takes 1 to {MAX_ROWS} rows, not {len(rows)}")
+    if not MIN_BPM <= bpm <= MAX_BPM:
+        raise ValueError(f"the tempo is {bpm:g} BPM, outside {MIN_BPM} to {MAX_BPM:g}")
+    tracks: dict[str, list[int]] = {}
+    for index, row in enumerate(rows):
+        if not row.name.strip():
+            raise ValueError(f"row {index + 1} has no track name")
+        tracks.setdefault(row.name, []).append(index)
+    signatures = _signatures(rows)
+    tempos = TempoMap.constant(PPQ, bpm)
+    log = Log()
+    decisions: dict[int, tuple[DecisionRequest, ...]] = {}
+    refused: dict[int, str] = {}
+    made: list[tuple[str, Kind, Tuning, list[_Beat]]] = []
+    for name, members in tracks.items():
+        kind, tuning = _kind(rows, members)
+        hits: list[_Hit] = []
+        for index in members:
+            row = rows[index]
+            if isinstance(row.played, Drums):
+                found, asked = _drums(index, row, row.played, log, signatures)
+                if asked:
+                    decisions[index] = asked
+                hits += found
+            else:
+                hits += _pitched(index, row, log, signatures)
+        if any(index in decisions for index in members):
+            continue
+        grids: dict[tuple[int, int], Grid] = {}
+        for index in reversed(members):
+            grids.update(rows[index].grids)
+        beats, unclear = _beats(hits, kind, signatures, tempos, grids)
+        if unclear is not None:
+            decisions[members[0]] = (unclear,)
+        for beat in beats:
+            bar = signatures.bar_at(beat.start)
+            what = ONE_DRUM if kind == "drums" else UNISON
+            beat.hits = _once(beat.hits, what, bar, log)
+            beat.graces = [_once(graces, what, bar, log) for graces in beat.graces]
+        if kind == "other":
+            lowest = min((hit.note.midi for hit in hits), default=OTHER_TUNING[0])
+            octaves = min(max(math.ceil((OTHER_TUNING[0] - lowest) / 12), 0), OTHER_TUNING[0] // 12)
+            tuning = tuple(pitch - 12 * octaves for pitch in OTHER_TUNING)
+        if kind == "drums":
+            for beat in beats:
+                beat.notes = [hit.note for hit in beat.hits]
+                beat.grace_notes = [[hit.note for hit in graces] for graces in beat.graces]
+        else:
+            try:
+                _place(beats, tuning, MAX_FRET if kind != "other" else 127, log, signatures)
+            except _UnreachableError as error:
+                refused[error.row] = f"{error} is out of reach of every string of {name[:100]}"
+                continue
+            _join(beats)
+        made.append((name, kind, tuning, beats))
+    song = None
+    if not decisions and not refused:
+        ends = (round(max(row.song.track_ends, default=0) * PPQ / row.song.ppq) for row in rows)
+        song = _song(made, signatures, bpm, max(ends))
+    return Made(song=song, changes=log.changes(), decisions=decisions, refused=refused)
+
+
+def _kind(rows: Sequence[Row], members: list[int]) -> tuple[Kind, Tuning]:
+    """What plays a track, which every row of it must agree on but for a drum kit."""
+    found: set[tuple[Kind, Tuning, str | None]] = set()
+    for index in members:
+        match rows[index].played:
+            case Drums():
+                found.add(("drums", (0,) * 6, None))
+            case Strings(tuning=tuning, guitar=Guitar(id=guitar)):
+                found.add(("guitar", tuning, guitar))
+            case Strings(tuning=tuning):
+                found.add(("bass", tuning, None))
+            case _:
+                found.add(("other", OTHER_TUNING, None))
+    if len(found) > 1:
+        name = rows[members[0]].name[:100]
+        raise ValueError(f"the rows of {name} are played by different instruments or tunings")
+    kind, tuning, _ = found.pop()
+    return kind, tuning
+
+
+def _signatures(rows: Sequence[Row]) -> TimeSignatureMap:
+    """The time signatures the files set, which must agree. A file that sets none takes the
+    others', and with none at all the song is in 4/4."""
+    found: dict[tuple[tuple[Fraction, TimeSignature], ...], int] = {}
+    for index, row in enumerate(rows):
+        if any(event.meta_type == META_TIME_SIGNATURE for event in row.song.events):
+            changes = time_signature_map(row.song).changes
+            ppq = row.song.ppq
+            found.setdefault(tuple((Fraction(at, ppq), sig) for at, _, sig in changes), index)
+    if len(found) > 1:
+        first, second = list(found.values())[:2]
+        raise ValueError(
+            f"rows {first + 1} and {second + 1} are in different time signatures: export them "
+            "from one song"
+        )
+    changes = next(iter(found), ())
+    return TimeSignatureMap(PPQ, [(round(at * PPQ), signature) for at, signature in changes])
+
+
+# Reading the rows
+
+
+type Joins = Literal["hopo", "legato", "shift"]
+
+
+@dataclass(slots=True)
+class _Hit:
+    """A note as its row plays it, before it has a place in the score."""
+
+    row: int
+    start: float
+    """In ticks at `PPQ`."""
+    end: float
+    note: Note
+    """Its pitch as Guitar Pro holds it, the one it sounds for a natural harmonic, and its
+    techniques."""
+    velocity: int
+    level: float | None
+    """How loud, as `DYNAMICS` counts it, or None where its velocity plays a technique."""
+    beat: dict[str, object] = field(default_factory=dict[str, object])
+    """The techniques of its beat."""
+    string: int | None = None
+    """The string its key chooses, from 0, the lowest."""
+    joins: Joins | None = None
+    """What it asks of the note before it on its string: a hammer-on or pull-off, a legato slide
+    or a shift slide into it."""
+
+
+def _level(velocity: int) -> float:
+    return 10 * velocity / 127
+
+
+def _flat(song: midi.MidiSong) -> midi.MidiSong:
+    """The song with every track's notes and events in one."""
+    return replace(
+        song,
+        format=0,
+        notes=tuple(replace(note, track=0) for note in song.notes),
+        events=tuple(replace(event, track=0) for event in song.events),
+        track_ends=(max(song.track_ends, default=0),),
+    )
+
+
+def _drums(
+    index: int, row: Row, choice: Drums, log: Log, signatures: TimeSignatureMap
+) -> tuple[list[_Hit], tuple[DecisionRequest, ...]]:
+    """A drum row's hits, as Guitar Pro numbers them, or what its kit leaves to ask."""
+    song = _flat(row.song)
+    if not song.notes:
+        return [], ()
+    remapped = remap(
+        song,
+        choice.kit,
+        find_kit(DRUMS_KIT),
+        track=0,
+        unmapped=choice.unmapped,
+        substitutions=choice.substitutions,
+    )
+    if remapped.decisions:
+        return [], remapped.decisions
+    scale = PPQ / song.ppq
+    for what, notes in swapped(song.notes, choice.kit, choice.unmapped, remapped.report, "written"):
+        for note in notes:
+            log.add(what, index, signatures.bar_at(round(note.start * scale)))
+    return [
+        _Hit(
+            row=index,
+            start=note.start * scale,
+            end=note.end * scale,
+            note=Note(
+                midi=note.pitch,
+                string=0,
+                fret=note.pitch,
+                instrument_articulation=DRUM_KIT.index(note.pitch),
+            ),
+            velocity=note.velocity,
+            level=_level(note.velocity),
+        )
+        for note in remapped.song.notes
+    ], ()
+
+
+KEYED: Mapping[ReadAs, tuple[dict[str, object], dict[str, object]]] = {
+    "plain": ({}, {}),
+    "stroke down": ({}, {"pick_stroke": "Down"}),
+    "stroke up": ({}, {"pick_stroke": "Up"}),
+    "palm mute": ({"palm_muted": True}, {}),
+    "palm mute up": ({"palm_muted": True}, {"pick_stroke": "Up"}),
+    "dead note": ({"muted": True}, {}),
+    "dead note down": ({"muted": True}, {"pick_stroke": "Down"}),
+    "dead note up": ({"muted": True}, {"pick_stroke": "Up"}),
+    "slap": ({}, {"slapped": True}),
+    "pop": ({}, {"popped": True}),
+    "tremolo": ({}, {"tremolo": "1/8"}),
+    "pinch harmonic": ({"harmonic": True, "harmonic_type": "Pinch", "harmonic_fret": 12.0}, {}),
+    "hammer-on": ({"hopo_destination": True}, {}),
+    "bend fast": ({"bended": True}, {}),
+    "bend slow": ({"bended": True}, {}),
+}
+"""The note's and the beat's techniques each key gives. The rest are worked out below."""
+NOTHING: tuple[dict[str, object], dict[str, object]] = ({}, {})
+SLIDES: Mapping[ReadAs, int] = {
+    "pick scrape": 64,
+    "slide in from below": 16,
+    "slide in from above": 32,
+    "slide out down": 4,
+    "slide out up": 8,
+}
+BENDS: Mapping[ReadAs, float] = {"bend fast": 25.0, "bend slow": 100.0}
+"""Where 16 and 17 reach a whole tone, as a share of the note: this app's, unheard."""
+JOINS: Mapping[ReadAs, Joins] = {
+    "hammer-on": "hopo",
+    "legato slide": "legato",
+    "slide in from below": "shift",
+    "slide in from above": "shift",
+}
+
+
+def _pitched(index: int, row: Row, log: Log, signatures: TimeSignatureMap) -> list[_Hit]:
+    """A row's notes, with what its guitar's keys and the pitch wheel say of each."""
+    song = _flat(row.song)
+    guitar = row.played.guitar if isinstance(row.played, Strings) else None
+    scale = PPQ / song.ppq
+    keys: list[midi.Note] = []
+    strings: list[midi.Note] = []
+    played: list[midi.Note] = []
+    for note in song.notes:
+        if guitar is not None and note.pitch < guitar.lowest:
+            keys.append(note)
+        elif guitar is not None and note.pitch in guitar.strings:
+            strings.append(note)
+        else:
+            played.append(note)
+    wheels = _wheels(song)
+    held = _held(keys, played)
+    numbers = _numbers(strings, played, guitar, round(SLUR_EARLY / scale)) if guitar else ()
+    hits: list[_Hit] = []
+    for place, note in enumerate(played):
+        bar = signatures.bar_at(round(note.start * scale))
+        hit = _Hit(
+            row=index,
+            start=note.start * scale,
+            end=note.end * scale,
+            note=Note(midi=note.pitch),
+            velocity=note.velocity,
+            level=_level(note.velocity),
+        )
+        fields: dict[str, object] = {}
+        slide = 0
+        techniques: list[ReadAs] = []
+        if guitar is not None:
+            fields["midi"] = note.pitch - guitar.transpose
+            number = numbers[place]
+            if number is not None and number <= len(_tuning(row)):
+                hit.string = len(_tuning(row)) - number
+            if note.velocity <= guitar.softest:
+                hit.level = DYNAMICS["PPP"]
+            techniques = [guitar.read[key] for key in held[place]]
+            for technique in techniques:
+                own, beat = KEYED.get(technique, NOTHING)
+                fields |= own
+                hit.beat |= beat
+                slide |= SLIDES.get(technique, 0)
+                hit.joins = JOINS.get(technique) or hit.joins
+                if technique in BENDS:
+                    fields["bend"] = Curve(
+                        origin_value=0,
+                        origin_offset=0,
+                        destination_value=100,
+                        destination_offset=BENDS[technique],
+                    )
+                elif technique == "natural harmonic":
+                    sounds = note.pitch - guitar.transpose + guitar.natural_harmonic_above
+                    fields |= {"midi": sounds, "harmonic": True, "harmonic_type": "Natural"}
+            if not held[place]:
+                fields |= _banded(note.velocity, guitar, hit)
+        bend, vibrato = _bent(wheels.get(note.channel), note.start, note.end)
+        if bend is not None:
+            fields |= {"bended": True, "bend": bend}
+        if slide:
+            fields["slide"] = slide
+        hit.note = hit.note.model_copy(update=fields | {"vibrato": vibrato})
+        hits.append(hit)
+        if "power chord" in techniques:
+            log.add(POWER_CHORD, index, bar)
+            fifth = hit.note.model_copy(update={"midi": hit.note.midi + 7})
+            hits.append(replace(hit, note=fifth, string=None, beat=dict(hit.beat)))
+    return hits
+
+
+def _tuning(row: Row) -> Tuning:
+    return row.played.tuning if isinstance(row.played, Strings) else OTHER_TUNING
+
+
+def _banded(velocity: int, guitar: Guitar, hit: _Hit) -> dict[str, object]:
+    """The technique a velocity plays on the guitar, with no keyswitch held."""
+    if velocity > guitar.loudest:
+        return dict(KEYED["pinch harmonic"][0])
+    if velocity >= guitar.softest:
+        return {}
+    hit.level = None
+    return {"muted": True} if velocity <= guitar.dead else {"palm_muted": True}
+
+
+def _held(keys: list[midi.Note], notes: list[midi.Note]) -> list[list[int]]:
+    """The keys held as each note starts."""
+    keys = sorted(keys, key=lambda key: key.start)
+    held: list[list[int]] = [[] for _ in notes]
+    active: list[midi.Note] = []
+    after = 0
+    for place in sorted(range(len(notes)), key=lambda place: notes[place].start):
+        at = notes[place].start
+        while after < len(keys) and keys[after].start <= at:
+            active.append(keys[after])
+            after += 1
+        active = [key for key in active if key.end > at]
+        held[place] = [key.pitch for key in active]
+    return held
+
+
+def _numbers(
+    keys: list[midi.Note], notes: list[midi.Note], guitar: Guitar, early: int
+) -> list[int | None]:
+    """The string each note's key chooses, as the guitar counts them from 1, the highest. A key is
+    pressed at its note's tick or just before, and goes with the first notes struck after it. A
+    chord's keys go with its notes in order, from the lowest."""
+    keys = sorted(keys, key=lambda key: key.start)
+    starts = [key.start for key in keys]
+    chords: defaultdict[int, list[int]] = defaultdict(list)
+    for place, note in enumerate(notes):
+        chords[note.start].append(place)
+    numbers: list[int | None] = [None] * len(notes)
+    used = 0
+    for at, chord in sorted(chords.items()):
+        first = max(bisect_right(starts, at - early), used)
+        used = max(bisect_right(starts, at), used)
+        pressed = keys[first:used]
+        chosen = sorted({guitar.strings.index(key.pitch) + 1 for key in pressed}, reverse=True)
+        if len(chosen) == len(chord):
+            for place, number in zip(
+                sorted(chord, key=lambda p: notes[p].pitch), chosen, strict=True
+            ):
+                numbers[place] = number
+    return numbers
+
+
+type _Wheel = tuple[list[int], list[float]]
+"""The ticks where the pitch wheel moves, and where it goes, in semitones."""
+
+
+def _wheels(song: midi.MidiSong) -> dict[int, _Wheel]:
+    """Each channel's pitch wheel."""
+    found: dict[int, _Wheel] = {}
+    for event in song.events:
+        if event.status & 0xF0 == PITCH_WHEEL and len(event.data) >= 2:
+            ticks, values = found.setdefault(event.status & 0x0F, ([], []))
+            value = (event.data[0] | event.data[1] << 7) - 8192
+            ticks.append(event.tick)
+            values.append(value / 8192 * WHEEL_RANGE)
+    return found
+
+
+def _bent(wheel: _Wheel | None, start: int, end: int) -> tuple[Curve | None, Strength | None]:
+    """What the wheel does to a note: a vibrato where it turns back and forth, else a bend along
+    the points where it starts, turns and ends."""
+    if wheel is None:
+        return None, None
+    ticks, values = wheel
+    first, after = bisect_right(ticks, start), bisect_left(ticks, end)
+    at = [start, *ticks[first:after]]
+    went = [values[first - 1] if first else 0.0, *values[first:after]]
+    if not any(went):
+        return None, None
+    turns = [
+        place
+        for place in range(1, len(went) - 1)
+        if (went[place] - went[place - 1]) * (went[place + 1] - went[place]) < 0
+    ]
+    if len(turns) >= 3:
+        depth = (max(went) - min(went)) / 2
+        return None, "Slight" if depth <= sum(
+            depth for depth, _ in VIBRATO.values()
+        ) / 2 else "Wide"
+
+    def offset(tick: int) -> float:
+        return round(100 * (tick - start) / max(end - start, 1), 1)
+
+    bend = Curve(
+        origin_value=round(went[0] * 50, 1),
+        origin_offset=0,
+        destination_value=round(went[-1] * 50, 1),
+        destination_offset=offset(at[-1]) if len(at) > 1 else 100,
+    )
+    if turns:
+        peak = turns[0]
+        held = peak
+        while held + 1 < len(went) and went[held + 1] == went[peak]:
+            held += 1
+        bend = bend.model_copy(
+            update={
+                "middle_value": round(went[peak] * 50, 1),
+                "middle_offset1": offset(at[peak]),
+                "middle_offset2": offset(at[held + 1] if held + 1 < len(at) else at[held]),
+            }
+        )
+    return bend, None
+
+
+# Onsets, lengths and beats
+
+
+@dataclass(slots=True)
+class _Beat:
+    """The notes of a track struck at one tick, and the graces before them."""
+
+    start: int
+    end: int
+    hits: list[_Hit]
+    graces: list[list[_Hit]] = field(default_factory=list[list[_Hit]])
+    notes: list[Note] = field(default_factory=list[Note])
+    """The hits as they are written, once they have their strings."""
+    fields: dict[str, object] = field(default_factory=dict[str, object])
+    grace_notes: list[list[Note]] = field(default_factory=list[list[Note]])
+
+
+def _beats(
+    hits: list[_Hit],
+    kind: Kind,
+    signatures: TimeSignatureMap,
+    tempos: TempoMap,
+    grids: Mapping[tuple[int, int], Grid],
+) -> tuple[list[_Beat], DecisionRequest | None]:
+    """A track's beats in one voice, their onsets on the grid and how long each lasts, and the
+    request for the beats whose grid is unclear."""
+    if not hits:
+        if grids:
+            snap(np.zeros(0), np.zeros(0), beat_windows(signatures, 1), tempos, grids)
+        return [], None
+    drums = kind == "drums"
+    hits.sort(key=lambda hit: (hit.start, hit.note.midi, hit.row))
+    starts = np.array([hit.start for hit in hits])
+    ms = tempos.ticks_to_ms(starts)
+    grace_of = _graces(hits, ms, tempos, drums=drums)
+    onset_of, onset_ms = _onsets(hits, ms, grace_of, tempos, drums=drums)
+    last = max(max(hit.end for hit in hits), float(tempos.ms_to_tick(float(onset_ms.max()))))
+    windows = beat_windows(signatures, signatures.bar_start(signatures.bar_at(int(last)) + 2) + 1)
+    snapped = snap(tempos.ms_to_ticks(onset_ms), onset_ms, windows, tempos, grids)
+    by_tick: dict[int, _Beat] = {}
+    for place, hit in enumerate(hits):
+        if onset_of[place] >= 0:
+            tick = int(snapped.ticks[onset_of[place]])
+            by_tick.setdefault(tick, _Beat(start=tick, end=tick, hits=[])).hits.append(hit)
+    beats = sorted(by_tick.values(), key=lambda beat: beat.start)
+    onsets = [beat.start for beat in beats]
+    mains: defaultdict[int, list[_Hit]] = defaultdict(list)
+    for place, main in enumerate(grace_of):
+        if main is not None:
+            mains[main].append(hits[place])
+    for place, graces in sorted(mains.items()):
+        tick = int(snapped.ticks[onset_of[place]])
+        by_tick[tick].graces.append(graces)
+    struck: defaultdict[int, list[int]] = defaultdict(list)
+    for tick in onsets:
+        place = int(np.searchsorted(windows.starts, tick, side="right")) - 1
+        struck[int(windows.starts[place])].append(tick)
+    for place, beat in enumerate(beats):
+        beat.hits.sort(key=lambda hit: hit.note.midi)
+        for hit in beat.hits:
+            beat.fields |= hit.beat
+        after = onsets[place + 1] if place + 1 < len(onsets) else None
+        if drums:
+            line = signatures.bar_start(signatures.bar_at(beat.start) + 1)
+            beat.end = min(line, after) if after is not None else line
+            continue
+        for hit in beat.hits:
+            if after is not None and hit.end - after > LET_RING:
+                hit.note = hit.note.model_copy(update={"let_ring": True})
+        end = _end(max(hit.end for hit in beat.hits), windows, struck, tempos)
+        end = max(end, beat.start + THIRTY_SECOND)
+        if after is not None and end >= after - THIRTY_SECOND:
+            end = after
+        beat.end = end
+    return beats, ambiguous_request(snapped.beats)
+
+
+def _end(tick: float, windows: Beats, struck: Mapping[int, list[int]], tempos: TempoMap) -> int:
+    """Where a note that ends at `tick` is written to end: on the grid of the beat it ends in that
+    has every onset of that beat, as `normalize/grid.py` chooses, the simplest unless another is
+    nearer by more than its penalty."""
+    place = min(
+        max(int(np.searchsorted(windows.starts, tick, side="right")) - 1, 0), len(windows) - 1
+    )
+    start, end = int(windows.starts[place]), int(windows.ends[place])
+    denominator = int(windows.denominators[place])
+    length = 4 * PPQ // denominator
+    at = tempos.tick_to_ms(tick)
+    best: tuple[float, int] | None = None
+    for grid in GRIDS:
+        count = steps(grid, denominator) or (1 if applies(grid, denominator) else 0)
+        if not count or any((onset - start) * count % length for onset in struck.get(start, ())):
+            continue
+        point = min(start + round(round((tick - start) * count / length) * length / count), end)
+        cost = abs(at - tempos.tick_to_ms(point)) + PENALTY_MS[grid]
+        if best is None or cost < best[0]:
+            best = cost, point
+    return start if best is None else best[1]
+
+
+def _graces(hits: list[_Hit], ms: FloatArray, tempos: TempoMap, *, drums: bool) -> list[int | None]:
+    """For each hit that is a grace, the place of its main: a hit on its drum, or for a note the
+    next one struck, from `UNISON_MS` to under `GRACE_MS` later, by a gap that isn't a step of a
+    grid. A note must end by then."""
+    main_of: list[int | None] = [None] * len(hits)
+    following: dict[int, int] = {}
+    if drums:
+        by_drum: defaultdict[int, list[int]] = defaultdict(list)
+        for place, hit in enumerate(hits):
+            by_drum[hit.note.midi].append(place)
+        for places in by_drum.values():
+            following.update(pairwise(places))
+    else:
+        for place in range(len(hits)):
+            later = bisect_left(ms, ms[place] + UNISON_MS)
+            if later < len(hits) and hits[place].end <= hits[later].start + 1:
+                following[place] = later
+    for earlier, later in sorted(following.items(), reverse=True):
+        gap = float(ms[later] - ms[earlier])
+        if UNISON_MS <= gap < GRACE_MS and not grid_like(gap, round(hits[later].start), tempos):
+            main_of[earlier] = main_of[later] if main_of[later] is not None else later
+    return main_of
+
+
+def _onsets(
+    hits: list[_Hit],
+    ms: FloatArray,
+    grace_of: list[int | None],
+    tempos: TempoMap,
+    *,
+    drums: bool,
+) -> tuple[list[int], FloatArray]:
+    """Each hit's onset, -1 for a grace, and each onset's time in milliseconds: the mean of hits
+    on different drums or pitches within the limb window of the first. A chord strummed so that
+    each note comes under `GRACE_MS` after the one before, while those before still sound, is
+    one onset at its first note, brushed up or down."""
+    onset_of = [-1] * len(hits)
+    times: list[float] = []
+    group: list[int] = []
+
+    def close() -> None:
+        if not group:
+            return
+        spread = float(ms[group[-1]] - ms[group[0]])
+        brushed = spread > _window(hits[group[0]], tempos)
+        times.append(float(ms[group[0]]) if brushed else float(np.mean(ms[group])))
+        pitches = [hits[place].note.midi for place in group]
+        if brushed and not drums and len(set(pitches)) > 1:
+            ways = {"Down": sorted(pitches), "Up": sorted(pitches, reverse=True)}
+            for way, order in ways.items():
+                if pitches == order:
+                    for place in group:
+                        hits[place].beat["brush"] = way
+
+    for place, hit in enumerate(hits):
+        if grace_of[place] is not None:
+            continue
+        at = float(ms[place])
+        if group:
+            first, before = float(ms[group[0]]), float(ms[group[-1]])
+            same = any(hits[other].note.midi == hit.note.midi for other in group)
+            near = at - first <= _window(hits[group[0]], tempos)
+            strummed = (
+                not drums and at - before < GRACE_MS and all(hits[o].end > hit.start for o in group)
+            )
+            if not ((near or strummed) and not (same and at - first >= UNISON_MS)):
+                close()
+                group = []
+        group.append(place)
+        onset_of[place] = len(times)
+    close()
+    return onset_of, np.array(times)
+
+
+def _window(hit: _Hit, tempos: TempoMap) -> float:
+    """`LIMB_MS`, or half a 32nd where that is shorter."""
+    return min(LIMB_MS, tempos.ms_per_tick(hit.start) * PPQ / 16)
+
+
+def _once(hits: list[_Hit], what: str, bar: int, log: Log) -> list[_Hit]:
+    """The hits with one note on each pitch or drum, the louder, and the rest listed."""
+    kept: dict[int, _Hit] = {}
+    for hit in hits:
+        other = kept.get(hit.note.midi)
+        if other is not None:
+            log.add(what, hit.row, bar)
+            if hit.velocity <= other.velocity:
+                continue
+        kept[hit.note.midi] = hit
+    return list(kept.values())
+
+
+# Strings and frets
+
+
+class _UnreachableError(ValueError):
+    """A note no string of a tuning reaches."""
+
+    def __init__(self, hit: _Hit, bar: int) -> None:
+        super().__init__(f"a note in bar {bar + 1}")
+        self.row = hit.row
+
+
+OVERTONES = tuple(
+    (round(12 * math.log2(partial)), round(12 * math.log2(partial / (partial - 1)), 1))
+    for partial in range(2, 9)
+)
+"""How far above its string each overtone from the second sounds, and the place on the string
+nearest the nut where it is played."""
+
+type _Option = tuple[int, int, float | None]
+"""A string, a fret, and for a natural harmonic its place."""
+
+
+def _natural(note: Note) -> bool:
+    return note.harmonic and note.harmonic_type == "Natural"
+
+
+def _options(hit: _Hit, tuning: Tuning, top: int) -> list[_Option]:
+    """Where a note can be played: on the string its key chooses, where that one reaches it, or
+    else on any. A natural harmonic is played at the place of its lowest overtone a string has."""
+    pitch = hit.note.midi
+    if _natural(hit.note):
+        found: list[_Option] = [
+            (string, round(place), place)
+            for above, place in OVERTONES
+            for string, open_ in enumerate(tuning)
+            if open_ + above == pitch and round(place) <= top
+        ]
+    else:
+        found = [(s, pitch - o, None) for s, o in enumerate(tuning) if 0 <= pitch - o <= top]
+    keyed = [option for option in found if option[0] == hit.string]
+    return keyed or found[:1] if _natural(hit.note) else keyed or found
+
+
+def _place(
+    beats: list[_Beat], tuning: Tuning, top: int, log: Log, signatures: TimeSignatureMap
+) -> None:
+    """Give each note its string and fret: the string its key chooses where it reaches the note,
+    else the choice that moves the hand least, then the lowest frets, with a chord's notes on
+    strings of their own, in the order of their pitches, and within a four-fret stretch where
+    possible."""
+    hand = 0.0
+    for beat in beats:
+        bar = signatures.bar_at(beat.start)
+        chords = [*beat.graces, beat.hits]
+        written: list[list[Note]] = []
+        for chord in chords:
+            for hit in chord:
+                if _natural(hit.note) and not _options(hit, tuning, top):
+                    log.add(NO_OVERTONE, hit.row, bar)
+                    update = {"harmonic": False, "harmonic_type": None}
+                    hit.note = hit.note.model_copy(update=update)
+            options = [_options(hit, tuning, top) for hit in chord]
+            for hit, found in zip(chord, options, strict=True):
+                if not found:
+                    raise _UnreachableError(hit, bar)
+            chosen, hand = _fingered(chord, options, len(tuning), hand)
+            written.append(
+                [
+                    hit.note.model_copy(
+                        update={"midi": tuning[string] + fret, "string": string, "fret": fret}
+                        | ({"harmonic_fret": place} if place is not None else {})
+                    )
+                    for hit, (string, fret, place) in zip(chord, chosen, strict=True)
+                ]
+            )
+        *beat.grace_notes, beat.notes = written
+
+
+def _fingered(
+    chord: list[_Hit], options: list[list[_Option]], strings: int, hand: float
+) -> tuple[list[_Option], float]:
+    """Each note's option, and where the hand is after them."""
+    order = sorted(range(len(chord)), key=lambda place: chord[place].note.midi)
+    best: tuple[tuple[object, ...], list[_Option]] | None = None
+    for used in combinations(range(strings), len(chord)):
+        found: dict[int, _Option] = {}
+        for place, string in zip(order, used, strict=True):
+            option = next((each for each in options[place] if each[0] == string), None)
+            if option is None:
+                break
+            found[place] = option
+        else:
+            chosen = [found[place] for place in range(len(chord))]
+            score = (*_reach(chosen, hand), sum(fret for _, fret, _ in chosen), used)
+            if best is None or score < best[0]:
+                best = score, chosen
+    if best is None:
+        # More notes than strings, or keys out of order: each note where the hand is nearest.
+        chosen = [min(found, key=lambda each: (abs(each[1] - hand), each)) for found in options]
+    else:
+        chosen = best[1]
+    fretted = [fret for _, fret, place in chosen if fret and place is None]
+    return chosen, sum(fretted) / len(fretted) if fretted else hand
+
+
+def _reach(chosen: Iterable[_Option], hand: float) -> tuple[bool, float, float]:
+    """Whether the notes are past a four-fret stretch, how far the hand moves, and where to."""
+    fretted = [fret for _, fret, place in chosen if fret and place is None]
+    if not fretted:
+        return False, 0.0, hand
+    at = sum(fretted) / len(fretted)
+    return max(fretted) - min(fretted) > 3, round(abs(at - hand), 6), at
+
+
+def _join(beats: list[_Beat]) -> None:
+    """Join each slurred or slid note to the one before it on its string, in the beat just
+    before. A slide into a note with none there is a slide in."""
+    before: _Beat | None = None
+    for beat in beats:
+        touching = before is not None and before.end == beat.start and not beat.graces
+        for place, hit in enumerate(beat.hits):
+            if hit.joins is None:
+                continue
+            note = beat.notes[place]
+            origin = None
+            if touching and before is not None:
+                strings = [each.string for each in before.notes]
+                origin = strings.index(note.string) if note.string in strings else None
+            if before is None or origin is None:
+                continue
+            first = before.notes[origin]
+            match hit.joins:
+                case "hopo":
+                    before.notes[origin] = first.model_copy(update={"hopo_origin": True})
+                case "legato":
+                    before.notes[origin] = first.model_copy(update={"slide": first.slide | 2})
+                case "shift":
+                    before.notes[origin] = first.model_copy(update={"slide": first.slide | 1})
+                    beat.notes[place] = note.model_copy(update={"slide": note.slide & ~48})
+        before = beat
+
+
+# Writing the song
+
+
+NAMES = {level: name for name, level in DYNAMICS.items()}
+PLAIN_VALUES = sorted(
+    (
+        (
+            size * (2 - Fraction(1, 2**dots)),
+            Rhythm.model_validate({"note_value": value, "augmentation_dot": dots}),
+        )
+        for value, size in NOTE_VALUES.items()
+        for dots in (0, 1)
+    ),
+    key=lambda each: each[0],
+    reverse=True,
+)
+TRIPLET_VALUES = [
+    (size * Fraction(2, 3), Rhythm.model_validate({"note_value": value, "primary_tuplet": (3, 2)}))
+    for value, size in NOTE_VALUES.items()
+]
+"""Every value written, longest first, plain and dotted, and in triplets."""
+END = {"hopo_origin"}
+"""What a note's last tie holds: also the slides out and to the next note."""
+CARRIED = ("vibrato", "let_ring", "palm_muted")
+"""What each tie of a note holds."""
+ACCENTS = {1: 8, 2: 4}
+"""The accent of a note one level louder than its dynamic, and the heavy accent of two."""
+
+
+def _values(ticks: int) -> list[tuple[int, Rhythm]]:
+    """The values a length is written with, longest first, each with its ticks: plain where it is a
+    whole number of 256ths, and else in triplets."""
+    length = Fraction(ticks, PPQ)
+    table = PLAIN_VALUES if length % Fraction(1, 64) == 0 else TRIPLET_VALUES
+    found: list[tuple[int, Rhythm]] = []
+    while length > 0:
+        fit = next(((size, rhythm) for size, rhythm in table if size <= length), None)
+        if fit is None:
+            break
+        found.append((round(fit[0] * PPQ), fit[1]))
+        length -= fit[0]
+    return found
+
+
+def _loud(beat: _Beat, bar_level: int, drums: bool) -> None:
+    """The beat's dynamic: the bar's, with an accent, a heavy accent or, but on a drum, a ghost on
+    each note a level or two from it, or else the loudest that writes every note so, or the
+    loudest note's. A drum under `GHOST_SHARE` of the beat's loudest, or of the bar's dynamic, is a
+    ghost."""
+    loudest = max(hit.velocity for hit in beat.hits)
+    against = max(loudest, bar_level * 127 / 10)
+    ghosts = [drums and hit.velocity < GHOST_SHARE * against for hit in beat.hits]
+    levels = [
+        round(hit.level)
+        for hit, ghost in zip(beat.hits, ghosts, strict=True)
+        if hit.level is not None and not ghost
+    ]
+    marks = range(0, 3) if drums else range(-1, 3)
+    loudest_level = min(max([*levels, DYNAMICS["PPP"]]), DYNAMICS["FFF"])
+    fits = (
+        at
+        for at in (bar_level, *range(loudest_level, DYNAMICS["PPP"] - 1, -1))
+        if all(level - at in marks for level in levels)
+    )
+    own = next(fits, loudest_level)
+    beat.fields["dynamic"] = NAMES[own]
+    for place, (hit, ghost) in enumerate(zip(beat.hits, ghosts, strict=True)):
+        louder = 0 if hit.level is None else round(hit.level) - own
+        note = beat.notes[place]
+        if ghost or (louder == -1 and not drums):
+            beat.notes[place] = note.model_copy(update={"anti_accent": "Normal"})
+        elif louder in ACCENTS:
+            beat.notes[place] = note.model_copy(update={"accent": note.accent | ACCENTS[louder]})
+
+
+def _dynamics(beats: list[_Beat], signatures: TimeSignatureMap, drums: bool) -> dict[int, int]:
+    """Each bar's dynamic, and each beat's. A bar's is the level that writes the most of its beats
+    with no dynamic of their own, then the bar before's, then the most common."""
+    by_bar: defaultdict[int, list[_Beat]] = defaultdict(list)
+    for beat in beats:
+        by_bar[signatures.bar_at(beat.start)].append(beat)
+    found: dict[int, int] = {}
+    level = DYNAMICS["F"]
+    for bar, held in sorted(by_bar.items()):
+        levels = [
+            round(max(hit.level for hit in beat.hits if hit.level is not None))
+            for beat in held
+            if any(hit.level is not None for hit in beat.hits)
+        ]
+        if levels:
+            common = Counter(levels).most_common(1)[0][0]
+            marks = range(0, 3) if drums else range(-1, 3)
+            fits = {
+                at: (sum(each - at in marks for each in levels), at == level, at == common)
+                for at in range(DYNAMICS["PPP"], DYNAMICS["FFF"] + 1)
+            }
+            level = max(fits, key=fits.__getitem__)
+        found[bar] = level
+        for beat in held:
+            _loud(beat, level, drums)
+    return found
+
+
+def _pieces(note: Note, count: int) -> list[Note]:
+    """A note written with `count` values, tied: the first with what it is struck with, every one
+    with what it holds, and the last with how it ends."""
+    if count == 1:
+        return [note]
+    ends = {name: getattr(note, name) for name in END} | {"slide": note.slide & 15}
+    bare = Note(midi=note.midi, string=note.string, fret=note.fret).model_copy(
+        update={name: getattr(note, name) for name in CARRIED}
+    )
+    first = note.model_copy(
+        update={"hopo_origin": False, "slide": note.slide & ~15, "tie_origin": True}
+    )
+    middle = bare.model_copy(update={"tie_origin": True, "tie_destination": True})
+    last = bare.model_copy(update=ends | {"tie_destination": True})
+    return [first, *[middle] * (count - 2), last]
+
+
+def _bars(
+    beats: list[_Beat], lines: list[int], dynamics: Mapping[int, int], kind: Kind
+) -> list[Bar]:
+    """The track's bars, in one voice: each beat with its values, tied over bar lines, but a drum,
+    which lasts its longest single value and then rests."""
+    bars = len(lines) - 1
+    voices: list[list[Beat]] = [[] for _ in range(bars)]
+    struck = [False] * bars
+    at = list(lines[:-1])
+    level = DYNAMICS["F"]
+    loudness = [level := dynamics.get(bar, level) for bar in range(bars)]
+
+    def rests(bar: int, until: int) -> None:
+        dynamic = NAMES[loudness[bar]]
+        for _, rhythm in _values(until - at[bar]):
+            voices[bar].append(Beat(rhythm=rhythm).model_copy(update={"dynamic": dynamic}))
+        at[bar] = until
+
+    for beat in beats:
+        first = bisect_right(lines, beat.start) - 1
+        last = bisect_left(lines, beat.end) - 1
+        dynamic = beat.fields.get("dynamic")
+        rests(first, beat.start)
+        for notes in beat.grace_notes:
+            grace = Beat(rhythm=GRACE, notes=tuple(notes), grace_notes="BeforeBeat")
+            voices[first].append(grace.model_copy(update={"dynamic": dynamic}))
+        spans = [
+            (bar, max(beat.start, lines[bar]), min(beat.end, lines[bar + 1]))
+            for bar in range(first, min(last, bars - 1) + 1)
+        ]
+        values = [_values(end - start) for _, start, end in spans]
+        if kind == "drums":
+            values = [found[:1] for found in values]
+        count = sum(map(len, values))
+        pieces = iter(zip(*(_pieces(note, count) for note in beat.notes), strict=True))
+        place = 0
+        for (bar, start, end), found in zip(spans, values, strict=True):
+            rests(bar, start)
+            for ticks, rhythm in found:
+                fields = beat.fields if place == 0 else {"dynamic": dynamic}
+                voices[bar].append(
+                    Beat(rhythm=rhythm, notes=next(pieces)).model_copy(update=fields)
+                )
+                at[bar] += ticks
+                place += 1
+            struck[bar] = True
+            if kind == "drums":
+                rests(bar, end)
+    for bar in range(bars):
+        if struck[bar]:
+            rests(bar, lines[bar + 1])
+    return [
+        Bar(
+            clef=CLEFS[kind],
+            voices=(tuple(voice), None, None, None) if struck[bar] else (None,) * 4,
+        )
+        for bar, voice in enumerate(voices)
+    ]
+
+
+def _song(
+    made: list[tuple[str, Kind, Tuning, list[_Beat]]],
+    signatures: TimeSignatureMap,
+    bpm: float,
+    end: int,
+) -> Song:
+    end = max([end, 1, *(beat.end for *_, beats in made for beat in beats)])
+    count = signatures.bar_at(end - 1) + 1
+    lines = [signatures.bar_start(bar) for bar in range(count + 1)]
+    times = [signatures.signature_at(line) for line in lines[:-1]]
+    tracks: list[Track] = []
+    for name, kind, tuning, beats in made:
+        dynamics = _dynamics(beats, signatures, kind == "drums")
+        tracks.append(
+            Track(
+                name=name,
+                instrument=INSTRUMENTS[kind],
+                articulations=DRUM_KIT if kind == "drums" else (None,),
+                octave=OCTAVES[kind],
+                staves=(Staff(tuning=tuning, bars=tuple(_bars(beats, lines, dynamics, kind))),),
+            )
+        )
+    return Song(
+        tracks=tuple(tracks),
+        master_bars=tuple(
+            MasterBar(time=(time.numerator, time.denominator), transpose_as="Sharps")
+            for time in times
+        ),
+        tempos=(Tempo(bar=0, position=0, bpm=bpm),),
+    )
