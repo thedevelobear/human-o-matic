@@ -156,6 +156,11 @@ def only_unmet_repeats(out: Rendered) -> None:
         for note in out.notes
         if not note.kept and note.hit_type == "soft"
     }
+
+    def held(note: RenderedNote) -> bool:
+        place = (note.section, note.family, note.piece)
+        return not note.kept and note.hit_type != "soft" and place in soft
+
     stuck: set[int] = set()
     for key in ("pitch", "drum"):
         groups: dict[tuple[object, int], list[RenderedNote]] = {}
@@ -170,12 +175,17 @@ def only_unmet_repeats(out: Rendered) -> None:
             for earlier, later in pairwise(notes):
                 if earlier.note.velocity != later.note.velocity or (earlier.kept and later.kept):
                     continue
-                # A note avoids a kept note after it, so either side may be the one held.
-                held = earlier if later.kept else later
-                assert not held.kept, (earlier, later)
-                assert held.hit_type != "soft", (earlier, later)
-                assert (held.section, held.family, held.piece) in soft, (earlier, later)
-                stuck.add(held.position)
+                # A note avoids a kept note after it, and at a section's boundary each takes its
+                # class alone, so either side may be the one held.
+                if later.kept:
+                    sides = [earlier]
+                elif earlier.kept or earlier.section == later.section:
+                    sides = [later]
+                else:
+                    sides = sorted([earlier, later], key=lambda note: note.position not in stuck)
+                one = next((note for note in sides if held(note)), None)
+                assert one is not None, (earlier, later)
+                stuck.add(one.position)
     assert len(stuck) <= out.guards.unmet
 
 
