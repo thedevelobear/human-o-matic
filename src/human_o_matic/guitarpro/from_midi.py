@@ -43,6 +43,7 @@ from human_o_matic.guitarpro.guitars import Guitar, ReadAs, Tuning
 from human_o_matic.guitarpro.to_midi import (
     DRUMS_KIT,
     DYNAMICS,
+    NO_ORIGIN,
     NOTE_VALUES,
     PPQ,
     SLUR_EARLY,
@@ -201,23 +202,23 @@ def from_midi(rows: Sequence[Row], bpm: float) -> Made:
         for beat in beats:
             bar = signatures.bar_at(beat.start)
             what = ONE_DRUM if kind == "drums" else UNISON
-            beat.hits = _once(beat.hits, what, bar, log)
-            beat.graces = [_once(graces, what, bar, log) for graces in beat.graces]
+            for chord in [*beat.graces, beat]:
+                chord.hits = _once(chord.hits, what, bar, log)
         if kind == "other":
             lowest = min((hit.note.midi for hit in hits), default=OTHER_TUNING[0])
             octaves = min(max(math.ceil((OTHER_TUNING[0] - lowest) / 12), 0), OTHER_TUNING[0] // 12)
             tuning = tuple(pitch - 12 * octaves for pitch in OTHER_TUNING)
         if kind == "drums":
             for beat in beats:
-                beat.notes = [hit.note for hit in beat.hits]
-                beat.grace_notes = [[hit.note for hit in graces] for graces in beat.graces]
+                for chord in [*beat.graces, beat]:
+                    chord.notes = [hit.note for hit in chord.hits]
         else:
             try:
                 _place(beats, tuning, MAX_FRET if kind != "other" else 127, log, signatures)
             except _UnreachableError as error:
                 refused[error.row] = f"{error} is out of reach of every string of {name[:100]}"
                 continue
-            _join(beats)
+            _join(beats, log, signatures)
         made.append((name, kind, tuning, beats))
     song = None
     if not decisions and not refused:
@@ -584,11 +585,11 @@ class _Beat:
     start: int
     end: int
     hits: list[_Hit]
-    graces: list[list[_Hit]] = field(default_factory=list[list[_Hit]])
+    graces: "list[_Beat]" = field(default_factory=list["_Beat"])
+    """The grace notes before it, a beat for each set struck at once."""
     notes: list[Note] = field(default_factory=list[Note])
     """The hits as they are written, once they have their strings."""
     fields: dict[str, object] = field(default_factory=dict[str, object])
-    grace_notes: list[list[Note]] = field(default_factory=list[list[Note]])
 
 
 def _beats(
@@ -620,13 +621,12 @@ def _beats(
             by_tick.setdefault(tick, _Beat(start=tick, end=tick, hits=[])).hits.append(hit)
     beats = sorted(by_tick.values(), key=lambda beat: beat.start)
     onsets = [beat.start for beat in beats]
-    mains: defaultdict[int, list[_Hit]] = defaultdict(list)
+    graces: defaultdict[int, list[_Hit]] = defaultdict(list)
     for place, main in enumerate(grace_of):
         if main is not None:
-            mains[main].append(hits[place])
-    for place, graces in sorted(mains.items()):
-        tick = int(snapped.ticks[onset_of[place]])
-        by_tick[tick].graces.append(graces)
+            graces[int(snapped.ticks[onset_of[main]])].append(hits[place])
+    for tick, found in graces.items():
+        by_tick[tick].graces = _grace_beats(found, tempos, drums=drums)
     struck: defaultdict[int, list[int]] = defaultdict(list)
     for tick in onsets:
         place = int(np.searchsorted(windows.starts, tick, side="right")) - 1
@@ -677,7 +677,7 @@ def _end(tick: float, windows: Beats, struck: Mapping[int, list[int]], tempos: T
 def _graces(hits: list[_Hit], ms: FloatArray, tempos: TempoMap, *, drums: bool) -> list[int | None]:
     """For each hit that is a grace, the place of its main: a hit on its drum, or for a note the
     next one struck, from `UNISON_MS` to under `GRACE_MS` later, by a gap that isn't a step of a
-    grid. A note must end by then."""
+    grid. A note must end by then, or be slurred into it."""
     main_of: list[int | None] = [None] * len(hits)
     following: dict[int, int] = {}
     if drums:
@@ -689,13 +689,33 @@ def _graces(hits: list[_Hit], ms: FloatArray, tempos: TempoMap, *, drums: bool) 
     else:
         for place in range(len(hits)):
             later = bisect_left(ms, ms[place] + UNISON_MS)
-            if later < len(hits) and hits[place].end <= hits[later].start + 1:
+            overlap = LET_RING if later < len(hits) and hits[later].joins else 1
+            if later < len(hits) and hits[place].end <= hits[later].start + overlap:
                 following[place] = later
     for earlier, later in sorted(following.items(), reverse=True):
         gap = float(ms[later] - ms[earlier])
         if UNISON_MS <= gap < GRACE_MS and not grid_like(gap, round(hits[later].start), tempos):
             main_of[earlier] = main_of[later] if main_of[later] is not None else later
     return main_of
+
+
+def _grace_beats(graces: list[_Hit], tempos: TempoMap, *, drums: bool) -> list[_Beat]:
+    """The grace notes before one beat, a beat for each set struck at once: within the limb window
+    of the first, each on a drum or pitch of its own, and for a note while those before it still
+    sound and with no slur into it."""
+    found: list[_Beat] = []
+    for hit in sorted(graces, key=lambda hit: (hit.start, hit.note.midi)):
+        chord = found[-1].hits if found else []
+        if not (
+            chord
+            and tempos.tick_to_ms(hit.start) - tempos.tick_to_ms(chord[0].start)
+            <= _window(chord[0], tempos)
+            and all(other.note.midi != hit.note.midi for other in chord)
+            and (drums or (hit.joins is None and all(o.end > hit.start + 1 for o in chord)))
+        ):
+            found.append(_Beat(start=round(hit.start), end=round(hit.end), hits=[]))
+        found[-1].hits.append(hit)
+    return found
 
 
 def _onsets(
@@ -737,7 +757,10 @@ def _onsets(
             same = any(hits[other].note.midi == hit.note.midi for other in group)
             near = at - first <= _window(hits[group[0]], tempos)
             strummed = (
-                not drums and at - before < GRACE_MS and all(hits[o].end > hit.start for o in group)
+                not drums
+                and hit.joins is None
+                and at - before < GRACE_MS
+                and all(hits[o].end > hit.start for o in group)
             )
             if not ((near or strummed) and not (same and at - first >= UNISON_MS)):
                 close()
@@ -819,29 +842,24 @@ def _place(
     hand = 0.0
     for beat in beats:
         bar = signatures.bar_at(beat.start)
-        chords = [*beat.graces, beat.hits]
-        written: list[list[Note]] = []
-        for chord in chords:
-            for hit in chord:
+        for chord in [*beat.graces, beat]:
+            for hit in chord.hits:
                 if _natural(hit.note) and not _options(hit, tuning, top):
                     log.add(NO_OVERTONE, hit.row, bar)
                     update = {"harmonic": False, "harmonic_type": None}
                     hit.note = hit.note.model_copy(update=update)
-            options = [_options(hit, tuning, top) for hit in chord]
-            for hit, found in zip(chord, options, strict=True):
+            options = [_options(hit, tuning, top) for hit in chord.hits]
+            for hit, found in zip(chord.hits, options, strict=True):
                 if not found:
                     raise _UnreachableError(hit, bar)
-            chosen, hand = _fingered(chord, options, len(tuning), hand)
-            written.append(
-                [
-                    hit.note.model_copy(
-                        update={"midi": tuning[string] + fret, "string": string, "fret": fret}
-                        | ({"harmonic_fret": place} if place is not None else {})
-                    )
-                    for hit, (string, fret, place) in zip(chord, chosen, strict=True)
-                ]
-            )
-        *beat.grace_notes, beat.notes = written
+            chosen, hand = _fingered(chord.hits, options, len(tuning), hand)
+            chord.notes = [
+                hit.note.model_copy(
+                    update={"midi": tuning[string] + fret, "string": string, "fret": fret}
+                    | ({"harmonic_fret": place} if place is not None else {})
+                )
+                for hit, (string, fret, place) in zip(chord.hits, chosen, strict=True)
+            ]
 
 
 def _fingered(
@@ -880,32 +898,37 @@ def _reach(chosen: Iterable[_Option], hand: float) -> tuple[bool, float, float]:
     return max(fretted) - min(fretted) > 3, round(abs(at - hand), 6), at
 
 
-def _join(beats: list[_Beat]) -> None:
-    """Join each slurred or slid note to the one before it on its string, in the beat just
-    before. A slide into a note with none there is a slide in."""
-    before: _Beat | None = None
+def _join(beats: list[_Beat], log: Log, signatures: TimeSignatureMap) -> None:
+    """Join each slurred or slid note to the one before it on its string, as `to_midi.py` plays
+    them: in the grace notes before its beat, else in the beat just before. A slide into a note
+    with none there is a slide in, and a hammered or pulled one is picked, and listed."""
+    before: dict[int | None, tuple[list[Note], int]] = {}
+    end = 0
     for beat in beats:
-        touching = before is not None and before.end == beat.start and not beat.graces
-        for place, hit in enumerate(beat.hits):
-            if hit.joins is None:
-                continue
-            note = beat.notes[place]
-            origin = None
-            if touching and before is not None:
-                strings = [each.string for each in before.notes]
-                origin = strings.index(note.string) if note.string in strings else None
-            if before is None or origin is None:
-                continue
-            first = before.notes[origin]
-            match hit.joins:
-                case "hopo":
-                    before.notes[origin] = first.model_copy(update={"hopo_origin": True})
-                case "legato":
-                    before.notes[origin] = first.model_copy(update={"slide": first.slide | 2})
-                case "shift":
-                    before.notes[origin] = first.model_copy(update={"slide": first.slide | 1})
-                    beat.notes[place] = note.model_copy(update={"slide": note.slide & ~48})
-        before = beat
+        if beat.start != end:
+            before = {}
+        end = beat.end
+        for chord in [*beat.graces, beat]:
+            for place, hit in enumerate(chord.hits):
+                note = chord.notes[place]
+                found = before.get(note.string)
+                if hit.joins == "hopo" and found is None:
+                    log.add(NO_ORIGIN, hit.row, signatures.bar_at(beat.start))
+                    chord.notes[place] = note.model_copy(update={"hopo_destination": False})
+                if hit.joins is None or found is None:
+                    continue
+                notes, origin = found
+                first = notes[origin]
+                match hit.joins:
+                    case "hopo":
+                        notes[origin] = first.model_copy(update={"hopo_origin": True})
+                    case "legato":
+                        notes[origin] = first.model_copy(update={"slide": first.slide | 2})
+                    case "shift":
+                        notes[origin] = first.model_copy(update={"slide": first.slide | 1})
+                        chord.notes[place] = note.model_copy(update={"slide": note.slide & ~48})
+            current = {note.string: (chord.notes, place) for place, note in enumerate(chord.notes)}
+            before = current if chord is beat else before | current
 
 
 # Writing the song
@@ -952,13 +975,13 @@ def _values(ticks: int) -> list[tuple[int, Rhythm]]:
     return found
 
 
-def _loud(beat: _Beat, bar_level: int, drums: bool) -> None:
+def _loud(beat: _Beat, bar_level: int, drums: bool, main: int = 0) -> None:
     """The beat's dynamic: the bar's, with an accent, a heavy accent or, but on a drum, a ghost on
     each note a level or two from it, or else the loudest that writes every note so, or the
-    loudest note's. A drum under `GHOST_SHARE` of the beat's loudest, or of the bar's dynamic, is a
-    ghost."""
+    loudest note's. A drum under `GHOST_SHARE` of the beat's loudest, of the bar's dynamic, or for
+    a grace note of its main's loudest velocity, `main`, is a ghost."""
     loudest = max(hit.velocity for hit in beat.hits)
-    against = max(loudest, bar_level * 127 / 10)
+    against = max(loudest, main, bar_level * 127 / 10)
     ghosts = [drums and hit.velocity < GHOST_SHARE * against for hit in beat.hits]
     levels = [
         round(hit.level)
@@ -1008,6 +1031,8 @@ def _dynamics(beats: list[_Beat], signatures: TimeSignatureMap, drums: bool) -> 
         found[bar] = level
         for beat in held:
             _loud(beat, level, drums)
+            for grace in beat.graces:
+                _loud(grace, level, drums, max(hit.velocity for hit in beat.hits))
     return found
 
 
@@ -1051,9 +1076,9 @@ def _bars(
         last = bisect_left(lines, beat.end) - 1
         dynamic = beat.fields.get("dynamic")
         rests(first, beat.start)
-        for notes in beat.grace_notes:
-            grace = Beat(rhythm=GRACE, notes=tuple(notes), grace_notes="BeforeBeat")
-            voices[first].append(grace.model_copy(update={"dynamic": dynamic}))
+        for grace in beat.graces:
+            written = Beat(rhythm=GRACE, notes=tuple(grace.notes), grace_notes="BeforeBeat")
+            voices[first].append(written.model_copy(update=grace.fields))
         spans = [
             (bar, max(beat.start, lines[bar]), min(beat.end, lines[bar + 1]))
             for bar in range(first, min(last, bars - 1) + 1)

@@ -4,17 +4,24 @@ Odin III's MIDI and back. Times are in quarter notes, and ticks are counted at 9
 
 from collections.abc import Sequence
 from fractions import Fraction
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from gp_files import DRUM_KIT, GUITAR
+from gp_files import bar as gp_bar
+from gp_files import beat as gp_beat
+from gp_files import drum as gp_drum
+from gp_files import note as gp_note
+from gp_files import song as gp_song
+from gp_files import track as gp_track
 from human_o_matic.guitarpro.from_midi import (
     MAX_ROWS,
     ONE_DRUM,
     POWER_CHORD,
+    Made,
     Row,
     Strings,
     from_midi,
@@ -34,7 +41,15 @@ from human_o_matic.guitarpro.gpif import (
     write_gp,
 )
 from human_o_matic.guitarpro.guitars import bass, guitars
-from human_o_matic.guitarpro.to_midi import DRUMS_KIT, NOTE_VALUES, UNISON, Drums, to_midi
+from human_o_matic.guitarpro.to_midi import (
+    DRUMS_KIT,
+    NO_ORIGIN,
+    NOTE_VALUES,
+    UNISON,
+    Choice,
+    Drums,
+    to_midi,
+)
 from human_o_matic.maps.loader import find_kit
 from human_o_matic.midi.io import MidiSong, parse_midi
 from human_o_matic.normalize.answers import AnswerError
@@ -78,6 +93,36 @@ def made(*rows: Row, bpm: float = 120) -> Song:
     out = from_midi(rows, bpm)
     assert out.song is not None, (out.decisions, out.refused)
     return out.song
+
+
+def through(sent: Song, choice: Choice, played: Drums | Strings | Literal["other"]) -> Made:
+    """A song's first track sent to MIDI and brought back as a row of its own."""
+    there = parse_midi(to_midi(sent, {0: choice}).files[0])
+    row = Row(name=sent.tracks[0].name, song=there, played=played)
+    return from_midi([row], sent.tempos[0].bpm)
+
+
+def listed(out: Made) -> list[tuple[str, tuple[int, ...]]]:
+    return [(change.what, change.bars) for change in out.changes]
+
+
+def guitar_song(*beats: Beat, bpm: float = 200) -> Song:
+    return gp_song(
+        gp_track("Guitar", "electricGuitar", GUITAR, [gp_bar(*beats)], octave=-1), bpm=bpm
+    )
+
+
+def drum_song(*beats: Beat, bpm: float = 120) -> Song:
+    return gp_song(
+        gp_track("Drums", "drumKit", (0,) * 6, [gp_bar(*beats, clef="Neutral")]), bpm=bpm
+    )
+
+
+ON_ODIN = Strings(tuning=E_STANDARD, guitar=ODIN)
+
+
+def voice(song: Song, number: int = 0) -> list[Beat]:
+    return [beat for each in song.tracks[number].staves[0].bars for beat in each.voices[0] or ()]
 
 
 def length(beat: Beat) -> Fraction:
@@ -363,6 +408,101 @@ def test_one_pitch_twice_at_once_is_one_note_and_listed() -> None:
     assert out.song is not None
     assert [n.midi for n in notes(out.song)] == [52]
     assert [change.what for change in out.changes] == [UNISON]
+
+
+# Grace notes, and notes closer than a 32nd
+
+
+def test_a_run_of_grace_notes_is_a_grace_beat_for_each() -> None:
+    graces = [gp_beat("Eighth", gp_note(1, fret), grace_notes="BeforeBeat") for fret in (7, 9)]
+    sent = guitar_song(gp_beat("Half"), *graces, gp_beat("Half", gp_note(1, 10)))
+    out = through(sent, ODIN, ON_ODIN)
+    assert out.song is not None
+    assert [(b.grace_notes, [n.midi for n in b.notes]) for b in voice(out.song) if b.notes] == [
+        ("BeforeBeat", [52]),
+        ("BeforeBeat", [54]),
+        (None, [55]),
+    ]
+    drag = [gp_beat("Eighth", gp_drum(SNARE), grace_notes="BeforeBeat")] * 2
+    out = through(
+        drum_song(gp_beat("Half"), *drag, gp_beat("Half", gp_drum(SNARE))), GP_KIT, GP_KIT
+    )
+    assert out.song is not None
+    assert [b.grace_notes for b in voice(out.song) if b.notes] == ["BeforeBeat"] * 2 + [None]
+    assert out.changes == ()
+
+
+def test_flams_struck_together_are_one_grace_chord() -> None:
+    both = gp_drum(SNARE), gp_drum(43)
+    flams = gp_beat("Eighth", *both, grace_notes="BeforeBeat")
+    out = through(drum_song(gp_beat("Half"), flams, gp_beat("Half", *both)), GP_KIT, GP_KIT)
+    assert out.song is not None
+    assert [(b.grace_notes, [n.midi for n in b.notes]) for b in voice(out.song) if b.notes] == [
+        ("BeforeBeat", [SNARE, 43]),
+        (None, [SNARE, 43]),
+    ]
+
+
+def test_a_grace_note_keeps_its_own_loudness() -> None:
+    """A drum's grace under 60% of its main hit is a ghost, and a note's has its own dynamic."""
+    flam = voice(made(drums((SNARE, 1 - 0.05, 1, 40), (SNARE, 1, 1.1, 114))))
+    assert [(b.grace_notes, n.anti_accent, n.accent) for b in flam for n in b.notes] == [
+        ("BeforeBeat", "Normal", 0),
+        (None, None, 4),
+    ]
+    graces = [gp_beat("Eighth", gp_note(1, 7), grace_notes="BeforeBeat", dynamic="PP")] * 2
+    sent = guitar_song(gp_beat("Half"), *graces, gp_beat("Half", gp_note(1, 10), dynamic="FF"))
+    out = through(sent, ODIN, ON_ODIN)
+    assert out.song is not None
+    assert played(out.song) == played(sent)
+
+
+def test_a_grace_note_a_32nd_before_its_beat_is_a_32nd_note() -> None:
+    """One alone is played a 32nd before its beat, a step of the grid at any tempo."""
+    for bpm in (90, 200):
+        sent = guitar_song(
+            gp_beat("Half"),
+            gp_beat("Eighth", gp_note(1, 7), grace_notes="BeforeBeat"),
+            gp_beat("Half", gp_note(1, 10)),
+            bpm=bpm,
+        )
+        out = through(sent, ODIN, ON_ODIN)
+        assert out.song is not None
+        assert [beat[1:] for beat in written(out.song) if beat[3]] == [
+            (Fraction(15, 8), Fraction(1, 8), (52,)),
+            (Fraction(2), Fraction(2), (55,)),
+        ]
+
+
+def test_a_slur_goes_through_grace_notes_and_one_with_no_origin_is_listed() -> None:
+    origin = gp_beat("Half", gp_note(1, 5, hopo_origin=True))
+    graces = [gp_beat("Eighth", gp_note(2, fret), grace_notes="BeforeBeat") for fret in (4, 2)]
+    destination = gp_beat("Half", gp_note(1, 7, hopo_destination=True))
+    sent = guitar_song(origin, *graces, destination)
+    out = through(sent, ODIN, ON_ODIN)
+    assert out.song is not None
+    hammered = [(n.hopo_origin, n.hopo_destination) for n in notes(out.song)]
+    assert hammered == [(True, False), (False, False), (False, False), (False, True)]
+    assert played(out.song) == played(sent)
+    into = [
+        gp_beat("Eighth", gp_note(1, 4), grace_notes="BeforeBeat"),
+        gp_beat("Eighth", gp_note(1, 5, hopo_origin=True), grace_notes="BeforeBeat"),
+    ]
+    sent = guitar_song(gp_beat("Half", gp_note(1, 2)), *into, destination)
+    out = through(sent, ODIN, ON_ODIN)
+    assert out.song is not None
+    assert [(b.grace_notes, b.notes[0].hopo_origin) for b in voice(out.song) if b.notes] == [
+        (None, False),
+        ("BeforeBeat", False),
+        ("BeforeBeat", True),
+        (None, False),
+    ]
+    # Alone, the grace is a 32nd note on another string between the slur's two notes.
+    sent = guitar_song(origin, graces[0], destination)
+    out = through(sent, ODIN, ON_ODIN)
+    assert out.song is not None
+    assert not any(n.hopo_origin or n.hopo_destination for n in notes(out.song))
+    assert listed(out) == [(NO_ORIGIN, (0,))]
 
 
 # Odin III's keys
