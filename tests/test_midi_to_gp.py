@@ -3,6 +3,7 @@
 Odin III's MIDI and back, and songs of Odin III, bass and other tracks taken to MIDI and back.
 Times are in quarter notes, and ticks are counted at 960 to a quarter."""
 
+import time
 from collections import defaultdict
 from collections.abc import Sequence
 from fractions import Fraction
@@ -571,6 +572,22 @@ def test_notes_share_a_string_only_where_they_must_and_it_is_listed() -> None:
     assert out.song is not None
     strings = [n.string for n in notes(out.song)]
     assert len(strings) - len(set(strings)) == 1
+    assert listed(out) == [(SHARED_STRING, (0,))]
+
+
+def test_a_chord_of_32_notes_takes_its_strings_in_order_and_quickly() -> None:
+    """Past eight notes, not every way to play a chord is weighed: in the order of their pitches,
+    each note on the lowest string of its own it can have, and as few share as must."""
+    chord = [(40 + step, 0, 1) for step in range(32)]
+    started = time.perf_counter()
+    out = from_midi([Row(name="Keys", song=midi(*chord), played="other")], 120)
+    assert time.perf_counter() - started < 1
+    assert out.song is not None
+    placed = notes(out.song)
+    assert [n.midi for n in placed] == [pitch for pitch, _, _ in chord]
+    assert [(n.string, n.fret) for n in placed if n.midi in OTHER_TUNING] == [
+        (string, 0) for string in range(6)
+    ]
     assert listed(out) == [(SHARED_STRING, (0,))]
 
 

@@ -783,9 +783,7 @@ def _onsets(
                 drums or all(hits[o].end > hit.start + 1 for o in group)
             )
             strummed = (
-                not drums
-                and at - before < GRACE_MS
-                and _sounding(hit, (hits[o] for o in group))
+                not drums and at - before < GRACE_MS and _sounding(hit, (hits[o] for o in group))
             )
             if not ((near or strummed) and not (same and at - first >= UNISON_MS)):
                 close()
@@ -833,6 +831,9 @@ it."""
 
 type _Option = tuple[int, int, float | None]
 """A string, a fret, and for a natural harmonic its place."""
+EVERY_WAY = 8
+"""The most notes a chord has for every way of playing it to be weighed. Each way to set some
+aside is weighed, so a larger one, as merged rows may make, takes its strings in order."""
 
 
 def _natural(note: Note) -> bool:
@@ -896,6 +897,8 @@ def _fingered(
     choose, within a four-fret stretch, moving the hand least, on the lowest frets and strings."""
     order = sorted(range(len(chord)), key=lambda place: chord[place].note.midi)
     crossed = all(hit.strings for hit in chord)
+    if len(chord) > EVERY_WAY:
+        return _in_order(chord, options, hand, order, crossed)
     for count in range(len(chord)):
         best: tuple[tuple[object, ...], list[_Option]] | None = None
         for aside in combinations(order, count):
@@ -917,6 +920,30 @@ def _fingered(
             fretted = [fret for _, fret, place in best[1] if fret and place is None]
             return best[1], sum(fretted) / len(fretted) if fretted else hand, count > 0
     raise AssertionError("a chord of one note has a string of its own")
+
+
+def _in_order(
+    chord: list[_Hit], options: list[list[_Option]], hand: float, order: list[int], crossed: bool
+) -> tuple[list[_Option], float, bool]:
+    """`_fingered` for a chord of more than `EVERY_WAY` notes, in time that grows with its size:
+    in the order of their pitches, each note on the lowest string of its own above the one before,
+    any free one where keys choose every string, one its keys choose first. Where a note's strings
+    are a range, as in every tuning here, that is as many as can be. The rest are where the hand is
+    nearest."""
+    chosen: dict[int, _Option] = {}
+    taken: set[int] = set()
+    below = -1
+    for place in order:
+        keys = chord[place].strings
+        free = [o for o in options[place] if o[0] not in taken and (crossed or o[0] > below)]
+        if free:
+            chosen[place] = min(free, key=lambda each: (bool(keys) and each[0] not in keys, each))
+            taken.add(chosen[place][0])
+            below = chosen[place][0]
+        else:
+            chosen[place] = min(options[place], key=lambda each: (abs(each[1] - hand), each))
+    found = [chosen[place] for place in range(len(chord))]
+    return found, _reach(found, hand)[2], len(taken) < len(chord)
 
 
 def _own(
