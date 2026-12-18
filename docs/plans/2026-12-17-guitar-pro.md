@@ -1,8 +1,8 @@
 # human-o-matic Guitar Pro conversion: a song between Guitar Pro and the DAW
 
-> **Status:** Active. PRs 1 to 3, `feat/gp-file`, `feat/gp-to-midi` and `feat/web-gp-to-midi`, are merged, and PR 4, `feat/midi-to-gp`, is in progress. M10 of [the app's plan](2026-11-08-human-o-matic.md) ([ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md)), built after M9's PR 3 and before its PR 4 ([ADR 0177](../decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md)), so until M9's last PR moves the site the tab runs on localhost.
+> **Status:** Active. PRs 1 to 3, `feat/gp-file`, `feat/gp-to-midi` and `feat/web-gp-to-midi`, are merged, and PR 4, `feat/midi-to-gp`, is in review. M10 of [the app's plan](2026-11-08-human-o-matic.md) ([ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md)), built after M9's PR 3 and before its PR 4 ([ADR 0177](../decisions/0177-m10-is-built-after-m9-s-pr-3-and-before-its-pr-4.md)), so until M9's last PR moves the site the tab runs on localhost.
 > A living document. Each PR updates the progress table and the sections its work changes. Decisions are in [`../decisions/`](../decisions/).
-> Last updated: 2026-12-18 (`feat/web-gp-to-midi` merged, so ADRs 0188 to 0191 are accepted, and `feat/midi-to-gp` started). Before: 2026-12-17 (`feat/web-gp-to-midi` in review: the Guitar Pro tab with its first form, the file's size as its one limit and drums on one note merged, in the progress table and sections 2, 3, 4, 7 and 8, with ADRs 0188 to 0191 proposed). Before: 2026-12-17 (`feat/gp-to-midi` merged, so ADRs 0182 to 0187 are accepted, and `feat/web-gp-to-midi` started). Before: 2026-12-17 (`feat/gp-to-midi` in review: `to_midi.py`, with timing, drums, plain MIDI and Odin III, the listening tests' answers, the figures of Guitar Pro's own MIDI export and Odin III's tunings, in the progress table and sections 2, 4 and 6 to 10, with ADRs 0182 to 0187 proposed). Before: 2026-12-17 (`feat/gp-file` merged, so ADRs 0177 to 0181 are accepted, and `feat/gp-to-midi` started). Before: 2026-12-17 (`feat/gp-file` in review: `gpif.py`, the blank project and the technique file Guitar Pro 8.1.5 saved, which confirms the stored form of its techniques, in the progress table and sections 2, 4 and 6 to 10, with ADR 0181 proposed). Before: 2026-12-17 (`feat/gp-file` started, with section 9's choices answered, ADRs 0177 to 0180 proposed). Before: 2026-12-17 (written).
+> Last updated: 2026-12-18 (`feat/midi-to-gp` in review: `from_midi.py`, with Odin III's and the bass's tunings, in the progress table and sections 2 to 5, 7 and 8, with ADRs 0192 to 0201 proposed). Before: 2026-12-18 (`feat/web-gp-to-midi` merged, so ADRs 0188 to 0191 are accepted, and `feat/midi-to-gp` started). Before: 2026-12-17 (`feat/web-gp-to-midi` in review: the Guitar Pro tab with its first form, the file's size as its one limit and drums on one note merged, in the progress table and sections 2, 3, 4, 7 and 8, with ADRs 0188 to 0191 proposed). Before: 2026-12-17 (`feat/gp-to-midi` merged, so ADRs 0182 to 0187 are accepted, and `feat/web-gp-to-midi` started). Before: 2026-12-17 (`feat/gp-to-midi` in review: `to_midi.py`, with timing, drums, plain MIDI and Odin III, the listening tests' answers, the figures of Guitar Pro's own MIDI export and Odin III's tunings, in the progress table and sections 2, 4 and 6 to 10, with ADRs 0182 to 0187 proposed). Before: 2026-12-17 (`feat/gp-file` merged, so ADRs 0177 to 0181 are accepted, and `feat/gp-to-midi` started). Before: 2026-12-17 (`feat/gp-file` in review: `gpif.py`, the blank project and the technique file Guitar Pro 8.1.5 saved, which confirms the stored form of its techniques, in the progress table and sections 2, 4 and 6 to 10, with ADR 0181 proposed). Before: 2026-12-17 (`feat/gp-file` started, with section 9's choices answered, ADRs 0177 to 0180 proposed). Before: 2026-12-17 (written).
 
 Handoff document for an implementing agent with no prior context. Read [`AGENTS.md`](../../AGENTS.md), [the app's plan](2026-11-08-human-o-matic.md) and [ADR 0176](../decisions/0176-guitar-pro-conversion-is-milestone-m10-built-after-m9-and-is-the-only-guitar-logic.md) first. Anything not measured or read from a source named here is marked unverified.
 
@@ -13,7 +13,7 @@ Handoff document for an implementing agent with no prior context. Read [`AGENTS.
 | 1 | `feat/gp-file`: read and write `.gp` files | Opening the written files in Guitar Pro, and saving the technique file again there, done | Merged ([#34](https://github.com/thedevelobear/human-o-matic/pull/34)). Its exit criterion was met: the four local-only files and the technique file read and write back equal, and a blank project, the technique file and a real song written back open in Guitar Pro 8.1.5 |
 | 2 | `feat/gp-to-midi`: the engine from `.gp` to one MIDI file per track | The two listening tests of section 4, done | Merged ([#35](https://github.com/thedevelobear/human-o-matic/pull/35)). Its exit criterion was met: each row of section 4's table has a test, a property test keeps every note's pitch and velocity out of the keyswitch ranges, every built-in kit converts a drum track or asks, and the same file and choices give the same bytes. What section 4 leaves unheard is for M10's gate |
 | 3 | `feat/web-gp-to-midi`: the Guitar Pro tab, with its first form | A check in the browser, done | Merged ([#36](https://github.com/thedevelobear/human-o-matic/pull/36)). Its exit criterion was met: the built page goes from a file to the zip with only the questions that came up, the bytes are the same natively and under Pyodide, vibrato included, and no request carries the file or its name |
-| 4 | `feat/midi-to-gp`: the engine from MIDI files to one `.gp` | Opening the result in Guitar Pro | In progress |
+| 4 | `feat/midi-to-gp`: the engine from MIDI files to one `.gp` | Opening the result in Guitar Pro | In review. Section 5's rules each have a test, and a property test takes songs in each of Odin III's tunings to its MIDI and back with every onset, pitch, string, length and technique, or its nearest, kept, and the same MIDI from them again. Opening the result in Guitar Pro waits for the owner |
 | 5 | `feat/web-midi-to-gp`: the tab's second form | The gate | Not started |
 
 PR 1 came first because half of M10 depends on Guitar Pro opening a file this app writes. It does.
@@ -42,12 +42,14 @@ The instruments are every built-in drum kit, Odin III for guitars, and plain MID
 | Need | Existing | Missing |
 |---|---|---|
 | Read and write MIDI | `midi/io.py`, `midi/tempo.py` | |
-| Choose a grid for each beat, triplets included | `normalize/grid.py` | Note ends: it places onsets only |
+| Choose a grid for each beat, triplets included | `normalize/grid.py`, and `guitarpro/from_midi.py` for note ends ([ADR 0200](../decisions/0200-lengths-let-ring-grace-notes-and-brushes-are-read-from-when-notes-start-and-end.md)) | |
 | Drum notes between kits | `maps/convert.py`, the `guitar-pro` kit and every other | |
 | Questions about notes a kit lacks | The `unmapped_notes` and `conversion` requests and the Remap tab's forms | |
 | `.gp` files | `guitarpro/gpif.py`, with `zipfile` and `xml.etree.ElementTree`: no new dependency | |
 | MIDI files from a song | `guitarpro/to_midi.py` | Nothing |
-| Odin III | `data/guitars/odin-iii.toml`, read by `guitarpro/guitars.py` | Its tunings, for PR 4 |
+| A song from MIDI files | `guitarpro/from_midi.py` | Nothing |
+| Odin III | `data/guitars/odin-iii.toml`, read by `guitarpro/guitars.py`, with its tunings and what its keys read back as | Its guessed tunings checked at M10's gate ([ADR 0192](../decisions/0192-odin-iii-s-tunings-are-worked-out-from-their-names-and-the-guesses-are-checked-at-m10-s-gate.md)) |
+| A bass's tunings | `data/guitarpro/bass.toml` ([ADR 0193](../decisions/0193-the-bass-has-four-tunings-kept-as-data.md)) | |
 | The `.gp` form | The site's Guitar Pro tab, over `web/guitar_pro.py` | The other form, from MIDI files, for PR 5 |
 | Several files in one worker call | `web/worker.py` takes one | A list of them |
 
@@ -65,8 +67,8 @@ New code goes in `src/human_o_matic/guitarpro/`: `gpif.py` reads and writes the 
 ### DAW to Guitar Pro
 1. Enter the **BPM**. It is required: none of 18 clips exported from Ableton Live held a tempo. The time signature comes from the files, and files that disagree are refused.
 2. **+ Add instrument** adds a row: a MIDI file, a track name, filled from the file's name, and a type: a drum kit, **Odin III**, **Bass** or **Other**.
-3. Odin III and Bass rows also take a **tuning**, since MIDI has none and Guitar Pro places each note on a string. Odin III offers the plug-in's own twelve.
-4. Rows with the same track name become one Guitar Pro track, so drums split over two libraries come back together.
+3. Odin III and Bass rows also take a **tuning**, since MIDI has none and Guitar Pro places each note on a string. Odin III offers the plug-in's own twelve ([ADR 0192](../decisions/0192-odin-iii-s-tunings-are-worked-out-from-their-names-and-the-guesses-are-checked-at-m10-s-gate.md)), and Bass four ([ADR 0193](../decisions/0193-the-bass-has-four-tunings-kept-as-data.md)). A row with a note no string of its tuning reaches is refused, naming the bar ([ADR 0196](../decisions/0196-a-note-out-of-reach-of-every-string-refuses-its-row.md)), and an Other row is written on a six-string lowered by octaves ([ADR 0197](../decisions/0197-a-row-of-anything-else-is-written-on-a-six-string-lowered-by-octaves.md)).
+4. Rows with the same track name become one Guitar Pro track, so drums split over two libraries come back together. They must be one instrument in one tuning, though drum rows may each have their own kit, and what is asked or refused is shown under its row ([ADR 0194](../decisions/0194-midi-files-become-a-song-by-rows-asked-about-and-refused-by-row.md)). A file with no time signature takes the others' ([ADR 0195](../decisions/0195-a-midi-file-without-a-time-signature-takes-the-others.md)).
 5. Download the `.gp`, with the same list of changes.
 
 The page says that each file must cover the song from bar 1 as one clip.
@@ -106,6 +108,8 @@ Notes are written 12 above Guitar Pro's pitch: its low E, 28, is Odin's 40. A no
 
 ### Guitar Pro to Odin III, and back
 Names in the second column are the file's own, read in four real files or in alphaTab's source (section 10). Guitar Pro 8.1.5 opened the technique file and saved every one of them back as written, so each is confirmed as notation, but `Accent` 2, staccatissimo, and the rasgueado patterns beside `ii_1`, which the file doesn't have: those are alphaTab's alone, unverified.
+
+What the fourth column leaves open, such as the mute strokes, 8's fifth, 16 and 17's shapes and the wheel's vibrato, is in [ADR 0198](../decisions/0198-odin-iii-s-keys-and-the-pitch-wheel-are-read-back-as-their-nearest-technique.md).
 
 | Technique | In the `.gp` | Written for Odin III | Read from Odin III |
 |---|---|---|---|
@@ -203,16 +207,36 @@ The owner plays generated MIDI files through Odin III, in its 6str E Standard tu
 Left for M10's gate: that 2, 3, 6 and 7 arrive at their note, a long note's slide out on the wheel, the end of a `1/8` tremolo that is slurred into the next note, and every figure above marked as this app's.
 
 ### Odin III's tunings
-From the plug-in's menu, 2026-12-17, for PR 4: 8str F# Standard, 8str Double Drop E, 8str Double Drop D, 8str Double Drop C, 7str B Standard, 7str Drop A, 7str Drop G, 7str Drop F, 6str E Standard, 6str Drop D, 6str Drop C and 6str Drop B. The menu gives names only, so each string's notes are still to be confirmed for PR 4. The lowest string they name, Double Drop C's, would be 24 in Guitar Pro and 36 in Odin III, its lowest note here.
+From the plug-in's menu, 2026-12-17: 8str F# Standard, 8str Double Drop E, 8str Double Drop D, 8str Double Drop C, 7str B Standard, 7str Drop A, 7str Drop G, 7str Drop F, 6str E Standard, 6str Drop D, 6str Drop C and 6str Drop B. The menu gives names only, so each string's pitch is worked out from its name by standard intervals, from Guitar Pro's 40 45 50 55 59 64 for 6str E Standard ([ADR 0192](../decisions/0192-odin-iii-s-tunings-are-worked-out-from-their-names-and-the-guesses-are-checked-at-m10-s-gate.md)), and kept in `data/guitars/odin-iii.toml`, lowest first.
+
+| Tuning | Guitar Pro's pitches | |
+|---|---|---|
+| 8str F# Standard | 30 35 40 45 50 55 59 64 | |
+| 8str Double Drop E | 28 35 40 45 50 55 59 62 | Unverified |
+| 8str Double Drop D | 26 33 38 43 48 53 57 60 | Unverified |
+| 8str Double Drop C | 24 31 36 41 46 51 55 58 | Unverified |
+| 7str B Standard | 35 40 45 50 55 59 64 | |
+| 7str Drop A | 33 40 45 50 55 59 64 | |
+| 7str Drop G | 31 38 43 48 53 57 62 | Unverified |
+| 7str Drop F | 29 36 41 46 51 55 60 | Unverified |
+| 6str E Standard | 40 45 50 55 59 64 | |
+| 6str Drop D | 38 45 50 55 59 64 | |
+| 6str Drop C | 36 43 48 53 57 62 | Unverified |
+| 6str Drop B | 35 42 47 52 56 61 | Unverified |
+
+"Double Drop" is read as on a six-string, the lowest and the highest strings a whole tone down, and a drop below D as every string lowered with the lowest: those are guesses. What the plug-in shows, read on 2026-12-18: a string key forces its string, F6 to C7 being strings 8 to 1, notes 101 to 108, and the lowest note sounds by string count alone, A#1 (46) on every six-string, F1 (41) on every seven-string and C1 (36) on every eight-string. Double Drop C's low C, 24, is 36 in Odin III, and Drop F's low F, 29, is 41: both match. 6str Drop B's low B, 35, would be 47, one above 46, which isn't explained.
+
+**Unresolved:** listening test 12 found Odin note 40, Guitar Pro's 28, sounding in 6str E Standard and nothing lower, but by the figure above a six-string plays nothing below 46. `to_midi.py` still refuses only notes under 36. Both, and each guess, are checked at M10's gate, by holding a string's key and finding the lowest note that sounds.
 
 ## 5. Notation from MIDI
 
-- **Onsets** snap to the grid `normalize/grid.py` picks for each beat, at the BPM given. Unclear beats are asked about as they are today. In one humanized song, 840 of 1,059 drum notes were off the grid, by a median of about 5 ms and at most 40.
+- **Onsets** snap to the grid `normalize/grid.py` picks for each beat, at the BPM given. Unclear beats are asked about as they are today, on the track's first row, and the song waits for the answer ([ADR 0194](../decisions/0194-midi-files-become-a-song-by-rows-asked-about-and-refused-by-row.md)). In one humanized song, 840 of 1,059 drum notes were off the grid, by a median of about 5 ms and at most 40. Notes within the limb window are one chord, a strummed one is a brush, and a note just before another is a grace note ([ADR 0200](../decisions/0200-lengths-let-ring-grace-notes-and-brushes-are-read-from-when-notes-start-and-end.md)).
 - **Drum lengths** are ignored. A hit lasts until the track's next hit or the barline, written as the longest single value that fits, dotted included, then rests. Drums are never tied, so one hit in a bar of 4/4 is a whole note.
-- **Other lengths** snap to the grid, and one that ends within a 32nd of the next onset is closed up to it. A note over a barline is split and tied.
+- **Other lengths** snap to the grid, and one that ends within a 32nd of the next onset is closed up to it. A note over a barline is split and tied. The grid is the one of the beat it ends in that has every onset there, and a note held past the next is let ring ([ADR 0200](../decisions/0200-lengths-let-ring-grace-notes-and-brushes-are-read-from-when-notes-start-and-end.md)).
 - **One voice** a track, as in the drum tracks of the files measured ([ADR 0180](../decisions/0180-drums-written-to-guitar-pro-take-one-voice.md)).
-- **Strings and frets:** string keys decide where there are any. Otherwise the choice that moves the hand least, with each chord's notes on strings of their own and within a four-fret stretch where possible.
-- **Crashes:** Guitar Pro has two, so a kit's third and fourth become its second, and the list says so.
+- **Strings and frets:** string keys decide where there are any. Otherwise the choice that moves the hand least, with each chord's notes on strings of their own and within a four-fret stretch where possible ([ADR 0201](../decisions/0201-strings-and-frets-go-where-the-hand-moves-least.md)).
+- **How loud:** each bar's dynamic and each beat's, with accents and ghosts, so that every velocity comes back the same through `to_midi.py` ([ADR 0199](../decisions/0199-loudness-is-read-back-as-a-bar-s-dynamic-each-beat-s-and-accents-and-ghosts.md)).
+- **Crashes:** Guitar Pro has two, so a kit's third and fourth become its second, and the list says so, as "crash.3.hit is written as crash.2.hit". Drums that Guitar Pro writes as one note at one tick are one, the louder, and listed.
 
 ## 6. The `.gp` file
 
@@ -243,7 +267,11 @@ MIDI files keep [ADR 0098](../decisions/0098-the-site-is-open-to-anyone-with-its
    - 12 numbers of the blank project's kit aren't in the `guitar-pro` map, such as 30, a reverse cymbal, which one real song uses, so they are asked about whatever the kit. The question doesn't offer `from_map` here.
    - The two zips of `tests/web/flow.json` have the same SHA-256 natively and under Pyodide. Both are of the technique file, which has vibrato. So do the zips of the four real files.
    - The largest real file, 219 KB, takes 0.5 seconds to list and 0.9 to read and convert under Pyodide in Node. In headless Chrome, on the built page, its tracks show after 0.75 seconds, and a conversion and the zip take about 1.1 each.
-4. **`feat/midi-to-gp`.** Exit: section 5's rules each have a test; a property test that a song taken from `.gp` to MIDI and back keeps every onset, pitch, string and length, and each technique or its nearest in section 4; the result opens in Guitar Pro.
+4. **`feat/midi-to-gp`.** Exit: section 5's rules each have a test; a property test that a song taken from `.gp` to MIDI and back keeps every onset, pitch, string and length, and each technique or its nearest in section 4; the result opens in Guitar Pro. As built:
+   - `from_midi(rows, bpm)` in `guitarpro/from_midi.py` gives the song, what was changed, the questions and the refusals, each by row ([ADR 0194](../decisions/0194-midi-files-become-a-song-by-rows-asked-about-and-refused-by-row.md)).
+   - The property test draws songs of one Odin III track in any of its tunings, with chords, triplets, every technique that has a key, slurs, slides, bends and vibrato, and the nearest of section 4 for the other kinds of harmonic, the scrape up and the palm mute on a down stroke. Let ring, grace notes, brushes, trills, staccato and hairpins have tests of their own, since they come back as the notes played. Sent to Odin III again, the result gives the same notes and velocities.
+   - The technique file comes back from Odin III's MIDI with each technique or its nearest, but a long slide out, which comes back as a bend ([ADR 0198](../decisions/0198-odin-iii-s-keys-and-the-pitch-wheel-are-read-back-as-their-nearest-technique.md)), and a 32nd grace note at 120 BPM, which is a 32nd note ([ADR 0200](../decisions/0200-lengths-let-ring-grace-notes-and-brushes-are-read-from-when-notes-start-and-end.md)).
+   - The four real files' tracks, taken to MIDI and back, take 0.3 to 0.5 seconds a song natively. Three tracks of one are refused for their negative frets ([ADR 0196](../decisions/0196-a-note-out-of-reach-of-every-string-refuses-its-row.md)), and four tracks of two others ask about beats with triplets or 32nds.
 5. **`feat/web-midi-to-gp`.** Exit: as PR 3, with several files.
 
 **Gate,** the owner's: a Guitar Pro song of the band's is converted, dragged into Ableton Live onto Odin III and their drum kit, and sounds right; a song of their own is converted to `.gp`, and a band member opens it and can read and edit every track without fixing it first.
