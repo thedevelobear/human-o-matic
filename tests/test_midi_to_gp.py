@@ -704,7 +704,8 @@ def joined(song: Song) -> list[tuple[str | None, str | None, list[tuple[object, 
 
 @pytest.mark.parametrize("hammered", [False, True])
 def test_a_brushed_chord_slid_or_hammered_into_is_a_brush(hammered: bool) -> None:
-    """A slurred note is strummed with the notes before it while none of them is its origin."""
+    """A slurred note is strummed with the notes before it while none of them is its origin, and
+    the notes it is slurred from are held into it as a slur's are."""
     frets = ((0, 5), (1, 7), (2, 7))
     if hammered:
         before = gp_beat("Half", *(gp_note(s, f - 2, hopo_origin=True) for s, f in frets))
@@ -715,6 +716,8 @@ def test_a_brushed_chord_slid_or_hammered_into_is_a_brush(hammered: bool) -> Non
     out = through(sent, ODIN, ON_ODIN)
     assert out.song is not None
     assert joined(out.song) == joined(sent)
+    # Held into the brush's later notes, the notes hammered from don't ring.
+    assert not any(n.let_ring for n in notes(out.song))
     assert played(out.song) == played(sent)
     assert out.changes == ()
 

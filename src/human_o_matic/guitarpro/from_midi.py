@@ -665,9 +665,13 @@ def _beats(
             line = signatures.bar_start(signatures.bar_at(beat.start) + 1)
             beat.end = min(line, after) if after is not None else line
             continue
-        for hit in beat.hits:
-            if after is not None and hit.end - after > LET_RING:
-                hit.note = hit.note.model_copy(update={"let_ring": True})
+        if after is not None:
+            # A brushed beat's last note is struck later than its onset, and a slur's origin is
+            # held into the note on its string.
+            later = [hit.start for hit in beats[place + 1].hits]
+            for hit in beat.hits:
+                if hit.end - after - (max(later) - min(later)) > LET_RING:
+                    hit.note = hit.note.model_copy(update={"let_ring": True})
         ends = max(hit.end for hit in beat.hits)
         end = max(_end(ends, windows, struck, tempos), beat.start + THIRTY_SECOND)
         if after is not None and max(end, ends) >= after - THIRTY_SECOND:
