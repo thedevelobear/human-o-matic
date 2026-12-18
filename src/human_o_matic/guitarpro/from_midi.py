@@ -92,6 +92,8 @@ OTHER_TUNING = (40, 45, 50, 55, 59, 64)
 lower at a time until the lowest reaches its lowest note. Its frets have no end."""
 THIRTY_SECOND = PPQ // 8
 """A note that ends this close to the next onset is closed up to it."""
+GRACE_SPAN = PPQ // 4
+"""The longest a run of grace notes takes before its main: a longer run, such as 64ths, is notes."""
 LET_RING = SLUR_OVERLAP
 """A note that sounds on past the next onset by more than this is let ring. A slurred one sounds on
 this far into the next at most."""
@@ -118,6 +120,7 @@ NO_OVERTONE = (
     "A natural harmonic that no string has as an overtone is written as the note it sounds"
 )
 ONE_DRUM = "Drums struck at once that Guitar Pro writes as one are one note, the louder"
+ONE_STEP = "Notes struck apart that snap to one step of the grid are struck at once"
 DRUM_KIT = tuple(drum.midi for drum in blank().drums)
 
 
@@ -196,7 +199,7 @@ def from_midi(rows: Sequence[Row], bpm: float) -> Made:
         grids: dict[tuple[int, int], Grid] = {}
         for index in reversed(members):
             grids.update(rows[index].grids)
-        beats, unclear = _beats(hits, kind, signatures, tempos, grids)
+        beats, unclear = _beats(hits, kind, signatures, tempos, grids, log)
         if unclear is not None:
             decisions[members[0]] = (unclear,)
         for beat in beats:
@@ -598,9 +601,11 @@ def _beats(
     signatures: TimeSignatureMap,
     tempos: TempoMap,
     grids: Mapping[tuple[int, int], Grid],
+    log: Log,
 ) -> tuple[list[_Beat], DecisionRequest | None]:
     """A track's beats in one voice, their onsets on the grid and how long each lasts, and the
-    request for the beats whose grid is unclear."""
+    request for the beats whose grid is unclear. Onsets that snap to one tick are one beat, and
+    listed."""
     if not hits:
         if grids:
             snap(np.zeros(0), np.zeros(0), beat_windows(signatures, 1), tempos, grids)
@@ -615,10 +620,13 @@ def _beats(
     windows = beat_windows(signatures, signatures.bar_start(signatures.bar_at(int(last)) + 2) + 1)
     snapped = snap(tempos.ms_to_ticks(onset_ms), onset_ms, windows, tempos, grids)
     by_tick: dict[int, _Beat] = {}
+    onset_at: dict[int, int] = {}
     for place, hit in enumerate(hits):
         if onset_of[place] >= 0:
             tick = int(snapped.ticks[onset_of[place]])
             by_tick.setdefault(tick, _Beat(start=tick, end=tick, hits=[])).hits.append(hit)
+            if onset_at.setdefault(tick, onset_of[place]) != onset_of[place]:
+                log.add(ONE_STEP, hit.row, signatures.bar_at(tick))
     beats = sorted(by_tick.values(), key=lambda beat: beat.start)
     onsets = [beat.start for beat in beats]
     graces: defaultdict[int, list[_Hit]] = defaultdict(list)
@@ -677,7 +685,8 @@ def _end(tick: float, windows: Beats, struck: Mapping[int, list[int]], tempos: T
 def _graces(hits: list[_Hit], ms: FloatArray, tempos: TempoMap, *, drums: bool) -> list[int | None]:
     """For each hit that is a grace, the place of its main: a hit on its drum, or for a note the
     next one struck, from `UNISON_MS` to under `GRACE_MS` later, by a gap that isn't a step of a
-    grid. A note must end by then, or be slurred into it."""
+    grid. A note must end by then, or be slurred into it. A run that starts more than
+    `GRACE_SPAN` before its main is notes."""
     main_of: list[int | None] = [None] * len(hits)
     following: dict[int, int] = {}
     if drums:
@@ -696,7 +705,14 @@ def _graces(hits: list[_Hit], ms: FloatArray, tempos: TempoMap, *, drums: bool) 
         gap = float(ms[later] - ms[earlier])
         if UNISON_MS <= gap < GRACE_MS and not grid_like(gap, round(hits[later].start), tempos):
             main_of[earlier] = main_of[later] if main_of[later] is not None else later
-    return main_of
+    first: dict[int, float] = {}
+    for place, main in enumerate(main_of):
+        if main is not None:
+            first[main] = min(first.get(main, hits[place].start), hits[place].start)
+    return [
+        None if main is None or hits[main].start - first[main] > GRACE_SPAN else main
+        for main in main_of
+    ]
 
 
 def _grace_beats(graces: list[_Hit], tempos: TempoMap, *, drums: bool) -> list[_Beat]:
@@ -709,7 +725,7 @@ def _grace_beats(graces: list[_Hit], tempos: TempoMap, *, drums: bool) -> list[_
         if not (
             chord
             and tempos.tick_to_ms(hit.start) - tempos.tick_to_ms(chord[0].start)
-            <= _window(chord[0], tempos)
+            < _window(chord[0], tempos)
             and all(other.note.midi != hit.note.midi for other in chord)
             and (drums or (hit.joins is None and all(o.end > hit.start + 1 for o in chord)))
         ):
@@ -755,7 +771,9 @@ def _onsets(
         if group:
             first, before = float(ms[group[0]]), float(ms[group[-1]])
             same = any(hits[other].note.midi == hit.note.midi for other in group)
-            near = at - first <= _window(hits[group[0]], tempos)
+            near = at - first < _window(hits[group[0]], tempos) and (
+                drums or all(hits[o].end > hit.start + 1 for o in group)
+            )
             strummed = (
                 not drums
                 and hit.joins is None
@@ -772,7 +790,8 @@ def _onsets(
 
 
 def _window(hit: _Hit, tempos: TempoMap) -> float:
-    """`LIMB_MS`, or half a 32nd where that is shorter."""
+    """`LIMB_MS`, or half a 32nd where that is shorter. Notes under it after the first of a chord
+    are in it, so notes a 64th apart are not."""
     return min(LIMB_MS, tempos.ms_per_tick(hit.start) * PPQ / 16)
 
 
