@@ -247,3 +247,5 @@ What was decided, specifically enough to check the code against.
 | [0199](decisions/0199-loudness-is-read-back-as-a-bar-s-dynamic-each-beat-s-and-accents-and-ghosts.md) | Loudness is read back as a bar's dynamic, each beat's, and accents and ghosts | Proposed |
 | [0200](decisions/0200-lengths-let-ring-grace-notes-and-brushes-are-read-from-when-notes-start-and-end.md) | Lengths, let ring, grace notes and brushes are read from when notes start and end | Proposed |
 | [0201](decisions/0201-strings-and-frets-go-where-the-hand-moves-least.md) | Strings and frets go where the hand moves least | Proposed |
+| [0202](decisions/0202-odin-iii-s-lowest-note-is-set-by-its-string-count-and-a-note-under-it-is-kept-and-listed.md) | Odin III's lowest note is set by its string count, and a note under it is kept and listed | Proposed |
+| [0203](decisions/0203-notes-closer-than-a-32nd-snap-to-32nds-and-notes-that-meet-are-listed.md) | Notes closer than a 32nd snap to 32nds, and notes that meet are listed | Proposed |

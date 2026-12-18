@@ -9,4 +9,4 @@ What the plug-in does show: a string key forces its string, F6 to C7 being strin
 
 **Why:** a MIDI file has no tuning, and Guitar Pro places each note on a string, so an Odin III row needs one. Standard intervals are the plain reading of each name.
 
-**Consequences:** at M10's gate each guess is checked by holding a string's key and finding the lowest note that sounds. Listening test 12 found Odin note 40, Guitar Pro's 28, sounding in 6str E Standard and nothing lower, against the 46 above for every six-string. That is unresolved, and `to_midi.py`'s range, from 36, is unchanged.
+**Consequences:** the lowest notes by string count are settled ([ADR 0202](0202-odin-iii-s-lowest-note-is-set-by-its-string-count-and-a-note-under-it-is-kept-and-listed.md)), so they can't confirm a guess. Live shows Odin III's tuning only as its choice of the twelve names, with no string's open note, so each guess is checked by ear at M10's gate, a string's open note at a time.
