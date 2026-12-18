@@ -1,6 +1,7 @@
 """MIDI files as one Guitar Pro song: the inputs of section 3 of
-`docs/plans/2026-12-17-guitar-pro.md`, the rules of its section 5, and a song taken from `.gp` to
-Odin III's MIDI and back. Times are in quarter notes, and ticks are counted at 960 to a quarter."""
+`docs/plans/2026-12-17-guitar-pro.md`, the rules of its section 5, the technique file taken to
+Odin III's MIDI and back, and songs of Odin III, bass and other tracks taken to MIDI and back.
+Times are in quarter notes, and ticks are counted at 960 to a quarter."""
 
 from collections import defaultdict
 from collections.abc import Sequence
@@ -24,6 +25,7 @@ from human_o_matic.guitarpro.from_midi import (
     NO_OVERTONE,
     ONE_DRUM,
     ONE_STEP,
+    OTHER_TUNING,
     POWER_CHORD,
     SHARED_STRING,
     Made,
@@ -59,7 +61,7 @@ from human_o_matic.maps.loader import find_kit
 from human_o_matic.midi.io import MidiSong, parse_midi
 from human_o_matic.normalize.answers import AnswerError
 from human_o_matic.normalize.grid import Grid
-from midi_files import build, off, on, signature
+from midi_files import MidoMessage, build, off, on, signature
 from midi_files import track as midi_track
 
 ODIN = guitars()["odin-iii"]
@@ -75,7 +77,7 @@ def midi(
     *notes: Played, time: tuple[int, int] | None = (4, 4), ppq: int = 960, channel: int = 0
 ) -> MidiSong:
     """A file of one track."""
-    items: list[tuple[int, int, Any]] = []
+    items: list[tuple[int, int, MidoMessage]] = []
     if time is not None:
         items.append((0, 0, signature(*time)))
     for pitch, start, end, *velocity in notes:
@@ -86,12 +88,14 @@ def midi(
     return parse_midi(build(messages, midi_format=0, ppq=ppq))
 
 
-def drums(*notes: Played, name: str = "Drums", **file: Any) -> Row:
-    return Row(name=name, song=midi(*notes, channel=9, **file), played=GP_KIT)
+def drums(
+    *notes: Played, name: str = "Drums", time: tuple[int, int] | None = (4, 4), ppq: int = 960
+) -> Row:
+    return Row(name=name, song=midi(*notes, time=time, ppq=ppq, channel=9), played=GP_KIT)
 
 
-def odin(*notes: Played, tuning: tuple[int, ...] = E_STANDARD, **file: Any) -> Row:
-    return Row(name="Guitar", song=midi(*notes, **file), played=Strings(tuning=tuning, guitar=ODIN))
+def odin(*notes: Played, tuning: tuple[int, ...] = E_STANDARD) -> Row:
+    return Row(name="Guitar", song=midi(*notes), played=Strings(tuning=tuning, guitar=ODIN))
 
 
 def made(*rows: Row, bpm: float = 120) -> Song:
@@ -807,30 +811,38 @@ def test_every_key_of_odin_iii_is_read_back() -> None:
     assert set(ODIN.read) == set(range(ODIN.lowest))
 
 
-# A song taken from `.gp` to Odin III and back
+# A song taken from `.gp` to MIDI and back
 
 
-SIXTEENTHS: dict[int, tuple[str, int]] = {
-    16: ("Whole", 0),
-    8: ("Half", 0),
-    6: ("Quarter", 1),
-    4: ("Quarter", 0),
-    3: ("Eighth", 1),
-    2: ("Eighth", 0),
-    1: ("16th", 0),
+SIXTEENTHS: dict[int, Rhythm] = {
+    16: Rhythm(note_value="Whole"),
+    12: Rhythm(note_value="Half", augmentation_dot=1),
+    8: Rhythm(note_value="Half"),
+    6: Rhythm(note_value="Quarter", augmentation_dot=1),
+    4: Rhythm(note_value="Quarter"),
+    3: Rhythm(note_value="Eighth", augmentation_dot=1),
+    2: Rhythm(note_value="Eighth"),
+    1: Rhythm(note_value="16th"),
 }
-"""Each value drawn, by its 16ths. A beat of three triplet eighths is drawn as well."""
+"""Each value drawn, by its 16ths. A beat of three triplet eighths is drawn as well, as 0."""
 TRIPLET = Rhythm(note_value="Eighth", primary_tuplet=(3, 2))
+GRACE = Rhythm(note_value="32nd")
+METERS = ((4, 4), (3, 4), (2, 4))
 DYNAMIC_NAMES = ("PPP", "PP", "P", "MP", "MF", "F", "FF", "FFF")
+
+# The techniques are `Any` because they are whichever fields of `Note` and `Beat` a beat needs,
+# and pydantic checks each one.
+
 MARKS: list[dict[str, Any]] = [{}, {"anti_accent": "Normal"}, {"accent": 8}, {"accent": 4}]
 
 type Technique = tuple[dict[str, Any], dict[str, Any]]
 """What a note and its beat are written with."""
+NONE: Technique = ({}, {})
 PINCH = {"harmonic": True, "harmonic_type": "Pinch", "harmonic_fret": 12.0}
 ANY: list[tuple[Technique, Technique]] = [
     (sent, sent)
     for sent in (
-        ({}, {}),
+        NONE,
         ({"palm_muted": True}, {}),
         ({"palm_muted": True}, {"pick_stroke": "Up"}),
         ({"muted": True}, {}),
@@ -851,67 +863,113 @@ ANY: list[tuple[Technique, Technique]] = [
         for kind in ("Artificial", "Tap", "Semi", "Feedback")
     ),
 ]
-"""What any beat can be written with, and what comes back: itself, or its nearest in section 4."""
+"""What any beat on Odin III can be written with, and what comes back: itself, or its nearest in
+section 4."""
 SLURS: list[tuple[dict[str, Any], dict[str, Any]]] = [
     ({"hopo_origin": True}, {"hopo_destination": True}),
     ({"slide": 2}, {}),
     ({"slide": 1}, {}),
 ]
 BEND = Curve(origin_value=0, origin_offset=0, destination_value=100, destination_offset=50)
+PLACES = {2: 2.4, 3: 3.2, 4: 4.0, 5: 5.0, 6: 5.8, 7: 7.0, 12: 12.0}
+"""The places of natural harmonics in Guitar Pro's files, by their frets."""
+
+type Kind = Literal["guitar", "bass", "other"]
+INSTRUMENTS: dict[Kind, str] = {
+    "guitar": "electricGuitar",
+    "bass": "electricBass",
+    "other": "acousticPiano",
+}
+TUNINGS: dict[Kind, list[tuple[int, ...]]] = {
+    "guitar": sorted(ODIN.tunings.values()),
+    "bass": sorted(bass().tunings.values()),
+    "other": [OTHER_TUNING],
+}
 
 
-def _alone(size: int, fret: int, after_rest: bool) -> list[tuple[Technique, Technique]]:
+def _alone(
+    size: int, fret: int, after_rest: bool, keyed: bool
+) -> list[tuple[Technique, Technique]]:
     """What a note on its own can be written with, by how long it is: a slide out has its key up
-    to a quarter note, and the wheel needs time for a bend or a vibrato."""
+    to a quarter note, and the wheel needs time for a bend or a vibrato. Plain MIDI has only the
+    wheel."""
+    shapes: list[Technique] = [
+        ({"vibrato": "Slight"}, {}),
+        ({"vibrato": "Wide"}, {}),
+        ({"bended": True, "bend": BEND}, {}),
+    ]
+    wheel = [(each, each) for each in shapes]
+    if not keyed:
+        return [(NONE, NONE), *(wheel if size >= 4 else [])]
     found = list(ANY)
-    if fret == 12:
-        natural = {"harmonic": True, "harmonic_type": "Natural", "harmonic_fret": 12.0}
-        found.append(((natural, {}), (natural, {})))
     if 0 < size <= 4:
         found += [(({"slide": out}, {}), ({"slide": out}, {})) for out in (4, 8)]
     if size >= 4:
-        found += [
-            (each, each)
-            for each in (
-                ({}, {"tremolo": "1/8"}),
-                ({"vibrato": "Slight"}, {}),
-                ({"vibrato": "Wide"}, {}),
-                ({"bended": True, "bend": BEND}, {}),
-            )
-        ]
+        found += [(({}, {"tremolo": "1/8"}), ({}, {"tremolo": "1/8"})), *wheel]
     if after_rest:
         found += [(({"slide": into}, {}), ({"slide": into}, {})) for into in (16, 32)]
     return found
 
 
 @st.composite
-def odin_songs(draw: st.DrawFn) -> tuple[Song, Song]:
-    """A song of one track that Odin III plays, in one of its tunings, with notes on the 16th or
-    the triplet grid and chords on strings in any order, and the song it comes back as."""
-    tuning = draw(st.sampled_from(sorted(ODIN.tunings.values())))
-    reach = [(s, f) for s in range(len(tuning)) for f in range(25) if 24 <= tuning[s] + f <= 88]
+def parts(
+    draw: st.DrawFn,
+    kind: Kind,
+    tuning: tuple[int, ...],
+    bars: int,
+    length: int,
+    graces: bool,
+) -> tuple[list[list[Beat]], list[list[Beat]]]:
+    """A track's bars of `length` 16ths, as sent and as they come back: rests, chords on strings
+    in any order, notes alone with what they can be written with, slurs, ties, and, where
+    `graces`, two or three grace notes before a chord."""
+    keyed = kind == "guitar"
+    reach = [
+        (s, f)
+        for s in range(len(tuning))
+        for f in range(25)
+        if not keyed or 24 <= tuning[s] + f <= 88
+    ]
     sent: list[list[Beat]] = []
     back: list[list[Beat]] = []
     slur: tuple[int, int, dict[str, Any]] | None = None
     """The string and fret of a note slurred or slid into the next, and what the next takes."""
+    tied: tuple[int, int] | None = None
+    """The bar and place of a beat with no technique that the next may be tied to."""
     rest = True
+    room = False
+    """Whether grace notes fit before the next beat as they do when it comes back: after a note
+    of one plain value with no technique. After a tie, a triplet or a rest the beat before may come
+    back in values whose last is too short for them."""
 
-    def beat(size: int, chord: Sequence[tuple[int, int]], technique: Technique) -> Beat:
-        rhythm = (
-            TRIPLET
-            if size == 0
-            else Rhythm(note_value=SIXTEENTHS[size][0], augmentation_dot=SIXTEENTHS[size][1])  # type: ignore[arg-type]
-        )
+    def made(rhythm: Rhythm, chord: Sequence[tuple[int, int]], technique: Technique) -> Beat:
         on, fields = technique
         played = tuple(
             Note(midi=tuning[s] + f, string=s, fret=f).model_copy(update=on) for s, f in chord
         )
         return Beat(rhythm=rhythm, notes=played).model_copy(update=fields)
 
-    for _ in range(draw(st.integers(1, 3))):
+    def add(beat: tuple[Beat, Beat]) -> None:
+        for beats, each in zip((sent, back), beat, strict=True):
+            beats[-1].append(each)
+
+    def marked(
+        rhythm: Rhythm, chord: Sequence[tuple[int, int]], techniques: tuple[Technique, Technique]
+    ) -> tuple[Beat, Beat]:
+        """The beat sent and the one back, with one dynamic and each note's mark."""
+        dynamic = {"dynamic": draw(st.sampled_from(DYNAMIC_NAMES))}
+        marks = [draw(st.sampled_from(MARKS)) for _ in chord]
+        found: list[Beat] = []
+        for note_on, fields in techniques:
+            beat = made(rhythm, chord, (note_on, fields | dynamic))
+            notes = tuple(n.model_copy(update=m) for n, m in zip(beat.notes, marks, strict=True))
+            found.append(beat.model_copy(update={"notes": notes}))
+        return found[0], found[1]
+
+    for _ in range(bars):
         sent.append([])
         back.append([])
-        left = 16
+        left = length
         while left:
             if left % 4 == 0 and draw(st.integers(0, 4)) == 0:
                 sizes = [0, 0, 0]
@@ -920,24 +978,55 @@ def odin_songs(draw: st.DrawFn) -> tuple[Song, Song]:
                 sizes = [draw(st.sampled_from([s for s in SIXTEENTHS if s <= left]))]
                 left -= sizes[0]
             for size in sizes:
-                kind = draw(st.sampled_from(("rest", "chord", "chord", "alone", "slur")))
+                rhythm = TRIPLET if size == 0 else SIXTEENTHS[size]
+                kinds = ["rest", "chord", "chord", "alone"]
+                kinds += ["slur"] if keyed else []
+                kinds += ["tie"] if tied is not None else []
+                kind_of = draw(st.sampled_from(kinds))
+                was = tied
+                tied = None
+                techniques: tuple[Technique, Technique]
                 if slur is not None:
                     string, fret, then = slur
                     frets = [f for s, f in reach if s == string and f != fret]
                     chord, techniques, slur = (
                         [(string, draw(st.sampled_from(frets)))],
-                        ((then, {}),) * 2,
+                        ((then, {}), (then, {})),
                         None,
                     )
-                elif kind == "rest":
-                    chord, techniques = [], (({}, {}),) * 2
-                elif kind == "slur":
+                elif kind_of == "tie" and was is not None:
+                    at, place = was
+                    for beats in (sent, back):
+                        origin = beats[at][place]
+                        ties = tuple(
+                            n.model_copy(update={"tie_origin": True}) for n in origin.notes
+                        )
+                        beats[at][place] = origin.model_copy(update={"notes": ties})
+                    origin = sent[at][place]
+                    ties = tuple(
+                        Note(midi=n.midi, string=n.string, fret=n.fret, tie_destination=True)
+                        for n in origin.notes
+                    )
+                    beat = Beat(rhythm=rhythm, notes=ties, dynamic=origin.dynamic)
+                    add((beat, beat))
+                    tied, rest, room = (len(sent) - 1, len(sent[-1]) - 1), False, False
+                    continue
+                elif kind_of in ("rest", "tie"):
+                    chord, techniques = [], (NONE, NONE)
+                elif kind_of == "slur":
                     chord = [draw(st.sampled_from(reach))]
                     first, then = draw(st.sampled_from(SLURS))
-                    techniques, slur = ((first, {}),) * 2, (*chord[0], then)
-                elif kind == "alone":
+                    techniques, slur = ((first, {}), (first, {})), (*chord[0], then)
+                elif kind_of == "alone":
                     chord = [draw(st.sampled_from(reach))]
-                    techniques = draw(st.sampled_from(_alone(size, chord[0][1], rest)))
+                    techniques = draw(st.sampled_from(_alone(size, chord[0][1], rest, keyed)))
+                    if keyed and chord[0][1] in PLACES and draw(st.booleans()):
+                        natural: Technique = (
+                            {"harmonic": True, "harmonic_type": "Natural"}
+                            | {"harmonic_fret": PLACES[chord[0][1]]},
+                            {},
+                        )
+                        techniques = natural, natural
                 else:
                     count = draw(st.integers(1, 3))
                     strings = draw(
@@ -949,35 +1038,55 @@ def odin_songs(draw: st.DrawFn) -> tuple[Song, Song]:
                         )
                     )
                     chord = [
-                        (s, draw(st.sampled_from([f for t, f in reach if t == s])))
-                        for s in sorted(strings)
+                        (s, draw(st.sampled_from([f for t, f in reach if t == s]))) for s in strings
                     ]
-                    pitches = [tuning[s] + f for s, f in chord]
                     # Two strings on one pitch are one note (UNISON).
-                    assume(len(set(pitches)) == len(pitches))
-                    techniques = draw(st.sampled_from(ANY))
-                dynamic = {"dynamic": draw(st.sampled_from(DYNAMIC_NAMES))}
-                marks = [draw(st.sampled_from(MARKS)) for _ in chord]
-                for beats, (note_on, fields) in zip((sent, back), techniques, strict=True):
-                    made = beat(size, chord, (note_on, fields | dynamic))
-                    notes = tuple(
-                        n.model_copy(update=m) for n, m in zip(made.notes, marks, strict=True)
-                    )
-                    beats[-1].append(made.model_copy(update={"notes": notes}))
+                    assume(len({tuning[s] + f for s, f in chord}) == len(chord))
+                    techniques = draw(st.sampled_from(ANY)) if keyed else (NONE, NONE)
+                    if graces and room and draw(st.booleans()):
+                        for _ in range(draw(st.integers(2, 3))):
+                            grace, _ = marked(GRACE, [draw(st.sampled_from(reach))], (NONE, NONE))
+                            grace = grace.model_copy(update={"grace_notes": "BeforeBeat"})
+                            add((grace, grace))
+                add(marked(rhythm, chord, techniques))
                 rest = not chord
+                room = bool(chord) and techniques[0] == NONE and size > 0
+                if chord and techniques[0] == NONE and slur is None:
+                    tied = (len(sent) - 1, len(sent[-1]) - 1)
     assume(slur is None)
+    return sent, back
 
-    def song(bars: list[list[Beat]]) -> Song:
-        staff = Staff(
-            tuning=tuning, bars=tuple(Bar(voices=(tuple(b), None, None, None)) for b in bars)
-        )
+
+@st.composite
+def songs(draw: st.DrawFn) -> tuple[Song, Song]:
+    """A song of one to three tracks, each Odin III's in any of its tunings, a bass's in any of
+    its four, or another instrument's, in 4/4, 3/4 or 2/4, and the song it comes back as."""
+    meter = draw(st.sampled_from(METERS))
+    bars = draw(st.integers(1, 3))
+    bpm = draw(st.integers(60, 200))
+    sent: list[Track] = []
+    back: list[Track] = []
+    for number, kind in enumerate(
+        draw(st.lists(st.sampled_from(list(INSTRUMENTS)), min_size=1, max_size=3))
+    ):
+        tuning = draw(st.sampled_from(TUNINGS[kind]))
+        # Two grace notes are 64ths, under 45 ms apart from 84 BPM.
+        there, again = draw(parts(kind, tuning, bars, 4 * meter[0], bpm >= 90))
+        for tracks, voices in ((sent, there), (back, again)):
+            staff = Staff(
+                tuning=tuning, bars=tuple(Bar(voices=(tuple(v), None, None, None)) for v in voices)
+            )
+            tracks.append(
+                Track(name=f"{kind} {number}", instrument=INSTRUMENTS[kind], staves=(staff,))
+            )
+
+    def song(tracks: list[Track]) -> Song:
         return Song(
-            tracks=(Track(name="Guitar", instrument="electricGuitar", octave=-1, staves=(staff,)),),
-            master_bars=tuple(MasterBar(time=(4, 4)) for _ in bars),
+            tracks=tuple(tracks),
+            master_bars=tuple(MasterBar(time=meter) for _ in range(bars)),
             tempos=(Tempo(bar=0, position=0, bpm=bpm),),
         )
 
-    bpm = draw(st.integers(60, 200))
     return song(sent), song(back)
 
 
@@ -994,23 +1103,25 @@ NOTE_TECHNIQUES = (
     "let_ring",
     "bended",
 )
-BEAT_TECHNIQUES = ("pick_stroke", "slapped", "popped", "tremolo")
+BEAT_TECHNIQUES = ("pick_stroke", "slapped", "popped", "tremolo", "grace_notes")
 
 type Sound = tuple[int, int, int, int, int, dict[str, Any]]
 """A note as it sounds, over its ties: start and end in ticks, pitch, string, fret, and
-techniques, a bend by where it starts and ends in semitones. Every bar is in 4/4."""
+techniques, a bend by where it starts and ends in semitones. A grace note's end is its start."""
 
 
-def sounds(song: Song) -> list[Sound]:
-    found: list[list[Any]] = []
+def sounds(song: Song, number: int = 0) -> list[Sound]:
+    found: list[Sound] = []
     held: dict[int, int] = {}
-    for index, each in enumerate(song.tracks[0].staves[0].bars):
-        at = index * 3840
+    at = 0
+    for master, each in zip(song.master_bars, song.tracks[number].staves[0].bars, strict=True):
+        start = at
         for beat in each.voices[0] or ():
             ticks = round(length(beat) * 960)
             for n in beat.notes:
                 if n.tie_destination:
-                    found[held[n.string or 0]][1] = at + ticks
+                    struck = found[held[n.string or 0]]
+                    found[held[n.string or 0]] = (struck[0], at + ticks, *struck[2:])
                     continue
                 techniques = {
                     name: getattr(n, name) for name in NOTE_TECHNIQUES if getattr(n, name)
@@ -1021,51 +1132,75 @@ def sounds(song: Song) -> list[Sound]:
                         round((n.bend.destination_value or 0) / 50),
                     )
                 held[n.string or 0] = len(found)
-                found.append([at, at + ticks, n.midi, n.string, n.fret, techniques])
+                found.append((at, at + ticks, n.midi, n.string or 0, n.fret or 0, techniques))
             at += ticks
-    return [tuple(sound) for sound in found]  # type: ignore[misc]
+        at = start + 3840 * master.time[0] // master.time[1]
+    return found
 
 
 type Heard = tuple[list[tuple[int, int, int, dict[str, Any]]], dict[int, list[int]]]
 
 
-def heard(song: Song) -> Heard:
-    """Each sound's start, end, pitch and techniques, and the strings struck at each tick. Where a
-    chord's string keys fit its notes in more than one order, the order nearest the hand is taken,
-    so only the strings are kept, not which note is on each (ADR 0198)."""
-    tuning = song.tracks[0].staves[0].tuning
-    found = sorted(sounds(song), key=lambda sound: (sound[0], sound[2]))
+def heard(song: Song, number: int, keyed: bool) -> Heard:
+    """Each sound's start, end, pitch and techniques, and where keys choose them, the strings
+    struck at each tick. Where a chord's keys fit its notes in more than one order, the order
+    nearest the hand is taken, so only the strings are kept, not which note is on each (ADR
+    0198). Plain MIDI has no strings: the hand chooses them."""
+    tuning = song.tracks[number].staves[0].tuning
+    found = sorted(sounds(song, number), key=lambda sound: (sound[0], sound[2]))
     strings: defaultdict[int, list[int]] = defaultdict(list)
     for start, _, pitch, string, fret, _ in found:
         assert tuning[string] + fret == pitch
         strings[start].append(string)
     kept = [(start, end, pitch, techniques) for start, end, pitch, _, _, techniques in found]
-    return kept, {start: sorted(each) for start, each in strings.items()}
+    return kept, {start: sorted(each) for start, each in strings.items()} if keyed else {}
 
 
-def played(song: Song) -> list[tuple[int, int, int, int]]:
-    """The notes Odin III is sent for a song: keys, strings and the notes played, as each pitch,
-    start, end and velocity, in order of start and pitch."""
-    found = parse_midi(to_midi(song, {0: ODIN}).files[0]).notes
-    return sorted(
-        ((n.pitch, n.start, n.end, n.velocity) for n in found), key=lambda n: n[1:2] + n[:1]
-    )
+def choices(song: Song) -> dict[int, Choice]:
+    return {
+        number: ODIN if track.instrument == "electricGuitar" else "plain"
+        for number, track in enumerate(song.tracks)
+    }
 
 
-@given(songs=odin_songs())
-def test_a_song_taken_to_odin_iii_and_back_keeps_its_notes_and_techniques(
+def played(song: Song) -> list[list[tuple[int, int, int, int]]]:
+    """The notes each track sends: for Odin III its keys, strings and the notes played, as each
+    pitch, start, end and velocity, in order of start and pitch."""
+    files = to_midi(song, choices(song)).files
+    return [
+        sorted(
+            ((n.pitch, n.start, n.end, n.velocity) for n in parse_midi(files[number]).notes),
+            key=lambda n: (n[1], n[0]),
+        )
+        for number in range(len(song.tracks))
+    ]
+
+
+@given(songs=songs())
+def test_a_song_taken_to_midi_and_back_keeps_its_notes_and_techniques(
     songs: tuple[Song, Song],
 ) -> None:
+    """Not drawn: drums, whose lengths and kits have tests of their own; a single grace note, a
+    32nd note once played; techniques on a tied note or before grace notes, which move with the
+    note's end; let ring, brushes, trills, staccato and hairpins, which come back as what is
+    played; and slurs, slides and the keys' techniques on plain rows, which have no keys."""
     sent, back = songs
-    there = parse_midi(to_midi(sent, {0: ODIN}).files[0])
-    row = Row(
-        name="Guitar",
-        song=there,
-        played=Strings(tuning=sent.tracks[0].staves[0].tuning, guitar=ODIN),
-    )
-    out = from_midi([row], sent.tempos[0].bpm)
+    files = to_midi(sent, choices(sent)).files
+    rows: list[Row] = []
+    for number, track in enumerate(sent.tracks):
+        tuning = track.staves[0].tuning
+        played_as: Drums | Strings | Literal["other"] = {
+            "electricGuitar": Strings(tuning=tuning, guitar=ODIN),
+            "electricBass": Strings(tuning=tuning),
+        }.get(track.instrument, "other")
+        rows.append(Row(name=track.name, song=parse_midi(files[number]), played=played_as))
+    out = from_midi(rows, sent.tempos[0].bpm)
     assert out.song is not None, (out.decisions, out.refused)
-    assert heard(out.song) == heard(back)
+    for number, track in enumerate(sent.tracks):
+        keyed = track.instrument == "electricGuitar"
+        assert heard(out.song, number, keyed) == heard(back, number, keyed)
     assert played(out.song) == played(back)
-    assert len(out.song.master_bars) == len(sent.master_bars)
+    assert out.song.master_bars == tuple(
+        master.model_copy(update={"transpose_as": "Sharps"}) for master in sent.master_bars
+    )
     assert read_gp(write_gp(out.song))[0] == out.song
