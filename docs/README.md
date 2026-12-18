@@ -35,7 +35,7 @@ What was decided, specifically enough to check the code against.
 | [2026-11-08-human-o-matic](plans/2026-11-08-human-o-matic.md) | Active. The app, milestone by milestone: M0 to M8 merged, M9, the agentic chat, paused after its PR 3, and M10, the Guitar Pro conversion, in progress. |
 | [2026-11-13-website](plans/2026-11-13-website.md) | Done. M7, the website, built after M4's gate and before M5: PRs 1 to 7 merged, and the site deployed. M8's Remap tab is added to its sections 5, 6 and 12, and the favicon, a follow-up, to sections 5, 9, 12 and 14. M9's PR 1 removes its feedback form, and PR 2 ports its page to React and removes the static version it describes. |
 | [2026-12-13-agentic-chat](plans/2026-12-13-agentic-chat.md) | Active. M9, the agentic chat, built after M5: a screen to choose the manual or the agentic workflow, and a chat whose LLM agent calls the tools with the user's approval before each change. PRs 1 to 3 of 7, `feat/chat-shell`, `feat/manual-react` and `feat/chat-agent`, are merged, and PR 4 waits for M10's gate; some choices still wait for the owner. |
-| [2026-12-17-guitar-pro](plans/2026-12-17-guitar-pro.md) | Active. M10, the Guitar Pro conversion, built after M9's PR 3 and before its PR 4: a tab that converts a `.gp` file to one MIDI file per track, for drum kits, Odin III or plain MIDI, and MIDI files to one `.gp` file. PRs 1 and 2 of 5, `feat/gp-file` and `feat/gp-to-midi`, are merged, and PR 3, `feat/web-gp-to-midi`, is in review. |
+| [2026-12-17-guitar-pro](plans/2026-12-17-guitar-pro.md) | Active. M10, the Guitar Pro conversion, built after M9's PR 3 and before its PR 4: a tab that converts a `.gp` file to one MIDI file per track, for drum kits, Odin III or plain MIDI, and MIDI files to one `.gp` file. PRs 1 to 3 of 5, `feat/gp-file`, `feat/gp-to-midi` and `feat/web-gp-to-midi`, are merged, and PR 4, `feat/midi-to-gp`, is in progress. |
 
 ### Research
 | Page | Compares |
@@ -233,7 +233,7 @@ What was decided, specifically enough to check the code against.
 | [0185](decisions/0185-plain-midi-bends-within-two-semitones-and-sends-no-range-message.md) | Plain MIDI bends within two semitones and sends no range message | Accepted |
 | [0186](decisions/0186-a-drum-s-grace-notes-from-guitar-pro-are-a-flam-25-ms-before-the-hit.md) | A drum's grace notes from Guitar Pro are a flam, 25 ms before the hit | Accepted |
 | [0187](decisions/0187-a-drum-s-ghost-note-from-guitar-pro-is-51-89-of-its-beat-s-velocity.md) | A drum's ghost note from Guitar Pro is 51/89 of its beat's velocity | Accepted |
-| [0188](decisions/0188-guitar-pro-drums-that-a-kit-plays-with-one-note-at-one-tick-are-one-note-the-louder.md) | Guitar Pro drums that a kit plays with one note at one tick are one note, the louder | Proposed |
-| [0189](decisions/0189-the-guitar-pro-tab-has-a-file-of-its-own-and-delete-my-file-now-clears-both.md) | The Guitar Pro tab has a file of its own, and "Delete my file now" clears both | Proposed |
-| [0190](decisions/0190-the-worker-gives-a-guitar-pro-file-s-tracks-a-short-list-of-changes-and-a-stored-zip-and-keeps-nothing.md) | The worker gives a Guitar Pro file's tracks, a short list of changes and a stored zip, and keeps nothing | Proposed |
-| [0191](decisions/0191-the-size-of-a-gp-file-is-its-one-limit.md) | The size of a .gp file is its one limit | Proposed |
+| [0188](decisions/0188-guitar-pro-drums-that-a-kit-plays-with-one-note-at-one-tick-are-one-note-the-louder.md) | Guitar Pro drums that a kit plays with one note at one tick are one note, the louder | Accepted |
+| [0189](decisions/0189-the-guitar-pro-tab-has-a-file-of-its-own-and-delete-my-file-now-clears-both.md) | The Guitar Pro tab has a file of its own, and "Delete my file now" clears both | Accepted |
+| [0190](decisions/0190-the-worker-gives-a-guitar-pro-file-s-tracks-a-short-list-of-changes-and-a-stored-zip-and-keeps-nothing.md) | The worker gives a Guitar Pro file's tracks, a short list of changes and a stored zip, and keeps nothing | Accepted |
+| [0191](decisions/0191-the-size-of-a-gp-file-is-its-one-limit.md) | The size of a .gp file is its one limit | Accepted |
