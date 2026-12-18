@@ -122,6 +122,7 @@ NO_OVERTONE = (
 ONE_DRUM = "Drums struck at once that Guitar Pro writes as one are one note, the louder"
 ONE_STEP = "Notes struck apart that snap to one step of the grid are struck at once"
 SHARED_STRING = "Notes struck at once that no string of their own reaches share a string"
+NO_SLIDE = "A legato slide into a note with no other note before it on its string is left out"
 DRUM_KIT = tuple(drum.midi for drum in blank().drums)
 
 
@@ -990,8 +991,8 @@ def _reach(chosen: Iterable[_Option], hand: float) -> tuple[bool, float, float]:
 
 def _join(beats: list[_Beat], log: Log, signatures: TimeSignatureMap) -> None:
     """Join each slurred or slid note to the one before it on its string, as `to_midi.py` plays
-    them: in the grace notes before its beat, else in the beat just before. A slide into a note
-    with none there is a slide in, and a hammered or pulled one is picked, and listed."""
+    them, while no rest comes between. A slide into a note with none there is a slide in, a
+    hammered or pulled one is picked, and listed, and a legato slide is left out, and listed."""
     before: dict[int | None, tuple[list[Note], int]] = {}
     end = 0
     for beat in beats:
@@ -1005,6 +1006,8 @@ def _join(beats: list[_Beat], log: Log, signatures: TimeSignatureMap) -> None:
                 if hit.joins == "hopo" and found is None:
                     log.add(NO_ORIGIN, hit.row, signatures.bar_at(beat.start))
                     chord.notes[place] = note.model_copy(update={"hopo_destination": False})
+                if hit.joins == "legato" and found is None:
+                    log.add(NO_SLIDE, hit.row, signatures.bar_at(beat.start))
                 if hit.joins is None or found is None:
                     continue
                 notes, origin = found
@@ -1017,8 +1020,7 @@ def _join(beats: list[_Beat], log: Log, signatures: TimeSignatureMap) -> None:
                     case "shift":
                         notes[origin] = first.model_copy(update={"slide": first.slide | 1})
                         chord.notes[place] = note.model_copy(update={"slide": note.slide & ~48})
-            current = {note.string: (chord.notes, place) for place, note in enumerate(chord.notes)}
-            before = current if chord is beat else before | current
+            before |= {note.string: (chord.notes, place) for place, note in enumerate(chord.notes)}
 
 
 # Writing the song

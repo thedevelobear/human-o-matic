@@ -24,6 +24,7 @@ from gp_files import track as gp_track
 from human_o_matic.guitarpro.from_midi import (
     MAX_ROWS,
     NO_OVERTONE,
+    NO_SLIDE,
     ONE_DRUM,
     ONE_STEP,
     OTHER_TUNING,
@@ -504,7 +505,7 @@ def test_a_grace_note_a_32nd_before_its_beat_is_a_32nd_note() -> None:
         ]
 
 
-def test_a_slur_goes_through_grace_notes_and_one_with_no_origin_is_listed() -> None:
+def test_a_slur_goes_through_notes_on_other_strings_and_one_with_no_origin_is_listed() -> None:
     origin = gp_beat("Half", gp_note(1, 5, hopo_origin=True))
     graces = [gp_beat("Eighth", gp_note(2, fret), grace_notes="BeforeBeat") for fret in (4, 2)]
     destination = gp_beat("Half", gp_note(1, 7, hopo_destination=True))
@@ -528,11 +529,23 @@ def test_a_slur_goes_through_grace_notes_and_one_with_no_origin_is_listed() -> N
         (None, False),
     ]
     # Alone, the grace is a 32nd note on another string between the slur's two notes.
-    sent = guitar_song(origin, graces[0], destination)
-    out = through(sent, ODIN, ON_ODIN)
-    assert out.song is not None
-    assert not any(n.hopo_origin or n.hopo_destination for n in notes(out.song))
-    assert listed(out) == [(NO_ORIGIN, (0,))]
+    slid = gp_beat("Half", gp_note(1, 5, slide=2))
+    for first, last in ((origin, destination), (slid, gp_beat("Half", gp_note(1, 7)))):
+        out = through(guitar_song(first, graces[0], last), ODIN, ON_ODIN)
+        assert out.song is not None
+        held = [n for n in notes(out.song) if not n.tie_origin]
+        assert [(n.slide, n.hopo_origin, n.hopo_destination) for n in held] == [
+            (first.notes[0].slide, first.notes[0].hopo_origin, False),
+            (0, False, False),
+            (0, False, first is origin),
+        ]
+        assert out.changes == ()
+    # After a rest, a hammered note is picked and a legato slide is left out.
+    for key, what in ((ODIN.keys.hammer_on, NO_ORIGIN), (ODIN.keys.legato_slide, NO_SLIDE)):
+        out = from_midi([odin((key, 1, 2), (64, 1, 2))], 120)
+        assert out.song is not None
+        assert [(n.slide, n.hopo_destination) for n in notes(out.song)] == [(0, False)]
+        assert listed(out) == [(what, (0,))]
 
 
 def test_notes_closer_than_a_32nd_snap_to_32nds_and_those_that_meet_are_listed() -> None:
