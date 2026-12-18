@@ -344,6 +344,11 @@ def test_a_string_key_decides_the_string() -> None:
 
 def test_a_string_that_cannot_reach_the_note_leaves_the_choice_to_the_hand() -> None:
     assert [(n.string, n.fret) for n in notes(made(odin((62, 0, 1), (108, 0, 1))))] == [(2, 0)]
+    # In a chord, the note no key's string reaches takes a string of its own, not one keyed.
+    out = from_midi([odin((52, 0, 1), (57, 0, 1), (103, 0, 1), (108, 0, 1))], 120)
+    assert out.song is not None
+    assert [(n.midi, n.string, n.fret) for n in notes(out.song)] == [(40, 0, 0), (45, 1, 0)]
+    assert out.changes == ()
 
 
 def test_the_hand_moves_least() -> None:

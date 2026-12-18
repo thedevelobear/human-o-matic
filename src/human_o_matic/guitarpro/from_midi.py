@@ -840,8 +840,8 @@ def _natural(note: Note) -> bool:
 
 
 def _options(hit: _Hit, tuning: Tuning, top: int) -> list[_Option]:
-    """Where a note can be played: on the string its key chooses, where that one reaches it, or
-    else on any. A natural harmonic is played at the place of its lowest overtone a string has."""
+    """Where a note can be played: on any string that reaches it. A natural harmonic is played at
+    the place of its lowest overtone a string has, or on a string its keys choose."""
     pitch = hit.note.midi
     if _natural(hit.note):
         found: list[_Option] = [
@@ -850,16 +850,15 @@ def _options(hit: _Hit, tuning: Tuning, top: int) -> list[_Option]:
             for string, open_ in enumerate(tuning)
             if open_ + above == pitch and round(place) <= top
         ]
-    else:
-        found = [(s, pitch - o, None) for s, o in enumerate(tuning) if 0 <= pitch - o <= top]
-    keyed = [option for option in found if option[0] in hit.strings]
-    return keyed or found[:1] if _natural(hit.note) else keyed or found
+        keyed = [option for option in found if option[0] in hit.strings]
+        return [*keyed, *(option for option in found[:1] if option not in keyed)]
+    return [(s, pitch - o, None) for s, o in enumerate(tuning) if 0 <= pitch - o <= top]
 
 
 def _place(
     beats: list[_Beat], tuning: Tuning, top: int, log: Log, signatures: TimeSignatureMap
 ) -> None:
-    """Give each note its string and fret: the string its key chooses where it reaches the note,
+    """Give each note its string and fret: a string its chord's keys choose where one reaches it,
     else the choice that moves the hand least, then the lowest frets, with a chord's notes on
     strings of their own, in the order of their pitches, and within a four-fret stretch where
     possible."""
@@ -893,8 +892,8 @@ def _fingered(
 ) -> tuple[list[_Option], float, bool]:
     """Each note's option, where the hand is after them, and whether some share a string: as few
     as can, each where the hand is nearest. The others are on strings of their own, in the order
-    of their pitches unless keys choose every one, then within a four-fret stretch, moving the hand
-    least, on the lowest frets and strings."""
+    of their pitches unless keys choose every one, and then as many as can on strings their keys
+    choose, within a four-fret stretch, moving the hand least, on the lowest frets and strings."""
     order = sorted(range(len(chord)), key=lambda place: chord[place].note.midi)
     crossed = all(hit.strings for hit in chord)
     for count in range(len(chord)):
@@ -906,7 +905,12 @@ def _fingered(
                     own[place] = min(options[place], key=lambda each: (abs(each[1] - hand), each))
                 chosen = [own[place] for place in range(len(chord))]
                 strings = tuple(sorted(string for string, _, _ in chosen))
-                score = (*_reach(chosen, hand), sum(fret for _, fret, _ in chosen), strings)
+                unkeyed = sum(
+                    bool(hit.strings) and string not in hit.strings
+                    for hit, (string, _, _) in zip(chord, chosen, strict=True)
+                )
+                reach = _reach(chosen, hand)
+                score = (unkeyed, *reach, sum(fret for _, fret, _ in chosen), strings)
                 if best is None or score < best[0]:
                     best = score, chosen
         if best is not None:
