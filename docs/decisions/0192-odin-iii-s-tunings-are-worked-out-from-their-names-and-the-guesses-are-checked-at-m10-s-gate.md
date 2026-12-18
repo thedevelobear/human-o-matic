@@ -1,6 +1,6 @@
 # 0192. Odin III's tunings are worked out from their names, and the guesses are checked at M10's gate
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 
 Odin III's twelve tunings are in `data/guitars/odin-iii.toml`, each string's open pitch as Guitar Pro holds it, lowest first, with Odin III's notes 12 above. The plug-in shows names only, so each is worked out from its name by standard intervals from Guitar Pro's usual pitches, 6str E Standard being 40 45 50 55 59 64. A drop lowers the lowest string to the note named. "Double Drop" is read as on a six-string, the lowest and the highest strings a whole tone down, and a drop below D as every string lowered with the lowest. 8str Double Drop E, D and C, 7str Drop G and F, and 6str Drop C and B are guesses, marked unverified in the data and the plan.

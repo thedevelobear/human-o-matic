@@ -1,6 +1,6 @@
 # 0203. Notes on a 64th grid snap to 32nds, and notes that meet are listed
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 
 Read from MIDI, a run of notes each under 45 ms after the one before, by a gap that isn't a step of a grid, is grace notes only while its first starts no more than a 16th before the note it leads to. A longer run, such as 64ths, is notes. Notes within the limb window of the first, 20 ms or half a 32nd where that is shorter, are one chord, so notes a 64th apart are not, and a guitar's are one only while those before still sound. A beat that a 64th grid fits better than `normalize/grid.py`'s grids, by its measure, the onsets' errors summed and a penalty of 100 ms, has its onsets on the 32nd's points, the earlier where one is halfway, at any tempo and with no question, unless its grid is answered, and the beat is listed. Every other beat is snapped as `normalize/grid.py` chooses, and asked about where its grid is unclear, notes under a 32nd apart included. Notes struck apart that land on one step of the grid are struck at once, and the beat is listed by its bar. Two on one pitch, or on one drum, are then one note, the louder, also listed.

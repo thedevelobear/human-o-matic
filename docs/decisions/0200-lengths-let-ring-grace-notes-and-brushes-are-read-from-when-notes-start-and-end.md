@@ -1,6 +1,6 @@
 # 0200. Lengths, let ring, grace notes and brushes are read from when notes start and end
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 
 - **An end** snaps to the grid of the beat it falls in that has every onset of that beat, as `normalize/grid.py` scores grids, the 16th unless another saves more than its penalty. One that ends within a 32nd of the next onset, that included, as played or once snapped, is closed up to it, one past it is cut there, and none is shorter than a 32nd.

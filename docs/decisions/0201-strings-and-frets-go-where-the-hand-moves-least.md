@@ -1,6 +1,6 @@
 # 0201. Strings and frets go where the hand moves least
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 
 Where no string key decides, a beat's notes take the strings that keep them within a four-fret stretch, then are nearest the hand, then use the lowest frets. The hand is where fretted notes are, on average, and an open string or a natural harmonic doesn't move it. A beat aims at the mean of where the hand is after the notes before it and where it is before the notes after it, or at either alone, or the nut with neither. Where it is before the notes after is found first, coming from the song's end. A chord's notes go on strings of their own, in the order of their pitches unless string keys choose every one ([ADR 0198](0198-odin-iii-s-keys-and-the-pitch-wheel-are-read-back-as-their-nearest-technique.md)). Where they can't all have one, as few as must share a string, each where the hand is nearest, and the beat is listed.
