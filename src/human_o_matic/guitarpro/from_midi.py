@@ -41,6 +41,7 @@ from human_o_matic.guitarpro.gpif import (
 )
 from human_o_matic.guitarpro.guitars import Guitar, ReadAs, Tuning
 from human_o_matic.guitarpro.to_midi import (
+    DRUM_GHOST,
     DRUMS_KIT,
     DYNAMICS,
     NO_ORIGIN,
@@ -1083,40 +1084,89 @@ def _values(ticks: int) -> list[tuple[int, Rhythm]]:
     return found
 
 
-def _loud(beat: _Beat, bar_level: int, drums: bool, main: int = 0) -> None:
+DRUM_LEVELS = {min(round(127 * level / 10), 127): level for level in range(11, 1, -1)}
+"""Each velocity `to_midi.py` strikes a drum at, but a ghost, with the lowest level that plays it,
+a dynamic's with an accent or a heavy accent."""
+GHOST_LEVELS = {
+    max(round(velocity * DRUM_GHOST), 1): level for velocity, level in DRUM_LEVELS.items()
+}
+"""Each velocity it plays a drum's ghost at, with the level that plays it. 51 is in both."""
+
+
+def _loud(beat: _Beat, bar_level: int, drums: bool, main: int = 0, exact: bool = False) -> None:
     """The beat's dynamic: the bar's, with an accent, a heavy accent or, but on a drum, a ghost on
     each note a level or two from it, or else the loudest that writes every note so, or the
     loudest note's. A drum under `GHOST_SHARE` of the beat's loudest, of the bar's dynamic, or for
-    a grace note of its main's loudest velocity, `main`, is a ghost."""
+    a grace note of its main's loudest velocity, `main`, is a ghost. Where `exact`, a drum at a
+    velocity only a ghost has is a ghost, one only a struck drum has isn't, and every ghost is at
+    the beat's dynamic, or an accent or two above, where one dynamic writes the beat so."""
     loudest = max(hit.velocity for hit in beat.hits)
     against = max(loudest, main, bar_level * 127 / 10)
     ghosts = [drums and hit.velocity < GHOST_SHARE * against for hit in beat.hits]
-    levels = [
-        round(hit.level)
-        for hit, ghost in zip(beat.hits, ghosts, strict=True)
-        if hit.level is not None and not ghost
-    ]
     marks = range(0, 3) if drums else range(-1, 3)
-    loudest_level = min(max([*levels, DYNAMICS["PPP"]]), DYNAMICS["FFF"])
-    fits = (
-        at
-        for at in (bar_level, *range(loudest_level, DYNAMICS["PPP"] - 1, -1))
-        if all(level - at in marks for level in levels)
-    )
-    own = next(fits, loudest_level)
+    levels = [
+        None if ghost or hit.level is None else round(hit.level)
+        for hit, ghost in zip(beat.hits, ghosts, strict=True)
+    ]
+    own = _dynamic(levels, ghosts, bar_level, marks)
+    if exact:
+        held = [
+            hit.velocity in GHOST_LEVELS and (hit.velocity not in DRUM_LEVELS or ghost)
+            for hit, ghost in zip(beat.hits, ghosts, strict=True)
+        ]
+        wanted: list[int | None] = [
+            (GHOST_LEVELS if ghost else DRUM_LEVELS)[hit.velocity]
+            for hit, ghost in zip(beat.hits, held, strict=True)
+        ]
+        fits = _dynamic(wanted, held, bar_level, marks)
+        if fits is not None:
+            ghosts, levels, own = held, wanted, fits
+    if own is None:
+        known = [level for level in levels if level is not None]
+        own = min(max([*known, DYNAMICS["PPP"]]), DYNAMICS["FFF"])
     beat.fields["dynamic"] = NAMES[own]
-    for place, (hit, ghost) in enumerate(zip(beat.hits, ghosts, strict=True)):
-        louder = 0 if hit.level is None else round(hit.level) - own
-        note = beat.notes[place]
+    for place, (level, ghost) in enumerate(zip(levels, ghosts, strict=True)):
+        louder = 0 if level is None else level - own
+        update: dict[str, object] = {}
         if ghost or (louder == -1 and not drums):
-            beat.notes[place] = note.model_copy(update={"anti_accent": "Normal"})
-        elif louder in ACCENTS:
-            beat.notes[place] = note.model_copy(update={"accent": note.accent | ACCENTS[louder]})
+            update["anti_accent"] = "Normal"
+        if louder in ACCENTS:
+            update["accent"] = beat.notes[place].accent | ACCENTS[louder]
+        beat.notes[place] = beat.notes[place].model_copy(update=update)
+
+
+def _dynamic(
+    levels: Sequence[int | None], ghosts: Sequence[bool], bar_level: int, marks: range
+) -> int | None:
+    """The first of the bar's dynamic and those from the loudest level down that writes each
+    level with a mark a note can have, a ghost at the dynamic itself where one can, or None."""
+    known = [
+        (level, ghost) for level, ghost in zip(levels, ghosts, strict=True) if level is not None
+    ]
+    top = min(max([level for level, _ in known] + [DYNAMICS["PPP"]]), DYNAMICS["FFF"])
+    for ghostly in (range(0, 1), marks):
+        for at in (bar_level, *range(top, DYNAMICS["PPP"] - 1, -1)):
+            if all(level - at in (ghostly if ghost else marks) for level, ghost in known):
+                return at
+    return None
 
 
 def _dynamics(beats: list[_Beat], signatures: TimeSignatureMap, drums: bool) -> dict[int, int]:
     """Each bar's dynamic, and each beat's. A bar's is the level that writes the most of its beats
-    with no dynamic of their own, then the bar before's, then the most common."""
+    with no dynamic of their own, then the bar before's, then the most common. A drum track whose
+    every velocity is one `to_midi.py` plays from Guitar Pro's dynamics and marks is read
+    exactly."""
+    exact = drums and all(
+        hit.velocity in DRUM_LEVELS or hit.velocity in GHOST_LEVELS
+        for beat in beats
+        for chord in (*beat.graces, beat)
+        for hit in chord.hits
+    )
+
+    def heard(hit: _Hit) -> float | None:
+        only_ghost = hit.velocity in GHOST_LEVELS and hit.velocity not in DRUM_LEVELS
+        return GHOST_LEVELS[hit.velocity] if exact and only_ghost else hit.level
+
     by_bar: defaultdict[int, list[_Beat]] = defaultdict(list)
     for beat in beats:
         by_bar[signatures.bar_at(beat.start)].append(beat)
@@ -1124,7 +1174,7 @@ def _dynamics(beats: list[_Beat], signatures: TimeSignatureMap, drums: bool) -> 
     level = DYNAMICS["F"]
     for bar, held in sorted(by_bar.items()):
         levels = [
-            round(max(hit.level for hit in beat.hits if hit.level is not None))
+            round(max(each for each in map(heard, beat.hits) if each is not None))
             for beat in held
             if any(hit.level is not None for hit in beat.hits)
         ]
@@ -1138,9 +1188,9 @@ def _dynamics(beats: list[_Beat], signatures: TimeSignatureMap, drums: bool) -> 
             level = max(fits, key=fits.__getitem__)
         found[bar] = level
         for beat in held:
-            _loud(beat, level, drums)
+            _loud(beat, level, drums, exact=exact)
             for grace in beat.graces:
-                _loud(grace, level, drums, max(hit.velocity for hit in beat.hits))
+                _loud(grace, level, drums, max(hit.velocity for hit in beat.hits), exact)
     return found
 
 

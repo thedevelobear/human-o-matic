@@ -488,6 +488,37 @@ def test_a_grace_note_keeps_its_own_loudness() -> None:
     assert played(out.song) == played(sent)
 
 
+GHOST = {"anti_accent": "Normal"}
+
+
+@pytest.mark.parametrize(
+    ("dynamic", "grace", "main"),
+    [("FF", GHOST, {}), ("FFF", GHOST, {}), ("MF", GHOST, GHOST), ("PPP", None, GHOST)],
+)
+def test_a_drum_track_of_guitar_pro_s_velocities_comes_back_with_every_one(
+    dynamic: str, grace: dict[str, object] | None, main: dict[str, object]
+) -> None:
+    """A ghost after a grace, two ghosts, and a lone ghost at the softest dynamic, each at its
+    own velocity again: a track of velocities only Guitar Pro's dynamics and marks play is read
+    exactly."""
+    beats = [gp_beat("Half")]
+    if grace is not None:
+        flam = gp_drum(SNARE).model_copy(update=grace)
+        beats.append(gp_beat("Eighth", flam, grace_notes="BeforeBeat", dynamic=dynamic))
+    beats.append(gp_beat("Half", gp_drum(SNARE).model_copy(update=main), dynamic=dynamic))
+    sent = drum_song(*beats)
+    out = through(sent, GP_KIT, GP_KIT)
+    assert out.song is not None
+
+    def velocities(song: Song) -> list[int]:
+        return [n.velocity for n in parse_midi(to_midi(song, {0: GP_KIT}).files[0]).notes]
+
+    assert velocities(out.song) == velocities(sent)
+    assert [n.anti_accent for n in notes(out.song)] == [
+        n.anti_accent for n in notes(sent) if n.midi == SNARE
+    ]
+
+
 def test_a_grace_note_a_32nd_before_its_beat_is_a_32nd_note() -> None:
     """One alone is played a 32nd before its beat, a step of the grid at any tempo."""
     for bpm in (90, 200):
