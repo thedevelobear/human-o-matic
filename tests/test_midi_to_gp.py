@@ -520,6 +520,19 @@ def test_a_drum_track_of_guitar_pro_s_velocities_comes_back_with_every_one(
     ]
 
 
+def test_a_drum_struck_at_51_beside_a_ghost_is_struck_at_p() -> None:
+    """51 is struck at *p* and a ghost at *f*: after a heavy accent at *f*, a kick at *p* beside
+    a ghost there comes back at 51 and the ghost at 29, not both ghosts at *f*."""
+    sent = drum_song(
+        gp_beat("Half", gp_drum(KICK, accent=4), dynamic="F"),
+        gp_beat("Half", gp_drum(KICK), gp_drum(SNARE, **GHOST), dynamic="P"),
+    )
+    out = through(sent, GP_KIT, GP_KIT)
+    assert out.song is not None
+    back = parse_midi(to_midi(out.song, {0: GP_KIT}).files[0]).notes
+    assert [(n.pitch, n.velocity) for n in back] == [(KICK, 114), (KICK, 51), (SNARE, 29)]
+
+
 def test_a_grace_note_a_32nd_before_its_beat_is_a_32nd_note() -> None:
     """One alone is played a 32nd before its beat, a step of the grid at any tempo."""
     for bpm in (90, 200):

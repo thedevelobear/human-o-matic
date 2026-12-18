@@ -1133,8 +1133,9 @@ def _loud(beat: _Beat, bar_level: int, drums: bool, main: int = 0, exact: bool =
     each note a level or two from it, or else the loudest that writes every note so, or the
     loudest note's. A drum under `GHOST_SHARE` of the beat's loudest, of the bar's dynamic, or for
     a grace note of its main's loudest velocity, `main`, is a ghost. Where `exact`, a drum at a
-    velocity only a ghost has is a ghost, one only a struck drum has isn't, and every ghost is at
-    the beat's dynamic, or an accent or two above, where one dynamic writes the beat so."""
+    velocity only a ghost has is a ghost, one only a struck drum has isn't, 51 is either, and
+    every ghost is at the beat's dynamic, or an accent or two above, where one dynamic writes the
+    beat so."""
     loudest = max(hit.velocity for hit in beat.hits)
     against = max(loudest, main, bar_level * 127 / 10)
     ghosts = [drums and hit.velocity < GHOST_SHARE * against for hit in beat.hits]
@@ -1144,9 +1145,11 @@ def _loud(beat: _Beat, bar_level: int, drums: bool, main: int = 0, exact: bool =
         for hit, ghost in zip(beat.hits, ghosts, strict=True)
     ]
     own = _dynamic(levels, ghosts, bar_level, marks)
-    if exact:
+    # 51, in both tables, is read as the share has it, then struck, then a ghost.
+    for reading in (None, False, True) if exact else ():
         held = [
-            hit.velocity in GHOST_LEVELS and (hit.velocity not in DRUM_LEVELS or ghost)
+            hit.velocity in GHOST_LEVELS
+            and (hit.velocity not in DRUM_LEVELS or (ghost if reading is None else reading))
             for hit, ghost in zip(beat.hits, ghosts, strict=True)
         ]
         wanted: list[int | None] = [
@@ -1156,6 +1159,7 @@ def _loud(beat: _Beat, bar_level: int, drums: bool, main: int = 0, exact: bool =
         fits = _dynamic(wanted, held, bar_level, marks)
         if fits is not None:
             ghosts, levels, own = held, wanted, fits
+            break
     if own is None:
         known = [level for level in levels if level is not None]
         own = min(max([*known, DYNAMICS["PPP"]]), DYNAMICS["FFF"])
