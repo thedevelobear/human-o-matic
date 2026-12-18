@@ -5,6 +5,7 @@ Odin III's MIDI and back. Times are in quarter notes, and ticks are counted at 9
 from collections import defaultdict
 from collections.abc import Sequence
 from fractions import Fraction
+from pathlib import Path
 from typing import Any, Literal
 
 import pytest
@@ -20,6 +21,7 @@ from gp_files import song as gp_song
 from gp_files import track as gp_track
 from human_o_matic.guitarpro.from_midi import (
     MAX_ROWS,
+    NO_OVERTONE,
     ONE_DRUM,
     ONE_STEP,
     POWER_CHORD,
@@ -570,6 +572,16 @@ def test_a_natural_harmonic_comes_back_at_the_place_guitar_pro_writes(
     assert (note.string, note.fret, note.harmonic_fret, note.midi) == (2, fret, place, 50 + fret)
 
 
+def test_a_natural_harmonic_no_string_has_is_the_note_it_sounds_and_listed() -> None:
+    """Odin III's 61 with the key of a natural harmonic sounds an octave up, at Guitar Pro's 61,
+    which is no overtone of an open string in E standard."""
+    out = from_midi([odin((61, 0, 1), (21, 0, 1))], 120)
+    assert out.song is not None
+    (note,) = notes(out.song)
+    assert (note.midi, note.harmonic) == (61, False)
+    assert listed(out) == [(NO_OVERTONE, (0,))]
+
+
 def test_a_chord_s_string_keys_go_with_its_notes_nearest_the_hand() -> None:
     """D on the lowest string and A open on the next are keyed alike, crossed or not."""
     chord = (62, 1, 2), (57, 1, 2), (103, 1, 2), (104, 1, 2)
@@ -577,6 +589,132 @@ def test_a_chord_s_string_keys_go_with_its_notes_nearest_the_hand() -> None:
     assert [(n.midi, n.string, n.fret) for n in notes(alone)] == [(45, 0, 5), (50, 1, 5)]
     after = made(odin((62, 0, 0.5), (103, 0, 0.5), *chord))
     assert [(n.midi, n.string, n.fret) for n in notes(after)][1:] == [(45, 1, 0), (50, 0, 10)]
+
+
+# What Odin III plays and comes back as the notes played
+
+
+def test_a_strummed_chord_is_a_brush() -> None:
+    down = made(odin((52, 0, 1), (57, 0.04, 1), (62, 0.08, 1)))
+    up = made(odin((62, 0, 1), (57, 0.04, 1), (52, 0.08, 1)))
+    for song, way in ((down, "Down"), (up, "Up")):
+        (beat,) = [b for b in voice(song) if b.notes]
+        assert (beat.brush, [n.midi for n in beat.notes]) == (way, [40, 45, 50])
+
+
+def test_a_trill_staccato_and_hairpin_come_back_as_what_is_played() -> None:
+    sent = guitar_song(
+        gp_beat("Quarter", gp_note(2, 5, trill=57), dynamic="P", hairpin="Crescendo"),
+        gp_beat("Quarter", gp_note(2, 5, accent=1), dynamic="P", hairpin="Crescendo"),
+        gp_beat("Half", gp_note(2, 7), dynamic="FF"),
+        bpm=120,
+    )
+    out = through(sent, ODIN, ON_ODIN)
+    assert out.song is not None
+    assert [beat[2:] for beat in written(out.song)] == [
+        *[(Fraction(1, 8), (pitch,)) for pitch in (55, 57) * 4],
+        (Fraction(1, 2), (55,)),
+        (Fraction(1, 2), ()),
+        (Fraction(2), (57,)),
+    ]
+    assert played(out.song) == played(sent)
+
+
+# Drum rows and plain rows
+
+
+def test_a_drum_row_asks_what_its_kit_cannot_place_and_takes_the_answers() -> None:
+    gm = find_kit("gm")
+    song = midi((SNARE, 0, 1), (20, 1, 2), channel=9)
+    out = from_midi([Row(name="Drums", song=song, played=Drums(kit=gm))], 120)
+    assert out.song is None
+    assert [request.kind for request in out.decisions[0]] == ["unmapped_notes"]
+    answered = Drums(kit=gm, unmapped={20: "drop"})
+    out = from_midi([Row(name="Drums", song=song, played=answered)], 120)
+    assert out.song is not None
+    assert [n.midi for n in notes(out.song)] == [SNARE]
+    assert listed(out) == [("Drum sound 20 is left out", (0,))]
+
+
+@pytest.mark.parametrize("instrument", ["electricBass", "acousticPiano"])
+def test_the_wheel_bends_and_vibrates_on_bass_and_other_rows(instrument: str) -> None:
+    tuning = bass().tunings["4str E Standard"] if instrument == "electricBass" else GUITAR
+    bend = Curve(origin_value=0, origin_offset=0, destination_value=100, destination_offset=50)
+    bars = [
+        gp_bar(
+            gp_beat("Half", gp_note(1, 3, tuning, bended=True, bend=bend)),
+            gp_beat("Half", gp_note(1, 5, tuning, vibrato="Wide")),
+        )
+    ]
+    sent = gp_song(gp_track("Part", instrument, tuning, bars, octave=-1))
+    played_as: Strings | Literal["other"] = (
+        Strings(tuning=tuning) if instrument == "electricBass" else "other"
+    )
+    out = through(sent, "plain", played_as)
+    assert out.song is not None
+    bent, shaken = notes(out.song)
+    assert (bent.bend, shaken.vibrato) == (bend, "Wide")
+
+
+TECHNIQUES = read_gp((Path(__file__).parent / "guitarpro" / "techniques.gp").read_bytes())[0]
+NOTE_FIELDS = (
+    *("palm_muted", "muted", "hopo_origin", "hopo_destination", "tapped", "left_hand_tapped"),
+    *("slide", "harmonic_type", "harmonic_fret", "bended", "vibrato", "let_ring", "trill"),
+    *("accent", "anti_accent"),
+)
+BEAT_FIELDS = (
+    *("pick_stroke", "slapped", "popped", "tremolo", "brush", "arpeggio", "rasgueado"),
+    *("grace_notes", "vibrato_w_trem_bar", "hairpin", "wah", "golpe", "fadding"),
+)
+NEAREST: dict[int, set[tuple[str, object]]] = {
+    6: set(),
+    7: set(),
+    10: {("bended", True)},
+    11: {("bended", True)},
+    15: {("slide", 64)},
+    20: {("bended", True)},
+    21: {("bended", True)},
+    24: {("vibrato", "Wide")},
+    25: {("vibrato", "Wide")},
+    **{bar: {("harmonic_type", "Pinch"), ("harmonic_fret", 12.0)} for bar in (27, 29, 30, 31)},
+    32: {("tremolo", "1/8")},
+    33: {("hopo_origin", True), ("hopo_destination", True)},
+    34: set(),
+    35: set(),
+    37: {("brush", "Down"), ("brush", "Up")},
+    38: {("brush", "Down")},
+    42: set(),
+    44: {("anti_accent", "Normal"), ("accent", 8), ("accent", 4)},
+    45: {("accent", 8)},
+    46: {("anti_accent", "Normal")},
+    47: set(),
+    48: set(),
+    49: set(),
+}
+"""By bar, from 1, what the technique file's guitar comes back with from Odin III where it isn't
+what was sent: section 4's nearest, or what is played. Tapping with no note before it is picked,
+the tremolo bar is the wheel, a trill is slurred 32nds, a lone grace note is a 32nd, a staccato
+note is its length played, and dynamics and hairpins are their velocities."""
+
+
+def techniques(each: Bar) -> set[tuple[str, object]]:
+    found: set[tuple[str, object]] = set()
+    for beat in each.voices[0] or ():
+        found |= {(name, getattr(beat, name)) for name in BEAT_FIELDS if getattr(beat, name)}
+        for note in beat.notes:
+            found |= {(name, getattr(note, name)) for name in NOTE_FIELDS if getattr(note, name)}
+    return found
+
+
+def test_the_technique_file_comes_back_from_odin_iii_with_each_technique_or_its_nearest() -> None:
+    guitar = TECHNIQUES.model_copy(update={"tracks": TECHNIQUES.tracks[:1]})
+    tuning = guitar.tracks[0].staves[0].tuning
+    out = through(guitar, ODIN, Strings(tuning=tuning, guitar=ODIN))
+    assert out.song is not None
+    sent, back = guitar.tracks[0].staves[0].bars, out.song.tracks[0].staves[0].bars
+    assert len(back) == len(sent) == 51
+    for number, (there, again) in enumerate(zip(sent, back, strict=True), start=1):
+        assert techniques(again) == NEAREST.get(number, techniques(there)), number
 
 
 # Odin III's keys
