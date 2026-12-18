@@ -369,6 +369,20 @@ def test_the_hand_is_where_the_notes_around_it_are(before: tuple[Played, ...]) -
     assert [(n.string, n.fret) for n in notes(song)][start:] == [(1, 12), (5, 12)]
 
 
+@pytest.mark.parametrize(
+    ("after", "placed"),
+    [((), [(45, 0, 5), (50, 1, 5)]), (((88, 1, 2),), [(45, 1, 0), (50, 0, 10), (76, 5, 12)])],
+)
+def test_a_keyed_chord_is_placed_by_the_note_after_it(
+    after: tuple[Played, ...], placed: list[tuple[int, int, int]]
+) -> None:
+    """D and A keyed to the two lowest strings fit them either way: crossed at the 5th fret
+    alone, and with D at the 10th before a note at the 12th."""
+    chord = ((62, 0, 1), (57, 0, 1), (103, 0, 1), (104, 0, 1))
+    song = made(odin(*chord, *after))
+    assert [(n.midi, n.string, n.fret) for n in notes(song)] == placed
+
+
 def test_a_chord_s_notes_are_on_strings_of_their_own_within_four_frets() -> None:
     chord = [(pitch + 12, 0, 1) for pitch in (43, 47, 50, 55, 59, 67)]
     assert [(n.string, n.fret) for n in notes(made(odin(*chord)))] == [
@@ -1404,8 +1418,10 @@ def test_a_song_taken_to_midi_and_back_keeps_its_notes_and_techniques(
     """Not drawn, and why:
     - drums, whose lengths and kits have tests of their own;
     - a lone grace note, a 32nd note once played. Grace notes are two or three notes, or chords
-      of two, from 90 BPM, before a chord with no technique after a note of one plain value with
-      none, as after a tie, a triplet or a rest the note before may come back too short for them;
+      of two, from 90 BPM, with no technique or slur, before a chord with any. The note before
+      them is of one plain value with none, as after a tie, a triplet or a rest it may come back
+      too short for them;
+    - tapping, which comes back picked where no note comes before it;
     - a technique on a tied note or just before grace notes, which moves with the note's end, and
       a bend or vibrato but on a note alone of a quarter or more, as the wheel needs the time;
     - a slurred chord whose keys fit its notes more than one way, which comes back paired as the
