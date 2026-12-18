@@ -176,7 +176,7 @@ test("each page has lang, a label on every input, alt text on every image and hi
     assert.deepEqual(drawings.filter((drawing) => !hidden(drawing)), [], path);
   }
   const { elements } = await manual();
-  assert.equal(elements.filter(({ tag, at }) => tag === "input" && at.type === "file").length, 2);
+  assert.equal(elements.filter(({ tag, at }) => tag === "input" && at.type === "file").length, 3);
   // The owner's mascot, on the loading view and in the top bar.
   const mascots = elements.filter(({ tag, at }) => tag === "svg" && at.class?.includes("animate-bob"));
   assert.deepEqual(mascots.map((each) => [isIn("loading")(each), isIn("app")(each)]), [[true, false], [false, true]]);
@@ -209,7 +209,7 @@ test("the manual page shows the loading view alone until the engine is ready", a
   assert.deepEqual([byId.engine.tag, byId.engine.at.value], ["progress", "0"]);
   assert.ok(isIn("loading")(byId.engine) && isIn("loading")(byId["loading-mode"]) && !isIn("app")(byId.engine));
   const inside = [
-    ...["tabs", "steps", "status", "problem", "reperform", "remap", "delete-box", "toast", "change-mode"],
+    ...["tabs", "steps", "status", "problem", "reperform", "remap", "guitarpro", "delete-box", "toast", "change-mode"],
     ...["applied-dialog", "more-dialog", "delete-dialog", "mode-dialog"],
     ...steps.map(({ at }) => at["data-step"]),
   ];
@@ -218,27 +218,36 @@ test("the manual page shows the loading view alone until the engine is ready", a
   }
 });
 
-test("the manual page has two tabs, and Remap's holds a file, its kits and the requests alone", async () => {
-  // Re-perform, whose panel holds the seven steps, and Remap, as the ARIA tabs pattern marks them
-  // (ADR 0131).
+test("the manual page has three tabs, Remap's with a file and its kits, and Guitar Pro's with its own file", async () => {
+  // Re-perform, whose panel holds the seven steps, Remap and Guitar Pro, as the ARIA tabs pattern
+  // marks them (ADRs 0131 and 0189).
   const { elements, byId } = await manual();
   const tabs = elements.filter(({ at }) => at.role === "tab").map(({ at }) => at);
   const steps = elements.filter(({ at }) => "data-step" in at).map(({ at }) => at["data-step"]);
-  const controls = elements.filter((each) => ["input", "select", "textarea"].includes(each.tag) && isIn("remap")(each));
+  const controls = (panel) =>
+    elements.filter((each) => ["input", "select", "textarea"].includes(each.tag) && isIn(panel)(each)).map(({ at }) => at.id);
 
   assert.equal(byId.tabs.at.role, "tablist");
   assert.deepEqual(
     tabs.map((tab) => [tab.id, tab["aria-controls"], tab["aria-selected"], tab.tabindex]),
-    [["reperform-tab", "reperform", "true", "0"], ["remap-tab", "remap", "false", "-1"]],
+    [
+      ["reperform-tab", "reperform", "true", "0"],
+      ["remap-tab", "remap", "false", "-1"],
+      ["guitarpro-tab", "guitarpro", "false", "-1"],
+    ],
   );
-  for (const panel of ["reperform", "remap"]) {
+  for (const panel of ["reperform", "remap", "guitarpro"]) {
     assert.deepEqual([byId[panel].at.role, byId[panel].at["aria-labelledby"]], ["tabpanel", `${panel}-tab`]);
   }
-  assert.ok("hidden" in byId.remap.at && !("hidden" in byId.reperform.at));
+  assert.ok("hidden" in byId.remap.at && "hidden" in byId.guitarpro.at && !("hidden" in byId.reperform.at));
   assert.deepEqual(steps, ["file", "kits", "check", "drummer", "sections", "review", "download"]);
   assert.deepEqual(steps.filter((step) => !isIn("reperform")(byId[step])), []);
-  assert.deepEqual(controls.map(({ at }) => at.id), ["remap-midi", "remap-from", "remap-to"]);
+  assert.deepEqual(controls("remap"), ["remap-midi", "remap-from", "remap-to"]);
   assert.ok(isIn("remap")(byId["remap-requests"]));
+  // Its tracks and their questions come with a file.
+  assert.deepEqual(controls("guitarpro"), ["gp-score"]);
+  assert.equal(byId["gp-score"].at.accept, ".gp");
+  assert.ok("disabled" in byId["gp-run"].at && "hidden" in byId["gp-get"].at);
 });
 
 test("the manual page's notice speaks of no feedback and no reader of the address, and has no placeholder", async () => {

@@ -410,9 +410,15 @@ def test_the_site_s_own_sources_name_no_other_origin() -> None:
 
 def test_change_mode_asks_first_when_a_file_is_open() -> None:
     # Both its links go to the chooser (ADR 0158). The loading view's asks nothing: no file is open
-    # while the engine loads.
+    # while the engine loads. A file is the MIDI file or the Guitar Pro tab's own (ADR 0189), and
+    # either shows the footer that deletes them.
     markup = re.sub(r"\s+", " ", code(MANUAL))
-    asks = re.search(r"if \(file\) \{ event\.preventDefault\(\); manual\.openDialog\(", markup)
+    asks = re.search(
+        r"if \(held\.length > 0\) \{ event\.preventDefault\(\); manual\.openDialog\(", markup
+    )
+
+    assert "const held = [song, gp.file?.name].filter(Boolean);" in markup
+    assert re.search(r'id="delete-box"[^>]* hidden=\{held\.length === 0\}', markup)
 
     assert re.findall(r'id="([\w-]+-mode)" href="/"', markup) == ["loading-mode", "change-mode"]
     assert asks is not None
@@ -421,6 +427,20 @@ def test_change_mode_asks_first_when_a_file_is_open() -> None:
     assert '<a id="loading-mode" href="/" className={SMALL}>' in markup
     assert markup.count("location.replace") == 1
     assert 'onClose={(value) => value === "change" && location.replace("/")}' in markup
+
+
+def test_the_delete_box_and_the_dialogs_speak_of_each_file_the_page_holds() -> None:
+    # Two at most, the MIDI file with its bars and the Guitar Pro tab's (ADR 0189). Only the button,
+    # whose name is the page's promise, says "my file" whatever the page holds.
+    markup = re.sub(r"\s+", " ", code(MANUAL))
+    words = markup[markup.index('id="delete-box"') : markup.index('id="toast"')]
+    words += markup[markup.index('id="delete" title=') : markup.index("function StepCard")]
+
+    assert '`${file.name} (${count(page.bars, "bar")})`' in markup
+    assert 'held.length > 1 ? ["files", "them"] : ["file", "it"]' in markup
+    assert re.findall(r"\b(?:my|your) files?\b", words) == ["my file"]
+    assert "<span>Delete my file now</span>" in words
+    assert [words.count(each) for each in ("${files}", "${them}", "${yours}")] == [3, 2, 2]
 
 
 def test_the_page_is_inert_until_the_engine_is_ready_and_leaving_it_ends_the_engine() -> None:
@@ -443,15 +463,40 @@ def test_the_page_shows_nothing_of_a_call_a_file_or_kit_chosen_since_has_left_be
     # file. A remap keeps no session, and a kit chosen starts it afresh (ADR 0136), so after each
     # call remapSong and downloadRemap wait on they go on only while the remap they started is
     # still the page's.
-    functions, _ = flow()
+    functions, top = flow()
     after = {
         name: re.findall(r"\bawait [^;]*;\s*(\S[^\n]*)", functions[name])
         for name in ("remapSong", "downloadRemap")
     }
     remap = functions["remapSong"]
 
-    assert 'if (call === "list_maps" || now.current.file === file) {' in functions["ask"]
+    assert "const asked = about();" in functions["ask"]
+    assert 'if (call === "list_maps" || about() === asked) {' in functions["ask"]
+    assert "const theFile = (): unknown => now.current.file;" in top
     assert after["remapSong"] == ["if (now.current.remap.id !== remap.id) {"] * 2
     assert after["downloadRemap"] == ["if (now.current.remap.id !== remap.id) {"]
     assert "asked," not in remap[: remap.rindex("await ")]
     assert "remap: remapAfresh()" in functions["chooseKit"]
+
+
+def test_a_guitar_pro_call_is_dropped_once_its_file_or_an_instrument_changes() -> None:
+    # Its file is apart from the MIDI file, so choosing one leaves the other tab's calls be (ADR
+    # 0189). What each call is about is an ID that a file or an instrument chosen renews.
+    functions, top = flow()
+    calls = [
+        found
+        for name in ("chooseGp", "convertGp", "downloadGp")
+        for found in re.findall(r"await \w+\(.*\);", functions[name])
+        if "arrayBuffer" not in found
+    ]
+
+    assert "const theGp = (): unknown => now.current.gp.id;" in top
+    assert len(calls) == 4
+    assert [call for call in calls if not call.endswith("theGp);")] == []
+    assert "undefined, about)" in functions["requestForms"]
+    assert 'id: Symbol("gp"),' in functions["chooseInstrument"]
+    assert {name for name, body in functions.items() if "gpAfresh()" in body} == {
+        "chooseGp",
+        "deleteFile",
+    }
+    assert "gp" not in re.findall(r"\w+", functions["choose"] + functions["startOver"])

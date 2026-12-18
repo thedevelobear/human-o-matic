@@ -1,6 +1,6 @@
 # 0182. A Guitar Pro bar with a swing feel is written swung
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 A bar with a triplet feel in a `.gp` file moves the second note of each pair it swings, as Guitar Pro plays it: to two thirds of the pair for a triplet feel, three quarters for a dotted one and one quarter for a Scottish one, in eighths or in sixteenths. Only two plain notes or rests of that length, starting on a pair's place, are a pair.

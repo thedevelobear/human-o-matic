@@ -17,7 +17,8 @@ written with sharps.
 A write fills the blank project in `data/guitarpro/blank.toml`, and the same song gives the same
 bytes.
 
-The files are untrusted: the limits are section 7's, counted as the file is read.
+The files are untrusted: every number is checked against its range, and a document type is refused.
+The one limit is the file's size (ADR 0191).
 """
 
 import re
@@ -43,17 +44,8 @@ from pydantic.alias_generators import to_pascal
 from human_o_matic.resources import data_dir
 
 MAX_ZIPPED = 2 * 1024 * 1024
-MAX_UNZIPPED = 32 * 1024 * 1024
-MAX_EVENTS = 1_000_000
-"""The most bars, beats and notes a song plays, each staff's bars counted. A few bytes can refer to
-one long voice from every bar, so the size of the file alone doesn't bound the work. The largest
-real song has under 20,000."""
+"""The one limit on a file (ADR 0191). The largest real one is 220 KB."""
 MAX_STRINGS = 16
-MAX_TRACKS = 64
-"""Each track becomes a row on the page and a file. The largest real song has 14."""
-MAX_X_PROPERTIES = 64
-"""The most extended properties of a beat or a note, since they are read each time it is played.
-Real ones have two at most."""
 
 SCORE = "Content/score.gpif"
 KNOWN_ENTRIES = {
@@ -172,14 +164,14 @@ type XProperty = tuple[str, str, str]
 """An extended property: its ID, the tag of its value and the value. Guitar Pro keeps a brush's
 length and a trill's speed in them, so each is kept as it is."""
 
-# No number is left without a limit: a hostile one would otherwise reach whatever reads the song.
+# No number is left without a range: a wrong one would otherwise reach whatever reads the song.
 type Midi = Annotated[int, Field(ge=0, le=127)]
 type Steps = Annotated[int, Field(ge=-127, le=127)]
 """So many frets, semitones, octaves, sharps or flats."""
 type Count = Annotated[int, Field(ge=1, le=128)]
 """A number of a time signature or a tuplet."""
 type Amount = Annotated[float, Field(ge=-10_000, le=10_000)]
-type XProperties = Annotated[tuple[XProperty, ...], Field(max_length=MAX_X_PROPERTIES)]
+type XProperties = tuple[XProperty, ...]
 type Strength = Literal["Slight", "Wide"]
 type Direction = Literal["Up", "Down"]
 
@@ -420,8 +412,8 @@ class _NoDoctype(ElementTree.TreeBuilder):
 def read_gp(data: bytes) -> tuple[Song, tuple[Unread, ...]]:
     """The song in the bytes of a `.gp` file, and what the file holds besides.
 
-    Raises `GpFileError` for anything that isn't a whole `.gp` file within the limits, and for a
-    repeat, an alternate ending or a jump, naming its bar.
+    Raises `GpFileError` for a file over `MAX_ZIPPED`, for anything that isn't a whole `.gp` file,
+    and for a repeat, an alternate ending or a jump, naming its bar.
     """
     score, unread = _unzipped(data)
     if score.tag != "GPIF":
@@ -434,7 +426,6 @@ def _unzipped(data: bytes) -> tuple[Element, list[str]]:
     if len(data) > MAX_ZIPPED:
         raise GpFileError(f"the file is over {MAX_ZIPPED // 1024 // 1024} MB")
     parser = ElementTree.XMLParser(target=_NoDoctype())
-    size = 0
     try:
         with zipfile.ZipFile(BytesIO(data)) as archive:
             names = archive.namelist()
@@ -444,13 +435,7 @@ def _unzipped(data: bytes) -> tuple[Element, list[str]]:
             # The other methods can ask for far more memory than they give back.
             if entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                 raise GpFileError("the score is compressed in a way Guitar Pro doesn't use")
-            with archive.open(entry) as file:
-                while chunk := file.read(1 << 16):
-                    size += len(chunk)
-                    if size > MAX_UNZIPPED:
-                        raise GpFileError(f"the score is over {MAX_UNZIPPED // 1024 // 1024} MB")
-                    parser.feed(chunk)
-        root = parser.close()
+            root = ElementTree.fromstring(archive.read(entry), parser)
     except GpFileError:
         raise
     except zipfile.BadZipFile as error:
@@ -496,8 +481,6 @@ class _Read[T]:
 
     part: T
     unread: frozenset[str]
-    events: int = 0
-    """The beats and notes in it."""
 
 
 class _Reader:
@@ -508,8 +491,6 @@ class _Reader:
         self.unread: defaultdict[tuple[str, int | None], set[int]] = defaultdict(set)
         """The bars of everything unread, by its name and its track. None when it is in no bar."""
         self._report(unread)
-        self.work = 0
-        """The references followed to read the score's items, and the names left unread in them."""
         self.tracks = _Items(score, "Tracks")
         self.bars = _Items(score, "Bars")
         self.voices = _Items(score, "Voices")
@@ -530,23 +511,18 @@ class _Reader:
         order = _ids(master_track, "Tracks")
         if sorted(order) != sorted(self.tracks.items) or not order:
             raise GpFileError("the score's list of tracks doesn't match its tracks")
-        if len(order) > MAX_TRACKS:
-            raise GpFileError(f"the song has over {MAX_TRACKS} tracks")
         tracks = [self.tracks.get(track) for track in order]
         staves = [track.findall("Staves/Staff") for track in tracks]
         track_of = [index for index, found in enumerate(staves) for _ in found]
         columns: list[list[Bar]] = [[] for _ in track_of]
         master_bars: list[MasterBar] = []
-        played = 0
         for index, element in enumerate(self.score.iterfind("MasterBars/MasterBar")):
-            played = _within(played + 1 + len(columns))
             master_bars.append(self._master_bar(element, index))
             bars = _ids(element, "Bars")
             if len(bars) != len(columns):
                 raise GpFileError(f"bar {index + 1} doesn't have one bar for each staff")
             for bar, column, track in zip(bars, columns, track_of, strict=True):
                 read = self._bar(bar, index)
-                played = _within(played + read.events + len(read.unread))
                 column.append(read.part)
                 self._report(read.unread, track, index)
         if not master_bars:
@@ -578,16 +554,6 @@ class _Reader:
         """Note what is left unread, once for each name and track."""
         for name in names:
             self.unread[name, track].update(bars)
-
-    def _read[T](self, part: T, unread: set[str], events: int = 0) -> _Read[T]:
-        self.work = _within(self.work + len(unread))
-        return _Read(part, frozenset(unread), events)
-
-    def _refs(self, element: Element, tag: str) -> list[str]:
-        """The items a beat or a voice refers to, counted before any of them is read."""
-        ids = _ids(element, tag)
-        self.work = _within(self.work + len(ids))
-        return ids
 
     def _master_bar(self, element: Element, index: int) -> MasterBar:
         repeat = element.find("Repeat")
@@ -708,23 +674,20 @@ class _Reader:
                 clef=_text(element, "Clef") or "G2",
                 voices=tuple(voice and voice.part for voice in voices),
             )
-            self.read_bars[bar] = self._read(
-                part,
-                unread.union(*(voice.unread for voice in voices if voice)),
-                sum(voice.events for voice in voices if voice),
+            self.read_bars[bar] = _Read(
+                part, frozenset(unread.union(*(voice.unread for voice in voices if voice)))
             )
         return self.read_bars[bar]
 
     def _voice(self, voice: str) -> _Read[Voice]:
         if voice not in self.read_voices:
             element = self.voices.get(voice)
-            refs = self._refs(element, "Beats")
+            refs = _ids(element, "Beats")
             beats = {beat: self._beat(beat) for beat in dict.fromkeys(refs)}
             unread = _unknown(element, {"Beats"})
-            self.read_voices[voice] = self._read(
+            self.read_voices[voice] = _Read(
                 tuple(beats[beat].part for beat in refs),
-                unread.union(*(beat.unread for beat in beats.values())),
-                sum(beats[beat].events for beat in refs),
+                frozenset(unread.union(*(beat.unread for beat in beats.values()))),
             )
         return self.read_voices[voice]
 
@@ -733,7 +696,7 @@ class _Reader:
             element = self.beats.get(beat)
             unread: set[str] = set()
             fields = _fields(element, Beat, unread, {"Notes", "Rhythm", "Whammy"})
-            refs = self._refs(element, "Notes")
+            refs = _ids(element, "Notes")
             notes = {note: self._note(note) for note in dict.fromkeys(refs)}
             rhythm = self._rhythm(_child(element, "Rhythm").get("ref", ""))
             unread.update(rhythm.unread, *(note.unread for note in notes.values()))
@@ -743,7 +706,7 @@ class _Reader:
                 points = {name[:1].upper() + name[1:]: v for name, v in whammy.attrib.items()}
                 fields["Whammy"] = _part(Curve, points, f"Beat {beat}'s Whammy", unread)
             part = _part(Beat, fields, f"Beat {beat}", unread)
-            self.read_beats[beat] = self._read(part, unread, 1 + len(refs))
+            self.read_beats[beat] = _Read(part, frozenset(unread))
         return self.read_beats[beat]
 
     def _rhythm(self, rhythm: str) -> _Read[Rhythm]:
@@ -761,7 +724,7 @@ class _Reader:
                     case _:
                         unread.add(child.tag)
             part = _part(Rhythm, fields, f"Rhythm {rhythm}", unread)
-            self.read_rhythms[rhythm] = self._read(part, unread)
+            self.read_rhythms[rhythm] = _Read(part, frozenset(unread))
         return self.read_rhythms[rhythm]
 
     def _note(self, note: str) -> _Read[Note]:
@@ -776,7 +739,7 @@ class _Reader:
             if tie is not None:
                 fields |= {f"Tie{name.capitalize()}": value for name, value in tie.attrib.items()}
             part = _part(Note, fields, f"Note {note}", unread)
-            self.read_notes[note] = self._read(part, unread)
+            self.read_notes[note] = _Read(part, frozenset(unread))
         return self.read_notes[note]
 
 
@@ -786,17 +749,9 @@ def _refuse(what: str, bar: int) -> NoReturn:
     )
 
 
-def _within(count: int) -> int:
-    if count > MAX_EVENTS:
-        raise GpFileError(f"the song has over {MAX_EVENTS:,} bars, beats and notes")
-    return count
-
-
 def _ids(element: Element, tag: str) -> list[str]:
-    """The IDs in an element's text, no more of them than a song can have."""
-    ids = _text(element, tag).split(maxsplit=MAX_EVENTS)
-    _within(len(ids))
-    return ids
+    """The IDs in an element's text."""
+    return _text(element, tag).split()
 
 
 def _child(element: Element, tag: str) -> Element:

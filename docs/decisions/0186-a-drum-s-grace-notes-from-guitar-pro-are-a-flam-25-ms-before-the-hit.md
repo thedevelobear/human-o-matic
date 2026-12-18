@@ -1,6 +1,6 @@
 # 0186. A drum's grace notes from Guitar Pro are a flam, 25 ms before the hit
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 A drum's grace note in a `.gp` file is struck 25 ms before its main hit, the gap of a flam that creative mode adds ([ADR 0092](0092-a-creative-section-adds-by-rules-read-from-its-own-score.md)). Several are 25 ms apart, in their order. The main hit stays on its beat, whether the file plays the grace before the beat or on it. A guitar's grace notes keep the length Guitar Pro plays them at, a 32nd for one alone, whatever length they are written with.

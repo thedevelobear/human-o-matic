@@ -6,7 +6,8 @@ export function Requests(props: {
   asked: Asked;
   prefix: string;
   onChange: (name: string, value: string | boolean) => void;
-  onKits: () => void;
+  /** Back to the kits, from a request that another kit can answer. */
+  onKits?: () => void;
 }) {
   const { asked, prefix, onChange, onKits } = props;
   return asked.forms.map(({ message, fields }, index) => (

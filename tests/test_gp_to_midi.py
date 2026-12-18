@@ -15,6 +15,8 @@ from hypothesis import strategies as st
 
 from gp_files import (
     BASS,
+    CHOKED_CRASH,
+    DRUM_KIT,
     DRUM_TECHNIQUES,
     GUITAR,
     GUITAR_TECHNIQUES,
@@ -634,6 +636,26 @@ def test_every_built_in_kit_plays_the_drums_or_asks(kit: str) -> None:
     assert len(drum_file(again).notes) == report.written
 
 
+@pytest.mark.parametrize("kit", [str(kit.ref) for kit in built_in_maps()])
+def test_every_built_in_kit_plays_each_of_its_notes_once_at_a_time(kit: str) -> None:
+    """On every drum Guitar Pro has, all struck at once and then one by one."""
+    every = [drum(number) for number in DRUM_KIT if number is not None]
+    read = drum_bars(
+        (beat("Half", *every), beat("Half")), *((beat("Whole", hit),) for hit in every)
+    )
+    asked = drums(read, kit).decisions[0]
+    sources = [each.details["source"] for each in asked if each.kind == "conversion"]
+    # The numbers of Guitar Pro's kit that its map has no name for.
+    unnamed = {m for m in DRUM_KIT if m is not None and not find_kit("guitar-pro").read(m, 89, 9)}
+    answers = {
+        "unmapped": dict.fromkeys(unnamed, "drop"),
+        "substitutions": dict.fromkeys(sources, "drop"),
+    }
+    midi = drum_file(drums(read, kit, **answers))
+    well_formed(midi)
+    assert {n.pitch for n in midi.notes if n.start < BAR} == {n.pitch for n in midi.notes}
+
+
 @pytest.mark.parametrize("bpm", [60, 180])
 @pytest.mark.parametrize("grace", ["OnBeat", "BeforeBeat"])
 @pytest.mark.parametrize("count", [1, 3])
@@ -678,6 +700,68 @@ def test_a_drum_s_grace_before_the_song_s_first_beat_is_listed() -> None:
     out = drums(song(track("Drums", "drumKit", (0,) * 6, (bar(*flam),))))
     assert in_bar(drum_file(out), 0) == [(SNARE, 0, BAR, 89)]
     assert [change.what for change in out.changes] == [module.NO_FLAM]
+
+
+def drum_bars(*bars: Voice) -> Song:
+    return song(track("Drums", "drumKit", (0,) * 6, [bar(*beats) for beats in bars]))
+
+
+def listed(out: module.Converted) -> list[tuple[str, tuple[int, ...]]]:
+    return [(change.what, change.bars) for change in out.changes]
+
+
+SECOND_SNARE, REVERSE_CYMBAL = 40, 30
+"""Guitar Pro's drums that General MIDI plays with the snare's note, and that no map names."""
+
+
+def test_drums_a_kit_plays_with_one_note_are_one_when_struck_at_once() -> None:
+    soft = drum(SNARE, anti_accent="Normal")
+    read = drum_bars(
+        (beat("Whole", drum(SECOND_SNARE)),),
+        (
+            beat("Half", soft, drum(SECOND_SNARE), drum(36)),
+            beat("Half", drum(SECOND_SNARE, accent=8), soft),
+        ),
+    )
+    out = drums(read, "gm")
+    midi = drum_file(out)
+    assert in_bar(midi, 1) == [(36, 0, 1920, 89), (38, 0, 1920, 89), (38, 1920, BAR, 102)]
+    assert listed(out) == [(module.MET, (1,))]
+    # Guitar Pro's own kit has a note for each.
+    assert len(drum_file(drums(read)).notes) == 6
+
+
+def test_a_drum_ends_where_another_on_its_note_is_struck() -> None:
+    read = drum_bars((beat("Whole", drum(SNARE)),))
+    first = read.tracks[0].staves[0].bars[0].voices[0]
+    later = beat("Half"), beat("Quarter", drum(SECOND_SNARE)), beat("Quarter")
+    both = Staff(tuning=(0,) * 6, bars=(Bar(voices=(first, later, None, None)),))
+    drummer = read.tracks[0].model_copy(update={"staves": (both,)})
+    out = drums(read.model_copy(update={"tracks": (drummer,)}), "gm")
+    assert in_bar(drum_file(out), 0) == [(38, 0, 1920, 89), (38, 1920, 2880, 89)]
+    assert out.changes == ()
+
+
+def test_a_drum_played_as_another_or_left_out_is_listed_by_bar() -> None:
+    cymbals = beat("Quarter", drum(CHOKED_CRASH)), beat("Quarter", drum(REVERSE_CYMBAL))
+    hits = beat("Half", drum(SNARE)), *cymbals
+    read = drum_bars((beat("Whole", drum(SNARE)),), hits, hits)
+    asked = drums(read, "gm")
+    assert asked.files == {}
+    (unnamed, choke) = asked.decisions[0]
+    assert (unnamed.kind, unnamed.answer_with) == ("unmapped_notes", ("unmapped",))
+    assert "map" not in unnamed.message
+    assert choke.details["source"] == "crash.1.choke"
+    played = {"crash.1.choke": "crash.1.hit"}
+    out = drums(read, "gm", unmapped={REVERSE_CYMBAL: "drop"}, substitutions=played)
+    assert listed(out) == [
+        ("Drum sound 30 is left out", (1, 2)),
+        ("crash.1.choke is played as crash.1.hit", (1, 2)),
+    ]
+    dropped = {"crash.1.choke": "drop"}
+    again = drums(read, "gm", unmapped={REVERSE_CYMBAL: "crash.2.hit"}, substitutions=dropped)
+    assert listed(again) == [("crash.1.choke is left out", (1, 2))]
+    assert len(drum_file(again).notes) == 5
 
 
 def test_an_answer_the_drums_do_not_fit_is_an_error() -> None:
@@ -1086,8 +1170,10 @@ def test_a_note_odin_iii_would_take_for_a_key_is_refused_by_bar(pitch: int, play
     if plays:
         assert through_odin(read)[1] == [(pitch + 12, BAR, 2 * BAR, 89)]
         return
-    with pytest.raises(GpFileError, match="Odin III can't play a note in bar 2 of Guitar"):
-        to_midi(read, {0: ODIN})
+    out = to_midi(read.model_copy(update={"tracks": read.tracks * 2}), {0: "plain", 1: ODIN})
+    assert out.refused.keys() == {1}
+    assert "Odin III can't play a note in bar 2 of Guitar" in out.refused[1]
+    assert out.files.keys() == {0}
 
 
 def _moved(note: Note) -> Note:
@@ -1124,6 +1210,10 @@ def test_no_note_odin_iii_plays_is_a_key_or_changes_its_technique(read: Song, re
         with contextlib.nullcontext() if reach else contextlib.suppress(GpFileError):
             out = to_midi(read, {index: ODIN})
             assert out == to_midi(read, {index: ODIN})
+            assert out.files.keys() ^ out.refused.keys() == {index}
+            assert not (reach and out.refused)
+            if out.refused:
+                continue
             midi = parse_midi(out.files[index])
             well_formed(midi)
             keys = {*(key for _, key in _keys()), *ODIN.strings}
@@ -1166,7 +1256,7 @@ def test_no_two_techniques_share_a_key() -> None:
     assert all(key > ODIN.highest for key in ODIN.strings)
 
 
-# The choices and the limits
+# The choices, and what MIDI can't hold
 
 
 def test_a_track_with_no_choice_is_skipped() -> None:
@@ -1195,18 +1285,6 @@ def test_a_song_too_long_for_midi_is_refused() -> None:
     read = with_bars(guitar(then=(bar(),) * (bars - 1)), *(MasterBar(time=(128, 1)),) * bars)
     with pytest.raises(GpFileError, match="too long"):
         to_midi(read, {0: "plain"})
-
-
-def test_a_song_that_makes_too_much_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(module, "MAX_EVENTS", 100)
-    strikes = beat("Long", note(2, 7), tremolo="1/8")
-    bent = beat("Whole", note(2, 7, vibrato="Wide"))
-    for voice in (strikes, bent):
-        with pytest.raises(GpFileError, match="over 100"):
-            to_midi(with_bars(guitar(voice), MasterBar(time=(16, 4))), {0: "plain"})
-    ramp = Tempo(bar=0, position=0, bpm=1, linear=True), Tempo(bar=0, position=1, bpm=1000)
-    with pytest.raises(GpFileError, match="over 100"):
-        to_midi(with_bars(guitar(), MasterBar(), tempos=ramp), {0: "plain"})
 
 
 def well_formed(midi: MidiSong) -> None:

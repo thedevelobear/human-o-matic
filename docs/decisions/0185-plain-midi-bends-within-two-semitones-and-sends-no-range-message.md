@@ -1,6 +1,6 @@
 # 0185. Plain MIDI bends within two semitones and sends no range message
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 Bends, slides, vibrato and the tremolo bar in a plain MIDI file assume a pitch wheel with a range of two semitones each way, and the file doesn't set one. A bend wider than that stops at the limit. A slide wider than that goes as far as the wheel does, and the note it slides to is struck anew. Both are listed.

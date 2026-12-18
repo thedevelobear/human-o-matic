@@ -1,6 +1,6 @@
 # 0187. A drum's ghost note from Guitar Pro is 51/89 of its beat's velocity
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 A ghost note on a drum track of a `.gp` file is written at 51/89 of the velocity its beat would have, rounded: 51 at *f*, where a normal hit is 89, and 58 at *ff*. On a guitar, and in plain MIDI, a ghost note is one step of the dynamics softer.

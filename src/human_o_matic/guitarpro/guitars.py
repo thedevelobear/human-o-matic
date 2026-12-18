@@ -46,6 +46,8 @@ class Guitar(BaseModel):
 
     id: str
     name: str
+    guess_for: tuple[str, ...]
+    """Guitar Pro's types of instrument that it is the first guess for."""
     transpose: int
     """What is added to the pitch that sounds."""
     lowest: Key

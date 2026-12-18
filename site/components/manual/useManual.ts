@@ -37,12 +37,16 @@ import {
 } from "../../lib/questions.js";
 import { downloadName } from "../../lib/review.js";
 import { type Round, draftOf, followed, joined, startRound, startValues } from "../../lib/round";
-import type { Controls, Draft, Field, Option, Section, Tab, Values } from "../../lib/types";
+import type { Controls, Draft, Field, GpTrack, Option, Section, Tab, Values } from "../../lib/types";
 
 export const STEPS = ["file", "kits", "check", "drummer", "sections", "review", "download"] as const;
 export type Step = (typeof STEPS)[number];
-export const TABS = ["reperform", "remap"] as const;
+export const TABS = ["reperform", "remap", "guitarpro"] as const;
 export type TabName = (typeof TABS)[number];
+/** A tab whose file comes from one kit and is played by another. */
+export type KitsTab = Exclude<TabName, "guitarpro">;
+/** The choice that leaves a Guitar Pro track out of the zip. */
+export const SKIP = "skip";
 
 // How long a download's Blob URL lives after the download starts, and the toast stays.
 const REVOKE_MS = 10_000;
@@ -90,7 +94,27 @@ const remapAfresh = () => ({
   saved: "",
 });
 
-/** What the page holds of one file, from choosing it to deleting it. */
+/** The Guitar Pro tab's own file, apart from the MIDI file, and what plays each of its tracks, each
+ * record by the track's index (ADR 0189). */
+const gpAfresh = () => ({
+  // New for a file or an instrument chosen afresh, which makes any reply under way stale.
+  id: Symbol("gp"),
+  file: null as { name: string; bytes: Uint8Array } | null,
+  tracks: [] as GpTrack[],
+  guitars: [] as Option[],
+  /** Each track's instrument, SKIP, or "" while a drum track has none. */
+  choices: [] as string[],
+  answers: {} as Record<number, Reply>,
+  decisions: {} as Record<number, Reply[]>,
+  asked: {} as Record<number, Asked>,
+  /** Why a track's guitar can't play it. */
+  refused: {} as Record<number, string>,
+  /** The last `gp_to_midi`, once every note is placed. */
+  made: null as Reply | null,
+  saved: "",
+});
+
+/** What the page holds of one MIDI file, from choosing it to deleting it. */
 const fresh = () => ({
   file: null as { name: string; bytes: Uint8Array } | null,
   /** The tempo and track given, for opening it. */
@@ -127,7 +151,6 @@ const fresh = () => ({
   summary: null as Reply | null,
   reviewed: false,
   downloads: 0,
-  url: null as string | null,
   reached: "file" as Step,
   remap: remapAfresh(),
 });
@@ -144,6 +167,11 @@ const started = () => ({
   saved: "",
   lastApplied: "Nothing applied yet",
   toast: { title: "", body: "", shown: false },
+  gp: gpAfresh(),
+  /** The kit chosen last for a Guitar Pro drum track, the next one's first guess. */
+  drumKit: "",
+  /** The Blob URLs of this visit's downloads. */
+  urls: [] as string[],
   /** The Ramp questions a round just applied brought up. */
   cameUp: [] as Tab[],
   opening: false,
@@ -180,7 +208,8 @@ export function groupTitle(sections: Reply, group: string): string {
  * the worker's until "Delete my file now" ends the worker, or the page is left. Each round's
  * answers stay a draft in this page's memory until the song is opened again, and a round is
  * applied when the user moves on from it (ADR 0124). Its second tab, Remap, moves the file to
- * another kit through the same worker, with no session (ADR 0131). */
+ * another kit through the same worker, with no session (ADR 0131), and its third turns a Guitar Pro
+ * file of its own into MIDI files the same way (ADR 0189). */
 export function useManual() {
   const [page, setPage] = useState(started);
   // What the page holds now, for a function that has waited on the engine since it was drawn.
@@ -241,14 +270,18 @@ export function useManual() {
     }
   }
 
+  const theFile = (): unknown => now.current.file;
+  const theGp = (): unknown => now.current.gp.id;
+
   /** One call of the worker API: its reply, a download's bytes, or `{error}`. A reply about a file
-   * the user has since changed or deleted is dropped, with whatever waited for it. */
-  function ask(call: string, args: object = {}, bytes?: Uint8Array): Promise<Reply> {
-    const { file } = now.current;
+   * the user has since changed or deleted, or for the Guitar Pro tab, whose calls give `theGp`, an
+   * instrument, is dropped, with whatever waited for it. */
+  function ask(call: string, args: object = {}, bytes?: Uint8Array, about = theFile): Promise<Reply> {
+    const asked = about();
     return new Promise((resolve) => {
       const id = calls.current++;
       waiting.current.set(id, ({ out, error }) => {
-        if (call === "list_maps" || now.current.file === file) {
+        if (call === "list_maps" || about() === asked) {
           resolve(error ? { error } : out instanceof Uint8Array ? out : JSON.parse(out!));
         }
       });
@@ -315,8 +348,8 @@ export function useManual() {
 
   // The tabs.
 
-  /** Show one of the page's two tabs, the status and alert lines the two share emptied of what the
-   * other said. */
+  /** Show one of the page's tabs, the status and alert lines they share emptied of what another
+   * said. */
   function showTab(tab: TabName, focusing = false) {
     draw({ tab });
     nameApplied();
@@ -469,8 +502,8 @@ export function useManual() {
 
   // 1. Choose a file.
 
-  /** Take `file` as the page's one file, from `picker`, or dropped, so the other picker lets go of
-   * the file it showed. */
+  /** Take `file` as the page's one MIDI file, from `picker`, or dropped, so the other tab's picker
+   * lets go of the file it showed. */
   async function choose(file: File | undefined, picker?: HTMLInputElement) {
     if (!file) {
       return;
@@ -488,7 +521,7 @@ export function useManual() {
     startOver({ downloads: now.current.downloads, file: { name: file.name, bytes } });
     problem("");
     set({ deleted: "" });
-    letGo(picker);
+    letGo("#midi, #remap-midi", picker);
     nameApplied();
   }
 
@@ -498,9 +531,9 @@ export function useManual() {
     set({ ...fresh(), opening: false, step: "file", ...changes });
   }
 
-  /** Empty every file picker but `picker`. */
-  function letGo(picker?: HTMLInputElement) {
-    for (const other of document.querySelectorAll<HTMLInputElement>('input[type="file"]')) {
+  /** Empty each of the file pickers `pickers` but `picker`. */
+  function letGo(pickers: string, picker?: HTMLInputElement) {
+    for (const other of document.querySelectorAll<HTMLInputElement>(pickers)) {
       if (other !== picker) {
         other.value = "";
       }
@@ -521,7 +554,7 @@ export function useManual() {
 
   /** Choose a kit of `tab`: the kit to play the file follows the one it came from until it is
    * chosen itself. A remap's answers are for the kits they were given with, so it starts afresh. */
-  function chooseKit(tab: TabName, side: "from" | "to", kit: string) {
+  function chooseKit(tab: KitsTab, side: "from" | "to", kit: string) {
     const { chosen } = now.current;
     const { apart } = chosen[tab];
     const kits = side === "to" ? { to: kit, apart: true } : apart ? { from: kit } : { from: kit, to: kit };
@@ -531,7 +564,7 @@ export function useManual() {
     }
   }
 
-  function kitsOf(tab: TabName) {
+  function kitsOf(tab: KitsTab) {
     const { from, to } = now.current.chosen[tab];
     return { from_map: from, to_map: to };
   }
@@ -587,11 +620,11 @@ export function useManual() {
 
   /** Each open request's form, an unmapped note's choices the articulations of the kit that read
    * it. */
-  async function requestForms(decisions: Reply[]): Promise<Asked> {
+  async function requestForms(decisions: Reply[], about = theFile): Promise<Asked> {
     const forms: Asked["forms"] = [];
     for (const request of decisions) {
       const unmapped = request.kind === "unmapped_notes";
-      const extra = unmapped ? await ask("kit_articulations", { map: request.details.kit }) : {};
+      const extra = unmapped ? await ask("kit_articulations", { map: request.details.kit }, undefined, about) : {};
       forms.push({ message: request.message, fields: form(request, extra.error ? {} : extra) });
     }
     return { at: ++draws.current, forms, values: startValues(forms.flatMap(({ fields }) => fields)) };
@@ -859,19 +892,20 @@ export function useManual() {
     set({ saved: `Saved as ${save(out, "humanized")}.` });
   }
 
-  /** Give the browser `bytes` to save, named after the chosen file, what was `made` of it and this
-   * visit's count, by a Blob URL revoked 10 seconds after the download starts (ADR 0121). Gives the
-   * name. */
-  function save(bytes: Uint8Array, made: "humanized" | "remapped"): string {
+  /** Give the browser `bytes` to save, named after the file they were `made` of and this visit's
+   * count, by a Blob URL revoked 10 seconds after the download starts (ADR 0121). Gives the name. */
+  function save(bytes: Uint8Array, made: "humanized" | "remapped" | "converted"): string {
     const downloads = now.current.downloads + 1;
+    const [file, type] =
+      made === "converted" ? [now.current.gp.file, "application/zip"] : [now.current.file, "audio/midi"];
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "audio/midi" }));
-    link.download = downloadName(now.current.file!.name, downloads, made);
+    link.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
+    link.download = downloadName(file!.name, downloads, made);
     document.body.append(link);
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(link.href), REVOKE_MS);
-    set({ downloads, url: link.href });
+    set({ downloads, urls: [...now.current.urls, link.href] });
     return link.download;
   }
 
@@ -943,25 +977,160 @@ export function useManual() {
     changeRemap({ saved: `Saved as ${save(out, "remapped")}.` });
   }
 
-  // Delete my file now.
+  // Guitar Pro, the third tab: a .gp of its own, what plays each track, the requests that came up and
+  // the zip of MIDI files. Like a remap, it keeps no session, and each call sends the file with every
+  // answer so far (ADRs 0189 and 0190).
+
+  function changeGp(changes: Partial<Page["gp"]>) {
+    set({ gp: { ...now.current.gp, ...changes } });
+  }
+
+  /** Take `file` as the tab's one file, from `picker`, or dropped, and show its tracks, each with the
+   * first guess at what plays it. */
+  async function chooseGp(file: File | undefined, picker?: HTMLInputElement) {
+    if (!file) {
+      return;
+    }
+    if (!/\.gp$/i.test(file.name)) {
+      problem(`${file.name} isn't a .gp file: save it as one in Guitar Pro 7 or later`);
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    set({ gp: { ...gpAfresh(), file: { name: file.name, bytes } }, deleted: "" });
+    letGo("#gp-score", picker);
+    problem("");
+    say("Reading the file");
+    const reply = await ask("gp_tracks", { name: file.name }, bytes, theGp);
+    if (failed(reply)) {
+      say("");
+      return;
+    }
+    const tracks: GpTrack[] = reply.tracks;
+    const choices = tracks.map(({ guess }) => guess ?? now.current.drumKit);
+    const guitars = reply.guitars.map(({ id, name }: { id: string; name: string }) => ({ value: id, label: name }));
+    changeGp({ tracks, guitars, choices });
+    say(`${count(tracks.length, "track")}: choose what plays each, then convert.`);
+  }
+
+  /** Choose what plays a track. What was asked or answered about it was for what played it before. A
+   * kit is also the guess for the drum tracks that have none yet. */
+  function chooseInstrument(track: number, instrument: string) {
+    const { gp, drumKit } = now.current;
+    const kit = gp.tracks[track]!.drums && instrument !== SKIP ? instrument : drumKit;
+    const choices = gp.choices.map((choice, at) => (at === track ? instrument : choice || kit));
+    const others = <T>(all: Record<number, T>): Record<number, T> => {
+      const { [track]: _, ...kept } = all;
+      return kept;
+    };
+    const { answers, decisions, asked, refused } = gp;
+    changeGp({
+      id: Symbol("gp"),
+      choices,
+      answers: others(answers),
+      decisions: others(decisions),
+      asked: others(asked),
+      refused: others(refused),
+      made: null,
+      saved: "",
+    });
+    set({ drumKit: kit });
+    say("");
+    problem("");
+  }
+
+  function answerGp(track: number, name: string, value: string | boolean) {
+    const { asked } = now.current.gp;
+    const each = asked[track]!;
+    changeGp({ asked: { ...asked, [track]: { ...each, values: { ...each.values, [name]: value } } } });
+  }
+
+  /** The conversion's arguments: the file's name, and what plays each track that isn't skipped, with
+   * every answer so far. */
+  function gpArgs() {
+    const { file, choices, answers } = now.current.gp;
+    const played = choices.flatMap((instrument, at) =>
+      instrument === SKIP ? [] : [[at, { instrument, ...answers[at] }]],
+    );
+    return { name: file!.name, choices: Object.fromEntries(played) };
+  }
+
+  /** Convert the song with the answers given so far, and show the tracks to choose another instrument
+   * for and the requests still open, or what was changed and the download. */
+  async function convertGp(event: SubmitEvent) {
+    event.preventDefault();
+    const { gp } = now.current;
+    const answers = { ...gp.answers };
+    for (const [at, { values }] of Object.entries(gp.asked)) {
+      answers[Number(at)] = remapAnswers(answers[Number(at)] ?? {}, gp.decisions[Number(at)]!, values);
+    }
+    changeGp({ answers });
+    problem("");
+    say("Converting the song");
+    const reply = await ask("gp_to_midi", gpArgs(), gp.file!.bytes, theGp);
+    if (failed(reply)) {
+      say("");
+      return;
+    }
+    const decisions: Page["gp"]["decisions"] = {};
+    const asked: Page["gp"]["asked"] = {};
+    for (const { track, requests } of reply.decisions) {
+      decisions[track] = requests;
+      asked[track] = await requestForms(requests, theGp);
+    }
+    const refused: Page["gp"]["refused"] = Object.fromEntries(
+      reply.refused.map(({ track, why }: { track: number; why: string }) => [track, why]),
+    );
+    const open = Object.values(decisions).flat().length;
+    const [first] = Object.keys(refused);
+    const made = open || first ? null : reply;
+    draw({ gp: { ...now.current.gp, decisions, asked, refused, made } });
+    say(
+      made
+        ? `Converted: ${count(reply.files, "MIDI file")}.`
+        : open
+          ? `${count(open, "question")} came up: answer below, then convert.`
+          : "",
+    );
+    if (first) {
+      problem(`${count(reply.refused.length, "track")} can't be played as chosen: choose another instrument below.`);
+    }
+    if (made || first) {
+      focus(made ? "#gp-get" : `#gp-track-${first}`);
+    }
+  }
+
+  async function downloadGp() {
+    const out = await ask("gp_to_midi", { ...gpArgs(), download: true }, now.current.gp.file!.bytes, theGp);
+    if (!(out instanceof Uint8Array)) {
+      if (!failed(out)) {
+        problem("The engine gave no file; start over.");
+      }
+      return;
+    }
+    changeGp({ saved: `Saved as ${save(out, "converted")}.` });
+  }
+
+  // Delete my file now, each tab's.
 
   function deleteFile() {
-    if (now.current.url) {
-      URL.revokeObjectURL(now.current.url);
-    }
-    const { reperform, remap } = now.current.chosen;
+    now.current.urls.forEach((url) => URL.revokeObjectURL(url));
+    const { file, gp, chosen } = now.current;
+    const { reperform, remap } = chosen;
     startOver({
       engine: engineState({}),
       saved: "",
       chosen: { reperform: { ...reperform, apart: false }, remap: { ...remap, apart: false } },
+      gp: gpAfresh(),
+      urls: [],
     });
-    letGo();
+    letGo('input[type="file"]');
     startEngine();
     // Starting again from step 1, as the dialog says, on the first tab.
     showTab("reperform");
     show("file");
     // Apart from the status, which the new engine's progress takes over, until a file is chosen.
-    set({ deleted: "Your file is deleted: the engine that held it has ended, and starts again." });
+    const [gone, them] = file && gp.file ? ["files are", "them"] : ["file is", "it"];
+    set({ deleted: `Your ${gone} deleted: the engine that held ${them} has ended, and starts again.` });
   }
 
   return {
@@ -989,6 +1158,11 @@ export function useManual() {
     answerRemap,
     remapSong,
     downloadRemap,
+    chooseGp,
+    chooseInstrument,
+    answerGp,
+    convertGp,
+    downloadGp,
     deleteFile,
   };
 }

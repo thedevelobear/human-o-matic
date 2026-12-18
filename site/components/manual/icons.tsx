@@ -56,7 +56,7 @@ const STICKS = (
   </>
 );
 
-export const TAB_ICONS: Record<"reperform" | "remap", ReactNode> = {
+export const TAB_ICONS: Record<"reperform" | "remap" | "guitarpro", ReactNode> = {
   reperform: (
     <Icon className="w-4 h-4 shrink-0" strokeWidth="2.3">
       {STICKS}
@@ -68,6 +68,13 @@ export const TAB_ICONS: Record<"reperform" | "remap", ReactNode> = {
       <line x1="3" y1="7" x2="21" y2="7" />
       <polyline points="7 13 3 17 7 21" />
       <line x1="21" y1="17" x2="3" y2="17" />
+    </Icon>
+  ),
+  guitarpro: (
+    <Icon className="w-4 h-4 shrink-0" strokeWidth="2.2" {...ROUND}>
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
     </Icon>
   ),
 };

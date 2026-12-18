@@ -4,6 +4,8 @@
 
 id = "odin-iii"
 name = "Odin III"
+# Guitar Pro's types of instrument that it is the first guess for.
+guess_for = ["electricGuitar", "steelGuitar"]
 
 # Its notes are written an octave above the pitch they sound.
 transpose = 12
