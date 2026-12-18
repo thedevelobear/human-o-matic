@@ -73,6 +73,7 @@ from human_o_matic.normalize.grid import (
     PENALTY_MS,
     Beats,
     Grid,
+    Snapped,
     ambiguous_request,
     applies,
     beat_windows,
@@ -93,6 +94,10 @@ OTHER_TUNING = (40, 45, 50, 55, 59, 64)
 lower at a time until the lowest reaches its lowest note. Its frets have no end."""
 THIRTY_SECOND = PPQ // 8
 """A note that ends this close to the next onset is closed up to it."""
+SIXTY_FOURTH = PPQ // 16
+SIXTY_FOURTHS_MS = 100.0
+"""What a 64th grid's error must save on the best of `normalize/grid.py`'s, summed over a beat, as
+its penalties are: more than a beat of 16ths played some 30 ms loose saves on a 64th's."""
 GRACE_SPAN = PPQ // 4
 """The longest a run of grace notes takes before its main: a longer run, such as 64ths, is notes."""
 LET_RING = SLUR_OVERLAP
@@ -122,6 +127,7 @@ NO_OVERTONE = (
 )
 ONE_DRUM = "Drums struck at once that Guitar Pro writes as one are one note, the louder"
 ONE_STEP = "Notes struck apart that snap to one step of the grid are struck at once"
+ON_32NDS = "Notes on a 64th grid are written on the 32nds nearest them"
 SHARED_STRING = "Notes struck at once that no string of their own reaches share a string"
 NO_SLIDE = "A legato slide into a note with no other note before it on its string is left out"
 DRUM_KIT = tuple(drum.midi for drum in blank().drums)
@@ -605,9 +611,9 @@ def _beats(
     log: Log,
 ) -> tuple[list[_Beat], DecisionRequest | None]:
     """A track's beats in one voice, their onsets on the grid and how long each lasts, and the
-    request for the beats whose grid is unclear. A beat played with onsets closer than a 32nd,
-    unless its grid is answered, has them on the 32nd's points, the earlier where one is halfway,
-    and isn't asked. Onsets that snap to one tick are one beat, and listed."""
+    request for the beats whose grid is unclear. A beat that a 64th grid fits better, unless its
+    grid is answered, has its onsets on the 32nd's points, the earlier where one is halfway, and
+    isn't asked, but listed. Onsets that snap to one tick are one beat, and listed."""
     if not hits:
         if grids:
             snap(np.zeros(0), np.zeros(0), beat_windows(signatures, 1), tempos, grids)
@@ -622,9 +628,11 @@ def _beats(
     windows = beat_windows(signatures, signatures.bar_start(signatures.bar_at(int(last)) + 2) + 1)
     ticks = tempos.ms_to_ticks(onset_ms)
     played = np.maximum(np.searchsorted(windows.starts, ticks, side="right") - 1, 0)
-    close = np.flatnonzero(np.diff(ticks) < THIRTY_SECOND)
-    fine = np.isin(played, played[np.concatenate([close, close + 1])]) & np.array(
-        [(int(windows.bars[at]), int(windows.numbers[at])) not in grids for at in played],
+    sixty_fourths = _sixty_fourths(
+        snap(ticks, onset_ms, windows, tempos, grids), ticks, onset_ms, tempos
+    )
+    fine = np.array(
+        [(int(windows.bars[at]), int(windows.numbers[at])) in sixty_fourths for at in played],
         dtype=bool,
     )
     snapped = snap(ticks[~fine], onset_ms[~fine], windows, tempos, grids)
@@ -642,7 +650,9 @@ def _beats(
         if onset_of[place] >= 0:
             tick = int(placed[onset_of[place]])
             by_tick.setdefault(tick, _Beat(start=tick, end=tick, hits=[])).hits.append(hit)
-            if onset_at.setdefault(tick, onset_of[place]) != onset_of[place]:
+            if fine[onset_of[place]]:
+                log.add(ON_32NDS, hit.row, signatures.bar_at(tick))
+            elif onset_at.setdefault(tick, onset_of[place]) != onset_of[place]:
                 log.add(ONE_STEP, hit.row, signatures.bar_at(tick))
     beats = sorted(by_tick.values(), key=lambda beat: beat.start)
     onsets = [beat.start for beat in beats]
@@ -678,6 +688,27 @@ def _beats(
             end = after
         beat.end = end
     return beats, ambiguous_request(snapped.beats)
+
+
+def _sixty_fourths(
+    snapped: Snapped, ticks: FloatArray, ms: FloatArray, tempos: TempoMap
+) -> set[tuple[int, int]]:
+    """The unanswered beats, by bar and place, that a 64th grid fits better than
+    `normalize/grid.py`'s, by its measure: each onset's error to its nearest point, summed, and a
+    penalty, `SIXTY_FOURTHS_MS`."""
+    errors = np.zeros(len(snapped.beats))
+    for at, number in enumerate(snapped.beat_of):
+        beat = snapped.beats[int(number)]
+        count = max((beat.end - beat.start) // SIXTY_FOURTH, 1)
+        step = (beat.end - beat.start) / count
+        point = beat.start + min(max(round((ticks[at] - beat.start) / step), 0), count) * step
+        errors[number] += abs(ms[at] - tempos.tick_to_ms(point))
+    return {
+        (beat.bar, beat.beat)
+        for number, beat in enumerate(snapped.beats)
+        if not beat.answered
+        and errors[number] + SIXTY_FOURTHS_MS < min(c for c in beat.costs if c is not None)
+    }
 
 
 def _end(tick: float, windows: Beats, struck: Mapping[int, list[int]], tempos: TempoMap) -> int:
