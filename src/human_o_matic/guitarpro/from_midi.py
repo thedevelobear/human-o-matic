@@ -121,6 +121,7 @@ NO_OVERTONE = (
 )
 ONE_DRUM = "Drums struck at once that Guitar Pro writes as one are one note, the louder"
 ONE_STEP = "Notes struck apart that snap to one step of the grid are struck at once"
+SHARED_STRING = "Notes struck at once that no string of their own reaches share a string"
 DRUM_KIT = tuple(drum.midi for drum in blank().drums)
 
 
@@ -291,8 +292,8 @@ class _Hit:
     """How loud, as `DYNAMICS` counts it, or None where its velocity plays a technique."""
     beat: dict[str, object] = field(default_factory=dict[str, object])
     """The techniques of its beat."""
-    string: int | None = None
-    """The string its key chooses, from 0, the lowest."""
+    strings: frozenset[int] = frozenset()
+    """The strings its chord's keys choose, from 0, the lowest, one of them its own."""
     joins: Joins | None = None
     """What it asks of the note before it on its string: a hammer-on or pull-off, a legato slide
     or a shift slide into it."""
@@ -422,9 +423,8 @@ def _pitched(index: int, row: Row, log: Log, signatures: TimeSignatureMap) -> li
         techniques: list[ReadAs] = []
         if guitar is not None:
             fields["midi"] = note.pitch - guitar.transpose
-            number = numbers[place]
-            if number is not None and number <= len(_tuning(row)):
-                hit.string = len(_tuning(row)) - number
+            count = len(_tuning(row))
+            hit.strings = frozenset(count - number for number in numbers[place] if number <= count)
             if note.velocity <= guitar.softest:
                 hit.level = DYNAMICS["PPP"]
             techniques = [guitar.read[key] for key in held[place]]
@@ -456,7 +456,7 @@ def _pitched(index: int, row: Row, log: Log, signatures: TimeSignatureMap) -> li
         if "power chord" in techniques:
             log.add(POWER_CHORD, index, bar)
             fifth = hit.note.model_copy(update={"midi": hit.note.midi + 7})
-            hits.append(replace(hit, note=fifth, string=None, beat=dict(hit.beat)))
+            hits.append(replace(hit, note=fifth, strings=frozenset(), beat=dict(hit.beat)))
     return hits
 
 
@@ -492,27 +492,26 @@ def _held(keys: list[midi.Note], notes: list[midi.Note]) -> list[list[int]]:
 
 def _numbers(
     keys: list[midi.Note], notes: list[midi.Note], guitar: Guitar, early: int
-) -> list[int | None]:
-    """The string each note's key chooses, as the guitar counts them from 1, the highest. A key is
-    pressed at its note's tick or just before, and goes with the first notes struck after it. A
-    chord's keys go with its notes in order, from the lowest."""
+) -> list[tuple[int, ...]]:
+    """The strings each note's chord's keys choose, as the guitar counts them from 1, the highest.
+    A key is pressed at its note's tick or just before, and goes with the first notes struck after
+    it. A chord's keys are its notes' only when there is one for each, in an order `_fingered`
+    chooses."""
     keys = sorted(keys, key=lambda key: key.start)
     starts = [key.start for key in keys]
     chords: defaultdict[int, list[int]] = defaultdict(list)
     for place, note in enumerate(notes):
         chords[note.start].append(place)
-    numbers: list[int | None] = [None] * len(notes)
+    numbers: list[tuple[int, ...]] = [()] * len(notes)
     used = 0
     for at, chord in sorted(chords.items()):
         first = max(bisect_right(starts, at - early), used)
         used = max(bisect_right(starts, at), used)
         pressed = keys[first:used]
-        chosen = sorted({guitar.strings.index(key.pitch) + 1 for key in pressed}, reverse=True)
+        chosen = tuple(sorted({guitar.strings.index(key.pitch) + 1 for key in pressed}))
         if len(chosen) == len(chord):
-            for place, number in zip(
-                sorted(chord, key=lambda p: notes[p].pitch), chosen, strict=True
-            ):
-                numbers[place] = number
+            for place in chord:
+                numbers[place] = chosen
     return numbers
 
 
@@ -819,12 +818,10 @@ class _UnreachableError(ValueError):
         self.row = hit.row
 
 
-OVERTONES = tuple(
-    (round(12 * math.log2(partial)), round(12 * math.log2(partial / (partial - 1)), 1))
-    for partial in range(2, 9)
-)
-"""How far above its string each overtone from the second sounds, and the place on the string
-nearest the nut where it is played."""
+OVERTONES = ((12, 12.0), (19, 7.0), (24, 5.0), (28, 4.0), (31, 3.2), (34, 5.8), (36, 2.4))
+"""How far above its string each overtone from the second to the eighth sounds, and the place on
+the string Guitar Pro's files play it at, from section 4 of the plan, where `harmonic_pitch` hears
+it."""
 
 type _Option = tuple[int, int, float | None]
 """A string, a fret, and for a natural harmonic its place."""
@@ -847,7 +844,7 @@ def _options(hit: _Hit, tuning: Tuning, top: int) -> list[_Option]:
         ]
     else:
         found = [(s, pitch - o, None) for s, o in enumerate(tuning) if 0 <= pitch - o <= top]
-    keyed = [option for option in found if option[0] == hit.string]
+    keyed = [option for option in found if option[0] in hit.strings]
     return keyed or found[:1] if _natural(hit.note) else keyed or found
 
 
@@ -871,7 +868,9 @@ def _place(
             for hit, found in zip(chord.hits, options, strict=True):
                 if not found:
                     raise _UnreachableError(hit, bar)
-            chosen, hand = _fingered(chord.hits, options, len(tuning), hand)
+            chosen, hand, shared = _fingered(chord.hits, options, hand)
+            if shared:
+                log.add(SHARED_STRING, chord.hits[0].row, bar)
             chord.notes = [
                 hit.note.model_copy(
                     update={"midi": tuning[string] + fret, "string": string, "fret": fret}
@@ -882,30 +881,47 @@ def _place(
 
 
 def _fingered(
-    chord: list[_Hit], options: list[list[_Option]], strings: int, hand: float
-) -> tuple[list[_Option], float]:
-    """Each note's option, and where the hand is after them."""
+    chord: list[_Hit], options: list[list[_Option]], hand: float
+) -> tuple[list[_Option], float, bool]:
+    """Each note's option, where the hand is after them, and whether some share a string: as few
+    as can, each where the hand is nearest. The others are on strings of their own, in the order
+    of their pitches unless keys choose every one, then within a four-fret stretch, moving the hand
+    least, on the lowest frets and strings."""
     order = sorted(range(len(chord)), key=lambda place: chord[place].note.midi)
-    best: tuple[tuple[object, ...], list[_Option]] | None = None
-    for used in combinations(range(strings), len(chord)):
-        found: dict[int, _Option] = {}
-        for place, string in zip(order, used, strict=True):
-            option = next((each for each in options[place] if each[0] == string), None)
-            if option is None:
-                break
-            found[place] = option
-        else:
-            chosen = [found[place] for place in range(len(chord))]
-            score = (*_reach(chosen, hand), sum(fret for _, fret, _ in chosen), used)
-            if best is None or score < best[0]:
-                best = score, chosen
-    if best is None:
-        # More notes than strings, or keys out of order: each note where the hand is nearest.
-        chosen = [min(found, key=lambda each: (abs(each[1] - hand), each)) for found in options]
-    else:
-        chosen = best[1]
-    fretted = [fret for _, fret, place in chosen if fret and place is None]
-    return chosen, sum(fretted) / len(fretted) if fretted else hand
+    crossed = all(hit.strings for hit in chord)
+    for count in range(len(chord)):
+        best: tuple[tuple[object, ...], list[_Option]] | None = None
+        for aside in combinations(order, count):
+            rest = [place for place in order if place not in aside]
+            for own in _own(rest, options, crossed):
+                for place in aside:
+                    own[place] = min(options[place], key=lambda each: (abs(each[1] - hand), each))
+                chosen = [own[place] for place in range(len(chord))]
+                strings = tuple(sorted(string for string, _, _ in chosen))
+                score = (*_reach(chosen, hand), sum(fret for _, fret, _ in chosen), strings)
+                if best is None or score < best[0]:
+                    best = score, chosen
+        if best is not None:
+            fretted = [fret for _, fret, place in best[1] if fret and place is None]
+            return best[1], sum(fretted) / len(fretted) if fretted else hand, count > 0
+    raise AssertionError("a chord of one note has a string of its own")
+
+
+def _own(
+    places: list[int], options: list[list[_Option]], crossed: bool
+) -> Iterable[dict[int, _Option]]:
+    """Each way to give the notes at `places`, in the order of their pitches, strings of their
+    own: each on a higher string than the one before unless `crossed`."""
+    if not places:
+        yield {}
+        return
+    *before, last = places
+    for found in _own(before, options, crossed):
+        below = max((found[place][0] for place in before), default=-1)
+        taken = {found[place][0] for place in before}
+        for option in options[last]:
+            if option[0] not in taken and (crossed or option[0] > below):
+                yield found | {last: option}
 
 
 def _reach(chosen: Iterable[_Option], hand: float) -> tuple[bool, float, float]:

@@ -2,6 +2,7 @@
 `docs/plans/2026-12-17-guitar-pro.md`, the rules of its section 5, and a song taken from `.gp` to
 Odin III's MIDI and back. Times are in quarter notes, and ticks are counted at 960 to a quarter."""
 
+from collections import defaultdict
 from collections.abc import Sequence
 from fractions import Fraction
 from typing import Any, Literal
@@ -22,6 +23,7 @@ from human_o_matic.guitarpro.from_midi import (
     ONE_DRUM,
     ONE_STEP,
     POWER_CHORD,
+    SHARED_STRING,
     Made,
     Row,
     Strings,
@@ -533,6 +535,50 @@ def test_notes_closer_than_a_32nd_snap_to_32nds_and_those_that_meet_are_listed()
     assert listed(out) == [(ONE_STEP, (0,))]
 
 
+# Strings and frets
+
+
+def test_notes_share_a_string_only_where_they_must_and_it_is_listed() -> None:
+    """On a four-string bass, three notes under the second string's are on the lowest, and the
+    fourth has a string of its own. Seven notes on six strings share one."""
+    low = Strings(tuning=bass().tunings["4str E Standard"])
+    out = from_midi(
+        [Row(name="Bass", song=midi((28, 0, 1), (29, 0, 1), (30, 0, 1), (50, 0, 1)), played=low)],
+        120,
+    )
+    assert out.song is not None
+    assert [(n.string, n.fret) for n in notes(out.song)] == [(0, 0), (0, 1), (0, 2), (3, 7)]
+    assert listed(out) == [(SHARED_STRING, (0,))]
+    chord = [(pitch, 0, 1) for pitch in (48, 52, 55, 60, 64, 67, 72)]
+    out = from_midi([Row(name="Keys", song=midi(*chord), played="other")], 120)
+    assert out.song is not None
+    strings = [n.string for n in notes(out.song)]
+    assert len(strings) - len(set(strings)) == 1
+    assert listed(out) == [(SHARED_STRING, (0,))]
+
+
+@pytest.mark.parametrize(
+    ("place", "fret"), [(2.4, 2), (3.2, 3), (4, 4), (5, 5), (5.8, 6), (7, 7), (12, 12)]
+)
+def test_a_natural_harmonic_comes_back_at_the_place_guitar_pro_writes(
+    place: float, fret: int
+) -> None:
+    harmonic = gp_note(2, fret, harmonic=True, harmonic_type="Natural", harmonic_fret=place)
+    out = through(guitar_song(gp_beat("Whole", harmonic)), ODIN, ON_ODIN)
+    assert out.song is not None
+    (note,) = notes(out.song)
+    assert (note.string, note.fret, note.harmonic_fret, note.midi) == (2, fret, place, 50 + fret)
+
+
+def test_a_chord_s_string_keys_go_with_its_notes_nearest_the_hand() -> None:
+    """D on the lowest string and A open on the next are keyed alike, crossed or not."""
+    chord = (62, 1, 2), (57, 1, 2), (103, 1, 2), (104, 1, 2)
+    alone = made(odin(*chord))
+    assert [(n.midi, n.string, n.fret) for n in notes(alone)] == [(45, 0, 5), (50, 1, 5)]
+    after = made(odin((62, 0, 0.5), (103, 0, 0.5), *chord))
+    assert [(n.midi, n.string, n.fret) for n in notes(after)][1:] == [(45, 1, 0), (50, 0, 10)]
+
+
 # Odin III's keys
 
 
@@ -697,7 +743,7 @@ def _alone(size: int, fret: int, after_rest: bool) -> list[tuple[Technique, Tech
 @st.composite
 def odin_songs(draw: st.DrawFn) -> tuple[Song, Song]:
     """A song of one track that Odin III plays, in one of its tunings, with notes on the 16th or
-    the triplet grid and chords in the order of their strings, and the song it comes back as."""
+    the triplet grid and chords on strings in any order, and the song it comes back as."""
     tuning = draw(st.sampled_from(sorted(ODIN.tunings.values())))
     reach = [(s, f) for s in range(len(tuning)) for f in range(25) if 24 <= tuning[s] + f <= 88]
     sent: list[list[Beat]] = []
@@ -763,7 +809,8 @@ def odin_songs(draw: st.DrawFn) -> tuple[Song, Song]:
                         for s in sorted(strings)
                     ]
                     pitches = [tuning[s] + f for s, f in chord]
-                    assume(pitches == sorted(set(pitches)))
+                    # Two strings on one pitch are one note (UNISON).
+                    assume(len(set(pitches)) == len(pitches))
                     techniques = draw(st.sampled_from(ANY))
                 dynamic = {"dynamic": draw(st.sampled_from(DYNAMIC_NAMES))}
                 marks = [draw(st.sampled_from(MARKS)) for _ in chord]
@@ -835,13 +882,30 @@ def sounds(song: Song) -> list[Sound]:
     return [tuple(sound) for sound in found]  # type: ignore[misc]
 
 
+type Heard = tuple[list[tuple[int, int, int, dict[str, Any]]], dict[int, list[int]]]
+
+
+def heard(song: Song) -> Heard:
+    """Each sound's start, end, pitch and techniques, and the strings struck at each tick. Where a
+    chord's string keys fit its notes in more than one order, the order nearest the hand is taken,
+    so only the strings are kept, not which note is on each (ADR 0198)."""
+    tuning = song.tracks[0].staves[0].tuning
+    found = sorted(sounds(song), key=lambda sound: (sound[0], sound[2]))
+    strings: defaultdict[int, list[int]] = defaultdict(list)
+    for start, _, pitch, string, fret, _ in found:
+        assert tuning[string] + fret == pitch
+        strings[start].append(string)
+    kept = [(start, end, pitch, techniques) for start, end, pitch, _, _, techniques in found]
+    return kept, {start: sorted(each) for start, each in strings.items()}
+
+
 def played(song: Song) -> list[tuple[int, int, int, int]]:
     """The notes Odin III is sent for a song: keys, strings and the notes played, as each pitch,
-    start, end and velocity."""
-    return [
-        (n.pitch, n.start, n.end, n.velocity)
-        for n in parse_midi(to_midi(song, {0: ODIN}).files[0]).notes
-    ]
+    start, end and velocity, in order of start and pitch."""
+    found = parse_midi(to_midi(song, {0: ODIN}).files[0]).notes
+    return sorted(
+        ((n.pitch, n.start, n.end, n.velocity) for n in found), key=lambda n: n[1:2] + n[:1]
+    )
 
 
 @given(songs=odin_songs())
@@ -857,7 +921,7 @@ def test_a_song_taken_to_odin_iii_and_back_keeps_its_notes_and_techniques(
     )
     out = from_midi([row], sent.tempos[0].bpm)
     assert out.song is not None, (out.decisions, out.refused)
-    assert sounds(out.song) == sounds(back)
+    assert heard(out.song) == heard(back)
     assert played(out.song) == played(back)
     assert len(out.song.master_bars) == len(sent.master_bars)
     assert read_gp(write_gp(out.song))[0] == out.song
