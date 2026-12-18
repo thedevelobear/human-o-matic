@@ -38,6 +38,7 @@ from human_o_matic.guitarpro.to_midi import DRUMS_KIT, NOTE_VALUES, UNISON, Drum
 from human_o_matic.maps.loader import find_kit
 from human_o_matic.midi.io import MidiSong, parse_midi
 from human_o_matic.normalize.answers import AnswerError
+from human_o_matic.normalize.grid import Grid
 from midi_files import build, off, on, signature
 from midi_files import track as midi_track
 
@@ -222,7 +223,11 @@ def test_unclear_beats_are_asked_and_the_answer_places_them() -> None:
     out = from_midi([row], 120)
     assert out.song is None
     assert [request.kind for request in out.decisions[0]] == ["ambiguous_bars"]
-    for grid, at in (("16th", Fraction(1, 4)), ("8th_triplet", Fraction(1, 3))):
+    answers: list[tuple[Grid, Fraction]] = [
+        ("16th", Fraction(1, 4)),
+        ("8th_triplet", Fraction(1, 3)),
+    ]
+    for grid, at in answers:
         answered = Row(name="Drums", song=row.song, played=GP_KIT, grids={(0, 0): grid})
         assert [beat[1] for beat in written(made(answered)) if beat[3]] == [0, at]
     with pytest.raises(AnswerError):
@@ -298,7 +303,7 @@ def test_a_chord_s_notes_are_on_strings_of_their_own_within_four_frets() -> None
         (5, 3),
     ]
     stretched = [(pitch + 12, 0, 1) for pitch in (45, 52, 57)]
-    frets = [n.fret for n in notes(made(odin(*stretched)))]
+    frets = [n.fret or 0 for n in notes(made(odin(*stretched)))]
     assert max(frets) - min(frets) <= 3
 
 
@@ -653,8 +658,8 @@ def sounds(song: Song) -> list[Sound]:
                 } | {name: getattr(beat, name) for name in BEAT_TECHNIQUES if getattr(beat, name)}
                 if n.bend is not None:
                     techniques["bend"] = (
-                        round(n.bend.origin_value / 50),
-                        round(n.bend.destination_value / 50),
+                        round((n.bend.origin_value or 0) / 50),
+                        round((n.bend.destination_value or 0) / 50),
                     )
                 held[n.string or 0] = len(found)
                 found.append([at, at + ticks, n.midi, n.string, n.fret, techniques])
