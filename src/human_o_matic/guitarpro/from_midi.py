@@ -650,9 +650,9 @@ def _beats(
         for hit in beat.hits:
             if after is not None and hit.end - after > LET_RING:
                 hit.note = hit.note.model_copy(update={"let_ring": True})
-        end = _end(max(hit.end for hit in beat.hits), windows, struck, tempos)
-        end = max(end, beat.start + THIRTY_SECOND)
-        if after is not None and end >= after - THIRTY_SECOND:
+        ends = max(hit.end for hit in beat.hits)
+        end = max(_end(ends, windows, struck, tempos), beat.start + THIRTY_SECOND)
+        if after is not None and max(end, ends) >= after - THIRTY_SECOND:
             end = after
         beat.end = end
     return beats, ambiguous_request(snapped.beats)

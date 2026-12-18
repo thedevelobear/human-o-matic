@@ -317,6 +317,12 @@ def test_other_lengths_snap_close_up_to_the_next_note_and_tie_over_bar_lines() -
     assert ties == [(False, False)] * 3 + [(True, False), (False, True)] * 2
 
 
+def test_a_note_is_closed_up_from_where_it_ends_before_its_end_snaps() -> None:
+    """It ends a 32nd before the next triplet, which is nearer a 16th triplet than the next."""
+    song = made(odin((64, 0, 200 / 960), (66, 1 / 3, 2 / 3), (67, 2 / 3, 1)))
+    assert [beat[2] for beat in written(song)][:3] == [Fraction(1, 3)] * 3
+
+
 def test_a_track_is_one_voice_and_a_note_held_past_the_next_rings() -> None:
     song = made(odin((64, 0, 3), (69, 1, 2), (71, 2, 2.2)))
     assert written(song)[:3] == [
