@@ -12,9 +12,10 @@ transpose = 12
 # Below these notes are the keyswitches, and above them the keys that choose a string.
 lowest = 36
 highest = 100
-# A softer note plays a mute, and a louder one a pinch harmonic.
+# A softer note plays a mute, a dead one up to `dead`, and a louder one a pinch harmonic.
 softest = 35
 loudest = 126
+dead = 14
 # A natural harmonic sounds this far above its note.
 natural_harmonic_above = 12
 # The key of each string, from the highest string to the lowest.
@@ -47,3 +48,65 @@ slide_in_from_above = [2, 6]
 slide_in_from_below = [3, 7]
 slide_out_down = [1, 5]
 slide_out_up = [0, 4]
+
+# Its tunings, as its menu names them: each string's open pitch as Guitar Pro holds it, from the
+# lowest, where its notes are `transpose` above. The plug-in shows the names alone, so the pitches
+# are worked out from them by standard intervals. Those marked unverified are guesses, to be checked
+# at M10's gate: a string's lowest note is found by holding its key. "Double Drop" is read as on a
+# six-string, the lowest and the highest strings a whole tone down, and a drop below D as every
+# string lowered with the lowest.
+[tunings]
+"8str F# Standard" = [30, 35, 40, 45, 50, 55, 59, 64]
+"8str Double Drop E" = [28, 35, 40, 45, 50, 55, 59, 62]  # unverified
+"8str Double Drop D" = [26, 33, 38, 43, 48, 53, 57, 60]  # unverified
+"8str Double Drop C" = [24, 31, 36, 41, 46, 51, 55, 58]  # unverified
+"7str B Standard" = [35, 40, 45, 50, 55, 59, 64]
+"7str Drop A" = [33, 40, 45, 50, 55, 59, 64]
+"7str Drop G" = [31, 38, 43, 48, 53, 57, 62]  # unverified
+"7str Drop F" = [29, 36, 41, 46, 51, 55, 60]  # unverified
+"6str E Standard" = [40, 45, 50, 55, 59, 64]
+"6str Drop D" = [38, 45, 50, 55, 59, 64]
+"6str Drop C" = [36, 43, 48, 53, 57, 62]  # unverified
+"6str Drop B" = [35, 42, 47, 52, 56, 61]  # unverified
+
+# What each keyswitch is read back as: its technique in Guitar Pro, or the nearest one. Every mute
+# depth is a palm mute, and its stroke is kept only when it is up, since 28 is held under palm mutes
+# with no stroke. A feedback harmonic is a pinch harmonic, a pull-off is a hammer-on, which Guitar
+# Pro tells apart by the pitches, and 24, picking, is nothing to write.
+[read]
+0 = "slide out up"
+1 = "slide out down"
+2 = "slide in from above"
+3 = "slide in from below"
+4 = "slide out up"
+5 = "slide out down"
+6 = "slide in from above"
+7 = "slide in from below"
+8 = "power chord"
+9 = "pop"
+10 = "dead note"
+11 = "slap"
+12 = "palm mute"
+13 = "hammer-on"
+14 = "hammer-on"
+15 = "palm mute up"
+16 = "bend fast"
+17 = "bend slow"
+18 = "legato slide"
+19 = "pick scrape"
+20 = "tremolo"
+21 = "natural harmonic"
+22 = "pinch harmonic"
+23 = "pinch harmonic"
+24 = "plain"
+25 = "stroke down"
+26 = "stroke up"
+27 = "palm mute"
+28 = "palm mute"
+29 = "palm mute up"
+30 = "palm mute"
+31 = "palm mute"
+32 = "palm mute up"
+33 = "dead note"
+34 = "dead note down"
+35 = "dead note up"
