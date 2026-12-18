@@ -7,6 +7,7 @@ import time
 from collections import defaultdict
 from collections.abc import Sequence
 from fractions import Fraction
+from itertools import permutations
 from pathlib import Path
 from typing import Any, Literal
 
@@ -1060,12 +1061,14 @@ def parts(
     tuning: tuple[int, ...],
     bars: int,
     length: int,
-    graces: bool,
+    bpm: int,
 ) -> tuple[list[list[Beat]], list[list[Beat]]]:
     """A track's bars of `length` 16ths, as sent and as they come back: rests, chords on strings
-    in any order, notes alone with what they can be written with, slurs, ties, and, where
-    `graces`, two or three grace notes before a chord."""
+    in any order, some brushed, notes alone with what they can be written with, slurs between
+    notes or chords, ties, and from 90 BPM two or three grace notes or chords before a chord."""
     keyed = kind == "guitar"
+    # Two grace notes are 64ths, under 45 ms apart from 84 BPM.
+    graces = bpm >= 90
     reach = [
         (s, f)
         for s in range(len(tuning))
@@ -1074,8 +1077,8 @@ def parts(
     ]
     sent: list[list[Beat]] = []
     back: list[list[Beat]] = []
-    slur: tuple[int, int, dict[str, Any]] | None = None
-    """The string and fret of a note slurred or slid into the next, and what the next takes."""
+    slur: tuple[list[tuple[int, int]], dict[str, Any]] | None = None
+    """The strings and frets of notes slurred or slid into the next beat's, and what those take."""
     tied: tuple[int, int] | None = None
     """The bar and place of a beat with no technique that the next may be tied to."""
     rest = True
@@ -1090,6 +1093,41 @@ def parts(
             Note(midi=tuning[s] + f, string=s, fret=f).model_copy(update=on) for s, f in chord
         )
         return Beat(rhythm=rhythm, notes=played).model_copy(update=fields)
+
+    def struck(count: int) -> list[tuple[int, int]]:
+        """A chord of `count` notes, each on a string of its own and a pitch of its own."""
+        strings = draw(
+            st.lists(
+                st.sampled_from(range(len(tuning))), min_size=count, max_size=count, unique=True
+            )
+        )
+        chord = [(s, draw(st.sampled_from([f for t, f in reach if t == s]))) for s in strings]
+        # Two strings on one pitch are one note (UNISON).
+        assume(len({tuning[s] + f for s, f in chord}) == len(chord))
+        return chord
+
+    def one_way(chord: Sequence[tuple[int, int]]) -> bool:
+        """Whether a chord's notes fit its strings in one way only, so its keys pair with them."""
+        pitches = [tuning[s] + f for s, f in chord]
+        fits = [
+            order
+            for order in permutations(s for s, _ in chord)
+            if all(0 <= p - tuning[s] <= 24 for p, s in zip(pitches, order, strict=True))
+        ]
+        return len(fits) == 1
+
+    def brushes(chord: Sequence[tuple[int, int]], size: int) -> list[dict[str, Any]]:
+        """How a chord can be brushed and come back so: where its notes rise with its strings,
+        `to_midi.py` spreads them over a quarter of the beat, more than half a 32nd, and each
+        comes under 45 ms after the one before."""
+        count = len(chord)
+        pitches = [tuning[s] + f for s, f in sorted(chord)]
+        if count < 2 or size == 0 or pitches != sorted(pitches):
+            return [{}]
+        spread = 240 * size / (4 * count)
+        if spread < 64 or spread / (count - 1) * 62.5 / bpm >= 44:
+            return [{}]
+        return [{}, {"brush": "Down"}, {"brush": "Up"}]
 
     def add(beat: tuple[Beat, Beat]) -> None:
         for beats, each in zip((sent, back), beat, strict=True):
@@ -1127,15 +1165,25 @@ def parts(
                 kind_of = draw(st.sampled_from(kinds))
                 was = tied
                 tied = None
+                brush: dict[str, Any] = {}
                 techniques: tuple[Technique, Technique]
                 if slur is not None:
-                    string, fret, then = slur
-                    frets = [f for s, f in reach if s == string and f != fret]
-                    chord, techniques, slur = (
-                        [(string, draw(st.sampled_from(frets)))],
-                        ((then, {}), (then, {})),
-                        None,
-                    )
+                    before, then = slur
+                    chord = [
+                        (s, draw(st.sampled_from([f for t, f in reach if t == s and f != fret])))
+                        for s, fret in before
+                    ]
+                    pitches = {tuning[s] + f for s, f in chord}
+                    origins = {tuning[s] + f for s, f in before}
+                    # A slur's origin is held into it, so a pitch of each would sound twice.
+                    assume(len(pitches) == len(chord) and not pitches & origins and one_way(chord))
+                    # A chord hammered up on one string and pulled down on another asks for two
+                    # keys.
+                    ways = {f > fret for (_, f), (_, fret) in zip(chord, before, strict=True)}
+                    assume("hopo_destination" not in then or len(ways) == 1)
+                    # Brushed where it can be, as few lengths and tempos let it.
+                    brush = draw(st.sampled_from(brushes(chord, size)[-2:]))
+                    techniques, slur = ((then, brush), (then, brush)), None
                 elif kind_of == "tie" and was is not None:
                     at, place = was
                     for beats in (sent, back):
@@ -1156,9 +1204,11 @@ def parts(
                 elif kind_of in ("rest", "tie"):
                     chord, techniques = [], (NONE, NONE)
                 elif kind_of == "slur":
-                    chord = [draw(st.sampled_from(reach))]
-                    first, then = draw(st.sampled_from(SLURS))
-                    techniques, slur = ((first, {}), (first, {})), (*chord[0], then)
+                    chord = struck(draw(st.integers(1, 3)))
+                    assume(one_way(chord))
+                    # A chord shifted into is keyed by the way each note goes, so only one note.
+                    first, then = draw(st.sampled_from(SLURS if len(chord) == 1 else SLURS[:2]))
+                    techniques, slur = ((first, {}), (first, {})), (chord, then)
                 elif kind_of == "alone":
                     chord = [draw(st.sampled_from(reach))]
                     techniques = draw(st.sampled_from(_alone(size, chord[0][1], rest, keyed)))
@@ -1170,30 +1220,23 @@ def parts(
                         )
                         techniques = natural, natural
                 else:
-                    count = draw(st.integers(1, 3))
-                    strings = draw(
-                        st.lists(
-                            st.sampled_from(range(len(tuning))),
-                            min_size=count,
-                            max_size=count,
-                            unique=True,
-                        )
-                    )
-                    chord = [
-                        (s, draw(st.sampled_from([f for t, f in reach if t == s]))) for s in strings
-                    ]
-                    # Two strings on one pitch are one note (UNISON).
-                    assume(len({tuning[s] + f for s, f in chord}) == len(chord))
+                    chord = struck(draw(st.integers(1, 3)))
                     techniques = draw(st.sampled_from(ANY)) if keyed else (NONE, NONE)
-                    if graces and room and draw(st.booleans()):
+                    brush = draw(st.sampled_from(brushes(chord, size)))
+                    if brush:
+                        into = [{}, *({"slide": way} for way in (16, 32) if keyed and rest)]
+                        slid = draw(st.sampled_from(into))
+                        techniques = (slid, brush), (slid, brush)
+                    elif graces and room and draw(st.booleans()):
                         for _ in range(draw(st.integers(2, 3))):
-                            grace, _ = marked(GRACE, [draw(st.sampled_from(reach))], (NONE, NONE))
+                            grace, _ = marked(GRACE, struck(draw(st.integers(1, 2))), (NONE, NONE))
                             grace = grace.model_copy(update={"grace_notes": "BeforeBeat"})
                             add((grace, grace))
                 add(marked(rhythm, chord, techniques))
                 rest = not chord
-                room = bool(chord) and techniques[0] == NONE and size > 0
-                if chord and techniques[0] == NONE and slur is None:
+                plain = techniques[0] == NONE and not brush
+                room = bool(chord) and plain and size > 0
+                if chord and plain and slur is None:
                     tied = (len(sent) - 1, len(sent[-1]) - 1)
     assume(slur is None)
     return sent, back
@@ -1212,8 +1255,7 @@ def songs(draw: st.DrawFn) -> tuple[Song, Song]:
         draw(st.lists(st.sampled_from(list(INSTRUMENTS)), min_size=1, max_size=3))
     ):
         tuning = draw(st.sampled_from(TUNINGS[kind]))
-        # Two grace notes are 64ths, under 45 ms apart from 84 BPM.
-        there, again = draw(parts(kind, tuning, bars, 4 * meter[0], bpm >= 90))
+        there, again = draw(parts(kind, tuning, bars, 4 * meter[0], bpm))
         for tracks, voices in ((sent, there), (back, again)):
             staff = Staff(
                 tuning=tuning, bars=tuple(Bar(voices=(tuple(v), None, None, None)) for v in voices)
@@ -1322,10 +1364,22 @@ def played(song: Song) -> list[list[tuple[int, int, int, int]]]:
 def test_a_song_taken_to_midi_and_back_keeps_its_notes_and_techniques(
     songs: tuple[Song, Song],
 ) -> None:
-    """Not drawn: drums, whose lengths and kits have tests of their own; a single grace note, a
-    32nd note once played; techniques on a tied note or before grace notes, which move with the
-    note's end; let ring, brushes, trills, staccato and hairpins, which come back as what is
-    played; and slurs, slides and the keys' techniques on plain rows, which have no keys."""
+    """Not drawn, and why:
+    - drums, whose lengths and kits have tests of their own;
+    - a lone grace note, a 32nd note once played. Grace notes are two or three notes, or chords
+      of two, from 90 BPM, before a chord with no technique after a note of one plain value with
+      none, as after a tie, a triplet or a rest the note before may come back too short for them;
+    - a technique on a tied note or just before grace notes, which moves with the note's end, and
+      a bend or vibrato but on a note alone of a quarter or more, as the wheel needs the time;
+    - a slurred chord whose keys fit its notes more than one way, which comes back paired as the
+      hand chooses, one hammered up on a string and pulled down on another, or shifted into, which
+      ask for keys by the way each note goes, and one onto a pitch its origin holds, which MIDI
+      can't sound twice;
+    - a brush that comes back as notes, where its notes don't rise with its strings, spread over
+      less than half a 32nd or come 45 ms apart or more, and a brushed chord with a technique but
+      a slide in or a slur into it;
+    - let ring, trills, staccato and hairpins, which come back as what is played;
+    - slurs, slides and the keys' techniques on plain rows, which have no keys."""
     sent, back = songs
     files = to_midi(sent, choices(sent)).files
     rows: list[Row] = []
