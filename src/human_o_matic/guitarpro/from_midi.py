@@ -714,10 +714,18 @@ def _graces(hits: list[_Hit], ms: FloatArray, tempos: TempoMap, *, drums: bool) 
     ]
 
 
+def _sounding(hit: _Hit, chord: Iterable[_Hit]) -> bool:
+    """Whether a chord's notes still sound as `hit` is struck, and for a slurred one past its
+    middle: `to_midi.py` holds a slur's origin at most halfway into it, and a chord's notes to its
+    end."""
+    middle = (hit.start + hit.end) / 2 if hit.joins else hit.start + 1
+    return all(other.end > middle for other in chord)
+
+
 def _grace_beats(graces: list[_Hit], tempos: TempoMap, *, drums: bool) -> list[_Beat]:
     """The grace notes before one beat, a beat for each set struck at once: within the limb window
     of the first, each on a drum or pitch of its own, and for a note while those before it still
-    sound and with no slur into it."""
+    sound."""
     found: list[_Beat] = []
     for hit in sorted(graces, key=lambda hit: (hit.start, hit.note.midi)):
         chord = found[-1].hits if found else []
@@ -726,7 +734,7 @@ def _grace_beats(graces: list[_Hit], tempos: TempoMap, *, drums: bool) -> list[_
             and tempos.tick_to_ms(hit.start) - tempos.tick_to_ms(chord[0].start)
             < _window(chord[0], tempos)
             and all(other.note.midi != hit.note.midi for other in chord)
-            and (drums or (hit.joins is None and all(o.end > hit.start + 1 for o in chord)))
+            and (drums or _sounding(hit, chord))
         ):
             found.append(_Beat(start=round(hit.start), end=round(hit.end), hits=[]))
         found[-1].hits.append(hit)
@@ -744,7 +752,8 @@ def _onsets(
     """Each hit's onset, -1 for a grace, and each onset's time in milliseconds: the mean of hits
     on different drums or pitches within the limb window of the first. A chord strummed so that
     each note comes under `GRACE_MS` after the one before, while those before still sound, is
-    one onset at its first note, brushed up or down."""
+    one onset at its first note, brushed up or down. A slurred note is in it while none of them is
+    the note it is slurred from."""
     onset_of = [-1] * len(hits)
     times: list[float] = []
     group: list[int] = []
@@ -775,9 +784,8 @@ def _onsets(
             )
             strummed = (
                 not drums
-                and hit.joins is None
                 and at - before < GRACE_MS
-                and all(hits[o].end > hit.start for o in group)
+                and _sounding(hit, (hits[o] for o in group))
             )
             if not ((near or strummed) and not (same and at - first >= UNISON_MS)):
                 close()

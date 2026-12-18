@@ -612,6 +612,67 @@ def test_a_strummed_chord_is_a_brush() -> None:
         assert (beat.brush, [n.midi for n in beat.notes]) == (way, [40, 45, 50])
 
 
+def joined(song: Song) -> list[tuple[str | None, str | None, list[tuple[object, ...]]]]:
+    """Each beat with notes: its brush, whether it is a grace, and each note's string, fret, slide
+    and slur."""
+    return [
+        (
+            b.brush,
+            b.grace_notes,
+            [(n.string, n.fret, n.slide, n.hopo_origin, n.hopo_destination) for n in b.notes],
+        )
+        for b in voice(song)
+        if b.notes
+    ]
+
+
+@pytest.mark.parametrize("hammered", [False, True])
+def test_a_brushed_chord_slid_or_hammered_into_is_a_brush(hammered: bool) -> None:
+    """A slurred note is strummed with the notes before it while none of them is its origin."""
+    frets = ((0, 5), (1, 7), (2, 7))
+    if hammered:
+        before = gp_beat("Half", *(gp_note(s, f - 2, hopo_origin=True) for s, f in frets))
+        into = [gp_note(s, f, hopo_destination=True) for s, f in frets]
+    else:
+        before, into = gp_beat("Half"), [gp_note(s, f, slide=16) for s, f in frets]
+    sent = guitar_song(before, gp_beat("Half", *into, brush="Down"), bpm=120)
+    out = through(sent, ODIN, ON_ODIN)
+    assert out.song is not None
+    assert joined(out.song) == joined(sent)
+    assert played(out.song) == played(sent)
+    assert out.changes == ()
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [({}, {"slide": 16}), ({"slide": 2}, {}), ({"hopo_origin": True}, {"hopo_destination": True})],
+)
+def test_a_grace_chord_slid_or_hammered_into_is_one_grace_beat(
+    first: dict[str, object], second: dict[str, object]
+) -> None:
+    """Slid in after a note on its string, a grace chord comes back slid into from it."""
+    graces = [
+        gp_beat("Eighth", gp_note(0, 3, **first), gp_note(1, 5, **first), grace_notes="BeforeBeat"),
+        gp_beat(
+            "Eighth", gp_note(0, 5, **second), gp_note(1, 7, **second), grace_notes="BeforeBeat"
+        ),
+    ]
+    struck = gp_beat("Half", gp_note(0, 3), gp_note(1, 5))
+    sent = guitar_song(struck, *graces, gp_beat("Half", gp_note(0, 7), gp_note(1, 9)), bpm=120)
+    out = through(sent, ODIN, ON_ODIN)
+    assert out.song is not None
+    assert [
+        (b.grace_notes, [(n.string, n.fret) for n in b.notes]) for b in voice(out.song) if b.notes
+    ] == [
+        (None, [(0, 3), (1, 5)]),
+        ("BeforeBeat", [(0, 3), (1, 5)]),
+        ("BeforeBeat", [(0, 5), (1, 7)]),
+        (None, [(0, 7), (1, 9)]),
+    ]
+    assert played(out.song) == played(sent)
+    assert out.changes == ()
+
+
 def test_a_trill_staccato_and_hairpin_come_back_as_what_is_played() -> None:
     sent = guitar_song(
         gp_beat("Quarter", gp_note(2, 5, trill=57), dynamic="P", hairpin="Crescendo"),
