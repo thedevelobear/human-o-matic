@@ -4,7 +4,7 @@ target kit's pitch and channel. Songs are built in code."""
 from pathlib import Path
 
 import pytest
-from hypothesis import given
+from hypothesis import example, given
 from hypothesis import strategies as st
 
 from human_o_matic.decisions import DecisionRequired
@@ -117,6 +117,17 @@ def drawn_songs(draw: st.DrawFn) -> tuple[bytes, str, str]:
 
 
 @given(drawn_songs())
+@example(
+    # Two notes that last no time, on two pitches that both become the closed hi-hat.
+    (
+        b"MThd\x00\x00\x00\x06\x00\x01\x00\x03\x00`MTrk\x00\x00\x00\r\x00\xffX\x04\x04\x02\x18\x08"
+        b"\x83\x00\xff/\x00MTrk\x00\x00\x00\x1f\x00\xff\x03\x05Drums\x00\xb9\x04Z\x00\x99\x07\x01\x00"
+        b"\x08\x01\x00\x89\x07\x00\x00\x08\x00\x00\xff/\x00MTrk\x00\x00\x00\x14\x00\xff\x03\x04Bass"
+        b"\x00\x90(Z`\x80(@\x00\xff/\x00",
+        "addictive-drums-2/default",
+        "alesis-command/default",
+    )
+)
 def test_a_remap_keeps_every_note_s_tick_length_velocity_and_track(
     drawn: tuple[bytes, str, str],
 ) -> None:

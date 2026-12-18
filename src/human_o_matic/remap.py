@@ -192,9 +192,11 @@ def _ended_first(
     song: MidiSong, track: int, moved: Mapping[int, Note], left_out: set[int]
 ) -> tuple[Note, ...]:
     """The song's notes, each moved one in its place and each left out gone. A note that ends on
-    the tick where a note from another source pitch now starts on its pitch takes that note's
-    order for its note-off, which the writer then puts first, so it doesn't end the other note
-    (`midi/io.py`). Only that order changes, and notes that shared a pitch as read keep theirs."""
+    the tick where a later note from another source pitch now starts on its pitch takes that
+    note's order for its note-off, which the writer then puts first, so it doesn't end the other
+    note (`midi/io.py`). A note struck before it at that tick, as when both last no time, is no
+    later, or its note-off would come before its own note-on. Only that order changes, and notes
+    that shared a pitch as read keep theirs."""
     notes = {
         index: moved.get(index, note)
         for index, note in enumerate(song.notes)
@@ -210,7 +212,8 @@ def _ended_first(
             continue
         for other in starting.get((note.channel, note.pitch, note.end), ()):
             source = song.notes[other]
-            if (source.channel, source.pitch) != (was.channel, was.pitch):
+            later = (notes[other].start, notes[other].order) > (note.start, note.order)
+            if later and (source.channel, source.pitch) != (was.channel, was.pitch):
                 note = replace(note, off_order=min(note.off_order, notes[other].order))
         notes[index] = note
     return tuple(notes.values())
