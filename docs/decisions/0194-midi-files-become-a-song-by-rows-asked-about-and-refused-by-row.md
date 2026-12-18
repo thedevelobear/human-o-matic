@@ -9,4 +9,4 @@ What is asked, refused or changed is given by the row's index: a drum kit's ques
 
 **Why:** the form is a list of rows, so the page shows each question and refusal under the row it came from. A guessed grid would put notes in the wrong place in a score someone reads and edits.
 
-**Consequences:** PR 5's worker call passes every row and every answer so far each time, as the Remap tab does.
+**Consequences:** the page's worker call passes every row and every answer so far each time, as the Remap tab does.

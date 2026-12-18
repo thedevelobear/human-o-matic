@@ -14,5 +14,5 @@
 **Consequences:** what comes back from `to_midi.py` as grace notes, and from what tempo to what:
 - A grace note alone, played a 32nd before its beat, is a 32nd note at any tempo, since that gap is a step of the grid.
 - Two, played as 64ths, are grace notes from 84 BPM, where a 64th is under 45 ms, to under 250 BPM, where it comes within 15 ms of a 32nd. Faster, they are notes closer than a 32nd, struck at once and listed ([ADR 0203](0203-notes-closer-than-a-32nd-snap-to-32nds-and-notes-that-meet-are-listed.md)).
-- Three to eight, played as 128ths, are grace notes at any tempo under 375 BPM, where a 128th is 5 ms, and so struck at once.
-- A drum's, 25 ms apart, are grace notes under 187.5 BPM, where 25 ms comes within 15 ms of a 32nd, and only while the run takes no more than a 16th: up to 150 BPM for four, 120 for five, 100 for six, 85 for seven and 75 for eight. Past those, they are notes.
+- Three to eight, played as 128ths, are grace notes from 42 BPM, where a 128th is under 45 ms, to under 375 BPM, where it is 5 ms, and so struck at once.
+- A drum's, 25 ms apart, are grace notes under 187.5 BPM, where 25 ms comes within 15 ms of a 32nd, and only while the run takes no more than a 16th: up to 150 BPM for four, 120 for five, 100 for six, 85 for seven and 75 for eight. Past those, they are notes, snapped as any note and asked about where their grid is unclear.
