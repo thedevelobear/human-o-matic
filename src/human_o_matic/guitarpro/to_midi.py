@@ -218,7 +218,10 @@ def to_midi(song: Song, choices: Mapping[int, Choice]) -> Converted:
             if remapped.decisions:
                 decisions[index] = tuple(_asked(request) for request in remapped.decisions)
                 continue
-            converter.list_swaps(index, found, choice, remapped.report)
+            source = find_kit(DRUMS_KIT)
+            for what, notes in swapped(found.notes, source, choice.unmapped, remapped.report):
+                for note in notes:
+                    converter.log.add(what, index, converter.bar(note))
             found = replace(remapped.song, notes=converter.met(index, remapped.song.notes))
         files[index] = midi.midi_bytes(found)
     return Converted(
@@ -228,6 +231,30 @@ def to_midi(song: Song, choices: Mapping[int, Choice]) -> Converted:
         decisions=decisions,
         refused=refused,
     )
+
+
+def swapped(
+    notes: Iterable[midi.Note],
+    source: DrumKit,
+    unmapped: Mapping[int, str],
+    report: RemapReport,
+    done: str = "played",
+) -> Iterator[tuple[str, list[midi.Note]]]:
+    """What a remap from `source` did to the drums it didn't keep, as "<drum> is <done> as
+    <drum>" or "<drum> is left out", each with its notes."""
+    played = {row.source: row.target for row in report.conversion.changed}
+    found: defaultdict[tuple[int, int, int], list[midi.Note]] = defaultdict(list)
+    for note in notes:
+        found[note.pitch, note.velocity, note.channel].append(note)
+    for (pitch, velocity, channel), held in found.items():
+        names = [m.articulation.name for m in source.read(pitch, velocity, channel)]
+        name = "|".join(names) or unmapped[pitch]
+        target = played.get(name)
+        if name == DROP:
+            name, target = f"Drum sound {pitch}", DROP
+        if target is not None:
+            what = "left out" if target == DROP else f"{done} as {target}"
+            yield f"{name} is {what}", held
 
 
 class _OutOfReachError(GpFileError):
@@ -242,7 +269,7 @@ def _asked(request: DecisionRequest) -> DecisionRequest:
     return request.model_copy(update={"message": UNNAMED_DRUMS, "answer_with": ("unmapped",)})
 
 
-class _Log:
+class Log:
     """What is changed or left out, once for each thing and track."""
 
     def __init__(self) -> None:
@@ -600,7 +627,7 @@ class _Converter:
 
     def __init__(self, song: Song) -> None:
         self.song = song
-        self.log = _Log()
+        self.log = Log()
         self.starts = [0]
         """The tick of every bar line, the song's end included."""
         for bar, master in enumerate(song.master_bars):
@@ -644,31 +671,11 @@ class _Converter:
 
     # Drums, once a kit plays them
 
-    def list_swaps(
-        self, index: int, read: midi.MidiSong, choice: Drums, report: RemapReport
-    ) -> None:
-        """List the drums that the kit plays as others, and those left out."""
-        source = find_kit(DRUMS_KIT)
-        played = {row.source: row.target for row in report.conversion.changed}
-        bars: defaultdict[tuple[int, int, int], set[int]] = defaultdict(set)
-        for note in read.notes:
-            bars[note.pitch, note.velocity, note.channel].add(self._bar(note))
-        for (pitch, velocity, channel), found in bars.items():
-            names = [m.articulation.name for m in source.read(pitch, velocity, channel)]
-            name = "|".join(names) or choice.unmapped[pitch]
-            target = played.get(name)
-            if name == DROP:
-                name, target = f"Drum sound {pitch}", DROP
-            if target is not None:
-                what = "left out" if target == DROP else f"played as {target}"
-                for bar in found:
-                    self.log.add(f"{name} is {what}", index, bar)
-
     def met(self, index: int, notes: Iterable[midi.Note]) -> tuple[midi.Note, ...]:
         """The notes as their kit plays them, where those of several drums can be on one pitch."""
-        return _in_order(self._once(index, [(note, self._bar(note)) for note in notes], MET))
+        return _in_order(self._once(index, [(note, self.bar(note)) for note in notes], MET))
 
-    def _bar(self, note: midi.Note) -> int:
+    def bar(self, note: midi.Note) -> int:
         return bisect_right(self.starts, note.start) - 1
 
     # What every file says
