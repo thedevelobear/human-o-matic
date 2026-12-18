@@ -860,10 +860,11 @@ def _place(
     beats: list[_Beat], tuning: Tuning, top: int, log: Log, signatures: TimeSignatureMap
 ) -> None:
     """Give each note its string and fret: a string its chord's keys choose where one reaches it,
-    else the choice that moves the hand least, then the lowest frets, with a chord's notes on
-    strings of their own, in the order of their pitches, and within a four-fret stretch where
-    possible."""
-    hand = 0.0
+    else the choice nearest the hand in the chords before and after it, then the lowest frets,
+    with a chord's notes on strings of their own, in the order of their pitches, and within a
+    four-fret stretch where possible. Where the hand is after a chord, coming to it from the end,
+    is found first, carried over open strings."""
+    chords: list[tuple[_Beat, int, list[list[_Option]]]] = []
     for beat in beats:
         bar = signatures.bar_at(beat.start)
         for chord in [*beat.graces, beat]:
@@ -876,22 +877,36 @@ def _place(
             for hit, found in zip(chord.hits, options, strict=True):
                 if not found:
                     raise _UnreachableError(hit, bar)
-            chosen, hand, shared = _fingered(chord.hits, options, hand)
-            if shared:
-                log.add(SHARED_STRING, chord.hits[0].row, bar)
-            chord.notes = [
-                hit.note.model_copy(
-                    update={"midi": tuning[string] + fret, "string": string, "fret": fret}
-                    | ({"harmonic_fret": place} if place is not None else {})
-                )
-                for hit, (string, fret, place) in zip(chord.hits, chosen, strict=True)
-            ]
+            chords.append((chord, bar, options))
+    after: list[float | None] = [None] * (len(chords) + 1)
+    for place in range(len(chords) - 1, -1, -1):
+        later = after[place + 1]
+        _, at, _ = _fingered(
+            chords[place][0].hits, chords[place][2], 0.0 if later is None else later
+        )
+        after[place] = later if at is None else at
+    hand: float | None = None
+    for index, (chord, bar, options) in enumerate(chords):
+        around = [at for at in (hand, after[index + 1]) if at is not None]
+        aim = sum(around) / len(around) if around else 0.0
+        chosen, at, shared = _fingered(chord.hits, options, aim)
+        hand = hand if at is None else at
+        if shared:
+            log.add(SHARED_STRING, chord.hits[0].row, bar)
+        chord.notes = [
+            hit.note.model_copy(
+                update={"midi": tuning[string] + fret, "string": string, "fret": fret}
+                | ({"harmonic_fret": place} if place is not None else {})
+            )
+            for hit, (string, fret, place) in zip(chord.hits, chosen, strict=True)
+        ]
 
 
 def _fingered(
     chord: list[_Hit], options: list[list[_Option]], hand: float
-) -> tuple[list[_Option], float, bool]:
-    """Each note's option, where the hand is after them, and whether some share a string: as few
+) -> tuple[list[_Option], float | None, bool]:
+    """Each note's option, where the hand is after them, None on open strings, and whether some
+    share a string: as few
     as can, each where the hand is nearest. The others are on strings of their own, in the order
     of their pitches unless keys choose every one, and then as many as can on strings their keys
     choose, within a four-fret stretch, moving the hand least, on the lowest frets and strings."""
@@ -918,13 +933,13 @@ def _fingered(
                     best = score, chosen
         if best is not None:
             fretted = [fret for _, fret, place in best[1] if fret and place is None]
-            return best[1], sum(fretted) / len(fretted) if fretted else hand, count > 0
+            return best[1], sum(fretted) / len(fretted) if fretted else None, count > 0
     raise AssertionError("a chord of one note has a string of its own")
 
 
 def _in_order(
     chord: list[_Hit], options: list[list[_Option]], hand: float, order: list[int], crossed: bool
-) -> tuple[list[_Option], float, bool]:
+) -> tuple[list[_Option], float | None, bool]:
     """`_fingered` for a chord of more than `EVERY_WAY` notes, in time that grows with its size:
     in the order of their pitches, each note on the lowest string of its own above the one before,
     any free one where keys choose every string, one its keys choose first. Where a note's strings
@@ -943,7 +958,8 @@ def _in_order(
         else:
             chosen[place] = min(options[place], key=lambda each: (abs(each[1] - hand), each))
     found = [chosen[place] for place in range(len(chord))]
-    return found, _reach(found, hand)[2], len(taken) < len(chord)
+    fretted = [fret for _, fret, place in found if fret and place is None]
+    return found, sum(fretted) / len(fretted) if fretted else None, len(taken) < len(chord)
 
 
 def _own(

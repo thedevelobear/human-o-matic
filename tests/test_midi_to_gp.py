@@ -358,6 +358,15 @@ def test_the_hand_moves_least() -> None:
     assert [(n.string, n.fret) for n in notes(song)] == [(5, 12), (2, 12)]
 
 
+@pytest.mark.parametrize("before", [(), ((52, 0, 1),)])
+def test_the_hand_is_where_the_notes_around_it_are(before: tuple[Played, ...]) -> None:
+    """A note is placed nearest the hand in the notes before and after it, so the first, or the
+    first after open strings, is where the next is, not by the nut."""
+    start = len(before)
+    song = made(odin(*before, (69, start, start + 1), (88, start + 1, start + 2)))
+    assert [(n.string, n.fret) for n in notes(song)][start:] == [(1, 12), (5, 12)]
+
+
 def test_a_chord_s_notes_are_on_strings_of_their_own_within_four_frets() -> None:
     chord = [(pitch + 12, 0, 1) for pitch in (43, 47, 50, 55, 59, 67)]
     assert [(n.string, n.fret) for n in notes(made(odin(*chord)))] == [
