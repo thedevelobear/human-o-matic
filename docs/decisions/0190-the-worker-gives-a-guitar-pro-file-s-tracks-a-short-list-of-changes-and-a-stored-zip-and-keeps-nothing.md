@@ -1,6 +1,6 @@
 # 0190. The worker gives a Guitar Pro file's tracks, a short list of changes and a stored zip, and keeps nothing
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-17
 
 Two calls join the worker's allowlist ([ADR 0114](0114-the-worker-api-takes-the-file-s-bytes-and-display-name-and-answers-an-error-as-error.md)). Each takes the file's bytes and display name again, and keeps no session and no file.

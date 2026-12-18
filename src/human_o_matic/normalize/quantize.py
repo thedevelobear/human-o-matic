@@ -124,7 +124,7 @@ def quantize(
     )
 
 
-def _grid_like(gap_ms: float, tick: int, tempos: TempoMap) -> bool:
+def grid_like(gap_ms: float, tick: int, tempos: TempoMap) -> bool:
     """Whether a gap is a grid step at the local tempo, give or take `GRID_GAP_MS`."""
     quarter_ms = tempos.ms_per_tick(tick) * tempos.ppq
     return any(abs(gap_ms - quarter_ms / DIVISIONS[grid]) <= GRID_GAP_MS for grid in GRIDS)
@@ -142,7 +142,7 @@ def _graces(
         # Backwards, so a run of graces all point at the main that ends it.
         for earlier, later in reversed(list(pairwise(positions))):
             gap = float(ms[later] - ms[earlier])
-            if UNISON_MS <= gap < GRACE_MS and not _grid_like(gap, int(starts[later]), tempos):
+            if UNISON_MS <= gap < GRACE_MS and not grid_like(gap, int(starts[later]), tempos):
                 main_of[earlier] = main_of[later] if main_of[later] is not None else later
     return tuple(main_of)
 

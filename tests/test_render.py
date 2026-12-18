@@ -418,6 +418,33 @@ def test_a_repeat_where_the_soft_floor_and_the_boundary_class_leave_no_velocity_
         only_unmet_repeats(replace(out, guards=out.guards.model_copy(update={"unmet": 0})))
 
 
+def test_a_repeat_at_a_boundary_may_be_held_by_the_note_before_it() -> None:
+    # As above, but the note held is section 1's last backbeat, 123, and section 2's first takes
+    # its own class, which 123 is, alone: section 2 has no soft snare, and the repeat is ADR
+    # 0109's all the same. Hypothesis's example.
+    hits: list[Hit] = [(4 * BAR + 13 * SIXTEENTH, SNARE, SOFT)]
+    hits += [(at, CRASH) for at in (SIXTEENTH, BAR + SIXTEENTH, 3 * BAR, 4 * BAR + SIXTEENTH)]
+    for bar in range(11):
+        at = bar * BAR
+        hits += [(at, KICK), (at + PPQ, SNARE), (at + 3 * PPQ, SNARE), (at, HAT)]
+        hits += [(at + 2 * PPQ, HAT)] if bar != 5 else []
+    midi = song(hits)
+    result = normalized(midi)
+    loud = ControlVector(energy=1.0, dynamic_range=0.0, arc="build")
+
+    plan = plan_for(midi, result, cuts=[1, 6], sections={1: loud}, style="tight")
+    out = rendered(midi, plan, result=result)
+
+    last, first = (
+        next(n for n in out.notes if n.tick == tick and n.note.pitch == SNARE)
+        for tick in (5 * BAR + 3 * PPQ, 6 * BAR + PPQ)
+    )
+    assert (last.section, first.section) == (1, 2)
+    assert last.note.velocity == first.note.velocity == 123
+    assert out.guards.unmet == 1
+    only_unmet_repeats(out)
+
+
 @pytest.mark.parametrize("style", STYLE_NAMES)
 def test_neighbours_across_a_boundary_never_share_a_velocity(style: StyleName) -> None:
     midi = song([(beat * PPQ, KICK) for beat in range(4 * 32)])

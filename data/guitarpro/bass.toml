@@ -1,0 +1,8 @@
+# The tunings a bass row offers: each string's open pitch as Guitar Pro holds it, from the lowest.
+# A bass plays plain MIDI at these pitches. Add one here to offer it.
+
+[tunings]
+"4str E Standard" = [28, 33, 38, 43]
+"4str Drop D" = [26, 33, 38, 43]
+"5str B Standard" = [23, 28, 33, 38, 43]
+"5str Drop A" = [21, 28, 33, 38, 43]
