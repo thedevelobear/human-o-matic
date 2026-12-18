@@ -465,6 +465,10 @@ SHIFT_SLIDE = "A shift slide isn't played: the next note has a technique of its 
 NO_ORIGIN = "A hammered or tapped note with no other pitch before it on its string is picked"
 TIED_TECHNIQUE = "A technique that starts on a tied note isn't played: the note already sounds"
 SHARED_WHEEL = "The pitch wheel bends every note at once: notes that sound together aren't exact"
+SILENT = (
+    "{guitar} plays nothing under note {lowest} with {strings} strings: set it to {more} strings "
+    "for this track"
+)
 
 type _Test = Callable[[Beat, Note], object]
 
@@ -975,6 +979,12 @@ class _Converter:
         one at a time, held for as long as its notes or until one without it is struck. Two held
         together don't combine."""
         chords: defaultdict[int, list[_Sound]] = defaultdict(list)
+        # The guitar set to the string count nearest the track's.
+        counts = sorted(guitar.lowest_played)
+        strings = min(max(len(self.song.tracks[index].staves[0].tuning), counts[0]), counts[-1])
+        lowest = guitar.lowest_played[strings]
+        more = " or ".join(str(n) for n in counts if guitar.lowest_played[n] < lowest)
+        silent = SILENT.format(guitar=guitar.name, lowest=lowest, strings=strings, more=more)
         for sound in sounds:
             chords[sound.start].append(sound)
             sound.pitch += guitar.transpose
@@ -984,6 +994,9 @@ class _Converter:
                     f"{guitar.name} can't play a note in bar {sound.bar + 1} of {name}: it would "
                     f"be note {sound.pitch}, outside {guitar.lowest} to {guitar.highest}"
                 )
+            if sound.pitch < lowest:
+                # It stays in the file, for Odin III set to more strings.
+                self.log.add(silent, index, sound.bar)
             # Only a pinch harmonic may be as loud as the velocity that plays one.
             note = sound.stretches[0].note
             pinched = note.harmonic and note.harmonic_type not in NATURAL

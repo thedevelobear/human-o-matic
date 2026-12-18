@@ -12,6 +12,9 @@ transpose = 12
 # Below these notes are the keyswitches, and above them the keys that choose a string.
 lowest = 36
 highest = 100
+# The lowest note that sounds, by the number of strings of its tuning, whatever the tuning: read in
+# the plug-in on 2026-12-18. A note from `lowest` up to under this stays a note, silent.
+lowest_played = { 6 = 46, 7 = 41, 8 = 36 }
 # A softer note plays a mute, a dead one up to `dead`, and a louder one a pinch harmonic.
 softest = 35
 loudest = 126

@@ -86,6 +86,8 @@ class Guitar(Tunings):
     """What is added to the pitch that sounds."""
     lowest: Key
     highest: Key
+    lowest_played: dict[int, Key]
+    """The lowest note that sounds, by the number of strings of its tuning."""
     softest: Velocity
     loudest: Velocity
     dead: Velocity

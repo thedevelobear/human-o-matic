@@ -1176,6 +1176,32 @@ def test_a_note_odin_iii_would_take_for_a_key_is_refused_by_bar(pitch: int, play
     assert out.files.keys() == {0}
 
 
+@pytest.mark.parametrize(
+    ("strings", "pitch", "said"),
+    [
+        (6, 34, None),
+        (6, 33, "Odin III plays nothing under note 46 with 6 strings: set it to 7 or 8 strings"),
+        (7, 29, None),
+        (7, 28, "Odin III plays nothing under note 41 with 7 strings: set it to 8 strings"),
+        (8, 24, None),
+        (4, 33, "Odin III plays nothing under note 46 with 6 strings: set it to 7 or 8 strings"),
+    ],
+)
+def test_a_note_under_the_lowest_of_its_string_count_stays_and_is_listed(
+    strings: int, pitch: int, said: str | None
+) -> None:
+    """Odin III's lowest note is 46 with six strings, 41 with seven and 36 with eight, whatever
+    the tuning, so a lower note sounds only with more strings. A track of fewer than six is played
+    on six."""
+    tuning = tuple(range(pitch, pitch + 5 * strings, 5))
+    read = song(track("Guitar", "electricGuitar", tuning, [bar(beat("Whole", note(0, 0, tuning)))]))
+    out = to_midi(read, {0: ODIN})
+    played = parse_midi(out.files[0]).notes
+    assert [n.pitch for n in played if ODIN.lowest <= n.pitch <= ODIN.highest] == [pitch + 12]
+    expected = [] if said is None else [(f"{said} for this track", 0, (0,))]
+    assert [(c.what, c.track, c.bars) for c in out.changes] == expected
+
+
 def _moved(note: Note) -> Note:
     """With its pitches moved to ones that Odin III plays."""
     # A natural harmonic is sent up to two octaves above its open string.
