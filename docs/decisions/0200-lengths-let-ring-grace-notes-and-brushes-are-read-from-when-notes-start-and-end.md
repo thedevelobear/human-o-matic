@@ -11,4 +11,4 @@
 
 **Why:** the plan's section 5 gives onsets and the 32nd; these are the smallest rules that bring a song from `to_midi.py` back as it was written.
 
-**Consequences:** a grace note alone, which `to_midi.py` plays a 32nd before its beat, comes back as a 32nd note at any tempo, since that gap is a step of the grid. Two or more come back as grace notes from 84 BPM, where each 64th is under 45 ms.
+**Consequences:** a grace note alone, which `to_midi.py` plays a 32nd before its beat, comes back as a 32nd note at any tempo, since that gap is a step of the grid. Two or more come back as grace notes from 84 BPM, where each 64th is under 45 ms. A drum's, 25 ms apart, come back as grace notes under 187.5 BPM: faster, 25 ms is within 15 ms of a 32nd, a step of the grid, so they are notes.
