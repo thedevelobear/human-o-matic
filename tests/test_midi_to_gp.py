@@ -683,10 +683,12 @@ def test_a_grace_chord_slid_or_hammered_into_is_one_grace_beat(
 ) -> None:
     """Slid in after a note on its string, a grace chord comes back slid into from it."""
     graces = [
-        gp_beat("Eighth", gp_note(0, 3, **first), gp_note(1, 5, **first), grace_notes="BeforeBeat"),
         gp_beat(
-            "Eighth", gp_note(0, 5, **second), gp_note(1, 7, **second), grace_notes="BeforeBeat"
-        ),
+            "Eighth",
+            *(gp_note(string, fret).model_copy(update=techniques) for string, fret in frets),
+            grace_notes="BeforeBeat",
+        )
+        for techniques, frets in ((first, ((0, 3), (1, 5))), (second, ((0, 5), (1, 7))))
     ]
     struck = gp_beat("Half", gp_note(0, 3), gp_note(1, 5))
     sent = guitar_song(struck, *graces, gp_beat("Half", gp_note(0, 7), gp_note(1, 9)), bpm=120)
