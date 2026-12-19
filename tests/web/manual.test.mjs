@@ -589,6 +589,23 @@ test("a name typed through another track's keeps that track's answers, and settl
   assert.deepEqual([answers(), named(manual)], [["", "unmapped", "unmapped", ""], ["Lead", "Kit", "Kit", "Kit"]]);
 });
 
+test("a row removed with a name typed but not settled leaves only its settled track", async () => {
+  const manual = await opened();
+  const answers = await answered(manual);
+  const [lead, a, b, low] = keys(manual);
+
+  // Typed into Kit but never sent, the row was never Kit's.
+  manual().nameRow(low, "Kit");
+  manual().removeRow(low);
+  await settled();
+  assert.deepEqual([toGp(manual).made, answers(), keys(manual)], [null, ["", "unmapped,grids", "unmapped"], [lead, a, b]]);
+  // Typed out of Kit, it still was: Kit holds a row fewer, and its beats are asked again.
+  manual().nameRow(b, "Snare");
+  manual().removeRow(b);
+  await settled();
+  assert.deepEqual([answers(), keys(manual)], [["", "unmapped"], [lead, a]]);
+});
+
 test("a refused Other row asks for another type, which has its mark", async () => {
   const manual = await opened();
   manual().showGpForm("toGp");

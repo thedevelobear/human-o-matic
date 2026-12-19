@@ -523,3 +523,17 @@ def test_a_midi_row_s_question_of_another_kit_moves_to_its_own_kit() -> None:
 
     assert "onKits={() => document.getElementById(`${id}-kit`)?.focus()}" in row
     assert "id={`${id}-kit`}" in row
+
+
+def test_a_midi_row_s_name_settles_when_sent_and_not_when_its_field_is_left() -> None:
+    # Left, the field would move the questions under the pointer, and a click there would miss
+    # (ADR 0207). A row's other changes settle its own name in changeRow.
+    functions, _ = flow()
+    markup = re.sub(r"\s+", " ", code(MANUAL))
+    row = markup[markup.index("function ToGp(") : markup.index("function RoundOf(")]
+    sent = functions["convertToGp"]
+
+    assert "onChange={(event) => manual.nameRow(row.key, event.target.value)} />" in row
+    assert "onBlur" not in row
+    assert sent.index("settleNames();") < sent.index("const { toGp } = now.current;")
+    assert "named: after.track" in functions["changeRow"]
