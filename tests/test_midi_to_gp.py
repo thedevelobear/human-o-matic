@@ -3,6 +3,7 @@
 Odin III's MIDI and back, and songs of Odin III, bass and other tracks taken to MIDI and back.
 Times are in quarter notes, and ticks are counted at 960 to a quarter."""
 
+import math
 import time
 from collections import defaultdict
 from collections.abc import Sequence
@@ -23,6 +24,9 @@ from gp_files import note as gp_note
 from gp_files import song as gp_song
 from gp_files import track as gp_track
 from human_o_matic.guitarpro.from_midi import (
+    LATE_TEMPO,
+    LATE_TIME,
+    MAX_BAR,
     MAX_ROWS,
     NO_OVERTONE,
     NO_SLIDE,
@@ -62,6 +66,7 @@ from human_o_matic.guitarpro.to_midi import (
 )
 from human_o_matic.maps.loader import find_kit
 from human_o_matic.midi.io import MidiSong, parse_midi
+from human_o_matic.midi.tempo import tempo_map, time_signature_map
 from human_o_matic.normalize.answers import AnswerError
 from human_o_matic.normalize.grid import Grid
 from midi_files import MidoMessage, build, off, on, signature
@@ -101,8 +106,13 @@ def odin(*notes: Played, tuning: tuple[int, ...] = E_STANDARD) -> Row:
     return Row(name="Guitar", song=midi(*notes), played=Strings(tuning=tuning, guitar=ODIN))
 
 
-def made(*rows: Row, bpm: float = 120) -> Song:
-    out = from_midi(rows, bpm)
+def made(
+    *rows: Row,
+    bpm: float = 120,
+    times: dict[int, tuple[int, int]] | None = None,
+    bpms: dict[int, float] | None = None,
+) -> Song:
+    out = from_midi(rows, bpm, times, bpms)
     assert out.song is not None, (out.decisions, out.refused)
     return out.song
 
@@ -203,6 +213,115 @@ def test_files_must_agree_on_their_time_signatures() -> None:
     assert made(three, drums((HAT, 0, 1), name="Hat", time=(3, 4), ppq=480))
     with pytest.raises(ValueError, match="rows 1 and 2 are in different time signatures"):
         from_midi([three, drums((HAT, 0, 1), name="Hat")], 120)
+
+
+def test_a_time_signature_from_a_bar_moves_the_bar_lines_from_there() -> None:
+    # In 4/4 the kick at 10 would last a half note to its bar line at 12, and the note at 12
+    # would start a bar.
+    rows = (
+        drums((KICK, 0, 0.1), (KICK, 10, 10.1), (SNARE, 15, 15.1)),
+        Row(name="Keys", song=midi((60, 12, 14)), played="other"),
+    )
+    out = from_midi(rows, 120, times={2: (5, 4)})
+    assert out.song is not None
+    assert [bar.time for bar in out.song.master_bars] == [(4, 4), (4, 4), (5, 4), (5, 4)]
+    assert written(out.song) == [
+        (0, 0, Fraction(4), (KICK,)),
+        (2, 0, Fraction(2), ()),
+        (2, 2, Fraction(3), (KICK,)),
+        (3, 0, Fraction(2), ()),
+        (3, 2, Fraction(3), (SNARE,)),
+    ]
+    # Split and tied at the new bar line, 13.
+    assert written(out.song, 1)[1:3] == [(2, 4, Fraction(1), (60,)), (3, 0, Fraction(1), (60,))]
+    assert [(n.tie_origin, n.tie_destination) for n in notes(out.song, 1)] == [
+        (True, False),
+        (False, True),
+    ]
+    assert listed(out) == []
+
+
+def test_time_signatures_given_win_from_the_first_s_bar_each_counted_through_those_before() -> None:
+    three = drums((KICK, 0, 1), (KICK, 15, 16), time=(3, 4))
+    # The files' 3/4 for bar 1, then 4/4 from 3 and, two bars of it later, 5/4 from 11 to 16.
+    song = made(three, times={3: (5, 4), 1: (4, 4)})
+    assert [bar.time for bar in song.master_bars] == [(3, 4), (4, 4), (4, 4), (5, 4)]
+    assert written(song)[-2:] == [(3, 0, Fraction(4), ()), (3, 4, Fraction(1), (KICK,))]
+    # One from bar 1 is the files' no longer, and one repeating the signature in force changes
+    # nothing.
+    assert [bar.time for bar in made(three, times={0: (6, 8)}).master_bars] == [(6, 8)] * 6
+    assert [bar.time for bar in made(three, times={2: (3, 4)}).master_bars] == [(3, 4)] * 6
+
+
+def test_tempos_given_change_at_their_bars_and_each_beat_s_grid_is_measured_at_its_own() -> None:
+    song = made(drums((SNARE, 0, 1), (SNARE, 12, 13)), bpm=97.5, bpms={2: 60, 1: 150.25})
+    assert song.tempos == (
+        Tempo(bar=0, position=0, bpm=97.5),
+        Tempo(bar=1, position=0, bpm=150.25),
+        Tempo(bar=2, position=0, bpm=60),
+    )
+    # A hundredth and a half of a quarter late is 15 ms at 120 BPM and 45 at 40.
+    loose = drums((SNARE, 1.03, 1.1), (SNARE, 5.03, 5.1))
+    assert from_midi([loose], 120).decisions == {}
+    asked = from_midi([loose], 120, bpms={1: 40}).decisions[0][0]
+    assert [bar["bar"] for bar in asked.details["bars"]] == [1]
+
+
+def test_a_change_after_the_song_s_last_bar_is_left_out_and_listed() -> None:
+    out = from_midi([drums((SNARE, 0, 1), (SNARE, 7, 8))], 120, {1: (3, 4), 3: (5, 4)}, {3: 90})
+    assert out.song is not None
+    assert [bar.time for bar in out.song.master_bars] == [(4, 4), (3, 4), (3, 4)]
+    assert [tempo.bar for tempo in out.song.tempos] == [0]
+    assert [(change.what, change.track, change.bars) for change in out.changes] == [
+        (LATE_TEMPO, None, (3,)),
+        (LATE_TIME, None, (3,)),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("times", "bpms", "match"),
+    [
+        ({}, {0: 90}, "bar 1's tempo is the song's BPM"),
+        ({}, {1: 3.5}, "bar 2's tempo is 3.5 BPM"),
+        ({}, {1: 1001}, "bar 2's tempo is 1001 BPM"),
+        ({}, {1: math.nan}, "bar 2's tempo is nan BPM"),
+        ({1: (33, 4)}, {}, "33/4, isn't one Guitar Pro takes"),
+        ({1: (0, 4)}, {}, "0/4, isn't one Guitar Pro takes"),
+        ({1: (4, 3)}, {}, "4/3, isn't one Guitar Pro takes"),
+        ({1: (4, 64)}, {}, "4/64, isn't one Guitar Pro takes"),
+        ({-1: (4, 4)}, {}, "bar 0 is outside bars 1 to 10,000"),
+        ({}, {MAX_BAR: 90}, "bar 10,001 is outside"),
+        ({bar: (4, 4) for bar in range(40)}, {bar: 90 for bar in range(1, 26)}, "up to 64"),
+    ],
+)
+def test_a_change_guitar_pro_does_not_take_is_refused(
+    times: dict[int, tuple[int, int]], bpms: dict[int, float], match: str
+) -> None:
+    with pytest.raises(ValueError, match=match):
+        from_midi([drums((SNARE, 0, 1))], 120, times, bpms)
+
+
+def test_a_song_s_time_signatures_and_tempos_come_back_from_its_midi() -> None:
+    song = made(
+        drums((KICK, 0, 1), (SNARE, 30, 31)), bpm=100, times={2: (7, 8), 4: (5, 4)}, bpms={3: 140}
+    )
+    again, _ = read_gp(write_gp(song))
+    assert (again.master_bars, again.tempos) == (song.master_bars, song.tempos)
+    there = parse_midi(to_midi(song, {0: GP_KIT}).files[0])
+    # 4/4 twice, 7/8 twice, then 5/4.
+    lines = [0, 3840, 7680, 7680 + 3360, 7680 + 2 * 3360]
+    assert [(tick, str(sig)) for tick, _, sig in time_signature_map(there).changes] == [
+        (lines[0], "4/4"),
+        (lines[2], "7/8"),
+        (lines[4], "5/4"),
+    ]
+    tempos = tempo_map(there)
+    assert tempos.starts.tolist() == [0, lines[3]]
+    # As near as a whole microsecond a quarter holds it.
+    assert [tempos.bpm(tick) for tick in tempos.starts] == pytest.approx([100, 140], abs=0.001)
+    back = from_midi([Row(name="Drums", song=there, played=GP_KIT)], 100, bpms={3: 140}).song
+    assert back is not None
+    assert (back.master_bars, back.tempos) == (song.master_bars, song.tempos)
 
 
 def test_rows_with_one_name_are_one_track() -> None:
@@ -1110,11 +1229,11 @@ def parts(
     draw: st.DrawFn,
     kind: Kind,
     tuning: tuple[int, ...],
-    bars: int,
-    length: int,
+    lengths: Sequence[int],
     bpm: int,
 ) -> tuple[list[list[Beat]], list[list[Beat]]]:
-    """A track's bars of `length` 16ths, as sent and as they come back: rests, chords on strings
+    """A track's bars, each of its `lengths` in 16ths, as sent and as they come back, at `bpm` or
+    faster: rests, chords on strings
     in any order, some brushed, notes alone with what they can be written with, slurs between
     notes or chords, ties, and from 90 BPM two or three grace notes or chords before a chord."""
     keyed = kind == "guitar"
@@ -1197,7 +1316,7 @@ def parts(
             found.append(beat.model_copy(update={"notes": notes}))
         return found[0], found[1]
 
-    for _ in range(bars):
+    for length in lengths:
         sent.append([])
         back.append([])
         left = length
@@ -1296,17 +1415,25 @@ def parts(
 @st.composite
 def songs(draw: st.DrawFn) -> tuple[Song, Song]:
     """A song of one to three tracks, each Odin III's in any of its tunings, a bass's in any of
-    its four, or another instrument's, in 4/4, 3/4 or 2/4, and the song it comes back as."""
-    meter = draw(st.sampled_from(METERS))
+    its four, or another instrument's, in 4/4, 3/4 or 2/4, maybe changing to another of them and
+    another tempo from a bar after the first, and the song it comes back as."""
+    first, later = draw(st.sampled_from(METERS)), draw(st.sampled_from(METERS))
     bars = draw(st.integers(1, 3))
-    bpm = draw(st.integers(60, 200))
+    at = draw(st.integers(1, bars))
+    """The bar the meter and the tempo change from, or with `bars`, none."""
+    meters = [first if bar < at else later for bar in range(bars)]
+    bpm, then = draw(st.integers(60, 200)), draw(st.integers(60, 200))
+    tempos = (Tempo(bar=0, position=0, bpm=bpm),)
+    if at < bars:
+        tempos += (Tempo(bar=at, position=0, bpm=then),)
     sent: list[Track] = []
     back: list[Track] = []
     for number, kind in enumerate(
         draw(st.lists(st.sampled_from(list(INSTRUMENTS)), min_size=1, max_size=3))
     ):
         tuning = draw(st.sampled_from(TUNINGS[kind]))
-        there, again = draw(parts(kind, tuning, bars, 4 * meter[0], bpm))
+        lengths = [4 * meter[0] for meter in meters]
+        there, again = draw(parts(kind, tuning, lengths, round(min(t.bpm for t in tempos))))
         for tracks, voices in ((sent, there), (back, again)):
             staff = Staff(
                 tuning=tuning, bars=tuple(Bar(voices=(tuple(v), None, None, None)) for v in voices)
@@ -1318,8 +1445,8 @@ def songs(draw: st.DrawFn) -> tuple[Song, Song]:
     def song(tracks: list[Track]) -> Song:
         return Song(
             tracks=tuple(tracks),
-            master_bars=tuple(MasterBar(time=meter) for _ in range(bars)),
-            tempos=(Tempo(bar=0, position=0, bpm=bpm),),
+            master_bars=tuple(MasterBar(time=meter) for meter in meters),
+            tempos=tempos,
         )
 
     return song(sent), song(back)
@@ -1443,7 +1570,10 @@ def test_a_song_taken_to_midi_and_back_keeps_its_notes_and_techniques(
             "electricBass": Strings(tuning=tuning),
         }.get(track.instrument, "other")
         rows.append(Row(name=track.name, song=parse_midi(files[number]), played=played_as))
-    out = from_midi(rows, sent.tempos[0].bpm)
+    # Every bar's time signature given, as the files' too, and the tempos after the first.
+    times = {bar: master.time for bar, master in enumerate(sent.master_bars)}
+    bpms = {tempo.bar: tempo.bpm for tempo in sent.tempos[1:]}
+    out = from_midi(rows, sent.tempos[0].bpm, times, bpms)
     assert out.song is not None, (out.decisions, out.refused)
     for number, track in enumerate(sent.tracks):
         keyed = track.instrument == "electricGuitar"
@@ -1452,4 +1582,5 @@ def test_a_song_taken_to_midi_and_back_keeps_its_notes_and_techniques(
     assert out.song.master_bars == tuple(
         master.model_copy(update={"transpose_as": "Sharps"}) for master in sent.master_bars
     )
+    assert out.song.tempos == sent.tempos
     assert read_gp(write_gp(out.song))[0] == out.song
