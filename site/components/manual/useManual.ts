@@ -1234,6 +1234,13 @@ export function useManual() {
     set({ toGp: { ...now.current.toGp, ...changes } });
   }
 
+  /** `changes` to the form, which drop the result, a reply still to come, and what was said of them. */
+  function unmake(changes: Partial<Page["toGp"]>) {
+    changeToGp({ id: Symbol("to-gp"), ...changes, made: null, saved: "" });
+    say("");
+    problem("");
+  }
+
   /** The rows, with no result. The tracks `touched` lose their unclear beats' answers and the questions
    * of each of their rows, since a row joined or left them or changed what they hold. */
   function changeRows(rows: GpRow[], touched: string[]) {
@@ -1244,9 +1251,7 @@ export function useManual() {
       const { grids: _, ...answers } = row.answers;
       return { ...row, answers, decisions: [], asked: null };
     });
-    changeToGp({ id: Symbol("to-gp"), rows: afresh, made: null, saved: "" });
-    say("");
-    problem("");
+    unmake({ rows: afresh });
   }
 
   function addRow() {
@@ -1284,9 +1289,7 @@ export function useManual() {
    * the way is no change to that track. */
   function nameRow(key: number, track: string) {
     const rows = now.current.toGp.rows.map((row) => (row.key === key ? { ...row, track } : row));
-    changeToGp({ id: Symbol("to-gp"), rows, made: null, saved: "" });
-    say("");
-    problem("");
+    unmake({ rows });
   }
 
   /** Each name typed since it was last settled, as a change to its row, once the form is sent: left,
@@ -1343,7 +1346,7 @@ export function useManual() {
   }
 
   function setBpm(bpm: string) {
-    changeToGp({ id: Symbol("to-gp"), bpm, made: null, saved: "" });
+    unmake({ bpm });
   }
 
   /** The song's changes, with no result, and none of their problems. Where the bar lines `moved`,
@@ -1351,7 +1354,7 @@ export function useManual() {
    * changed drops its track's; a tempo drops the result alone, as the BPM does. */
   function changeChanges(changes: GpChange[], moved: boolean) {
     const cleared = changes.map((change) => ({ ...change, problem: null }));
-    changeToGp({ id: Symbol("to-gp"), changes: cleared, made: null, saved: "" });
+    unmake({ changes: cleared });
     if (moved) {
       const { rows } = now.current.toGp;
       changeRows(rows, rows.map(({ named }) => named));
