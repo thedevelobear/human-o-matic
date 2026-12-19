@@ -140,12 +140,52 @@ const rowAfresh = (key: number) => ({
 });
 export type GpRow = ReturnType<typeof rowAfresh>;
 
-/** The other form: MIDI files, a row each, and their tempo, apart from the page's MIDI file and the
- * form's .gp. */
+/** A change of the song's from a bar, counted from 1 as a DAW's ruler counts it: a time signature,
+ * such as "5/4", or a tempo in BPM (ADR 0208). Its `key`, as a row's, names its inputs. */
+const changeAfresh = (key: number) => ({
+  key,
+  bar: "",
+  kind: "time" as "time" | "tempo",
+  value: "",
+  /** Why it can't be sent as it is, and the field that says so. */
+  problem: null as { field: "bar" | "value"; text: string } | null,
+});
+export type GpChange = ReturnType<typeof changeAfresh>;
+
+/** Whether a change moves the bar lines: a time signature, once it has one. */
+const moves = ({ kind, value }: GpChange) => kind === "time" && value !== "";
+
+const UNITS = [1, 2, 4, 8, 16, 32];
+const TIME = /^\s*(\d+)\s*\/\s*(\d+)\s*$/;
+
+/** Why each change can't be sent, by its key: a time signature Guitar Pro doesn't take, a tempo from
+ * bar 1, which is the BPM's, or a second of one kind from one bar. */
+function changeProblems(changes: GpChange[]) {
+  const problems: Record<number, GpChange["problem"]> = {};
+  const seen = new Set<string>();
+  for (const { key, bar, kind, value } of changes) {
+    const [, beats, unit] = (kind === "time" && TIME.exec(value)) || [];
+    const at = `${kind} ${Number(bar)}`;
+    if (kind === "time" && !(Number(beats) >= 1 && Number(beats) <= 32 && UNITS.includes(Number(unit)))) {
+      problems[key] = { field: "value", text: "A time signature is 1 to 32 beats, /, then 1, 2, 4, 8, 16 or 32, such as 5/4." };
+    } else if (kind === "tempo" && Number(bar) === 1) {
+      problems[key] = { field: "bar", text: "Bar 1's tempo is the BPM above: change it there." };
+    } else if (seen.has(at)) {
+      const what = kind === "time" ? "time signature" : "tempo";
+      problems[key] = { field: "bar", text: `Another change gives bar ${Number(bar)}'s ${what} already.` };
+    }
+    seen.add(at);
+  }
+  return problems;
+}
+
+/** The other form: MIDI files, a row each, their tempo and the song's changes, apart from the page's
+ * MIDI file and the form's .gp. */
 const toGpAfresh = () => ({
-  // New for any change to a row or the tempo, which makes any reply under way stale.
+  // New for any change to a row, the tempo or a change, which makes any reply under way stale.
   id: Symbol("to-gp"),
   bpm: "",
+  changes: [] as GpChange[],
   rows: [] as GpRow[],
   /** The last `midi_to_gp`, once every note is placed. */
   made: null as Reply | null,
@@ -1304,12 +1344,58 @@ export function useManual() {
     changeToGp({ id: Symbol("to-gp"), bpm, made: null, saved: "" });
   }
 
-  /** The conversion's arguments: the tempo, and each row's file by its name and size, its track, what
-   * played it and every answer so far. */
+  /** The song's changes, with no result, and none of their problems. Where the bar lines `moved`,
+   * every track loses its unclear beats' answers and the questions of each of its rows, as a row
+   * changed drops its track's; a tempo drops the result alone, as the BPM does. */
+  function changeChanges(changes: GpChange[], moved: boolean) {
+    const cleared = changes.map((change) => ({ ...change, problem: null }));
+    changeToGp({ id: Symbol("to-gp"), changes: cleared, made: null, saved: "" });
+    if (moved) {
+      const { rows } = now.current.toGp;
+      changeRows(rows, rows.map(({ named }) => named));
+    }
+  }
+
+  function addChange() {
+    const key = rowKeys.current++;
+    changeChanges([...now.current.toGp.changes, changeAfresh(key)], false);
+    // Drawn, so that it can take the focus.
+    draw({});
+    focus(`#to-gp-change-${key}-bar`);
+  }
+
+  function removeChange(key: number) {
+    const { changes } = now.current.toGp;
+    const gone = changes.find((change) => change.key === key);
+    changeChanges(
+      changes.filter((change) => change !== gone),
+      gone !== undefined && moves(gone),
+    );
+  }
+
+  /** Change the change `key`: another kind starts with no value. */
+  function changeChange(key: number, changes: Partial<GpChange>) {
+    const before = now.current.toGp.changes.find((change) => change.key === key);
+    if (!before) {
+      return;
+    }
+    const after = { ...before, ...changes, ...(changes.kind && changes.kind !== before.kind && { value: "" }) };
+    const all = now.current.toGp.changes.map((change) => (change === before ? after : change));
+    changeChanges(all, moves(before) || moves(after));
+  }
+
+  /** The conversion's arguments: the tempo, the song's changes, each by its bar from 0, and each row's
+   * file by its name and size, its track, what played it and every answer so far. */
   function toGpArgs() {
-    const { bpm, rows } = now.current.toGp;
+    const { bpm, rows, changes } = now.current.toGp;
+    const given = (kind: string, read: (value: string) => unknown) =>
+      Object.fromEntries(changes.filter((change) => change.kind === kind).map(({ bar, value }) => [Number(bar) - 1, read(value)]));
+    const times = given("time", (value) => value.split("/").map(Number));
+    const bpms = given("tempo", Number);
     return {
       bpm: Number(bpm),
+      ...(changes.some(({ kind }) => kind === "time") && { times }),
+      ...(changes.some(({ kind }) => kind === "tempo") && { bpms }),
       rows: rows.map(({ file, track, type, kit, tuning, answers }) => ({
         ...{ name: file!.name, size: file!.bytes.length, track },
         instrument: type === DRUMS ? kit : type,
@@ -1333,6 +1419,14 @@ export function useManual() {
     event.preventDefault();
     settleNames();
     const { toGp } = now.current;
+    const problems = changeProblems(toGp.changes);
+    const wrong = toGp.changes.find(({ key }) => problems[key]);
+    if (wrong) {
+      draw({ toGp: { ...toGp, changes: toGp.changes.map((change) => ({ ...change, problem: problems[change.key] ?? null })) } });
+      problem(`${count(Object.keys(problems).length, "change")} can't be made as given: see below.`);
+      focus(`#to-gp-change-${wrong.key}-${problems[wrong.key]!.field}`);
+      return;
+    }
     const missing = toGp.rows.find(({ file }) => !file);
     if (missing) {
       problem(`Choose a MIDI file for row ${toGp.rows.indexOf(missing) + 1}.`);
@@ -1463,6 +1557,9 @@ export function useManual() {
     chooseTuning: (key: number, tuning: string) => changeRow(key, { tuning }),
     answerRow,
     setBpm,
+    addChange,
+    removeChange,
+    changeChange,
     convertToGp,
     downloadToGp,
     deleteFile,

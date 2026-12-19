@@ -16,6 +16,7 @@ import { Next, STEP_ICONS, Sparkle, Star, TAB_ICONS, Trash } from "./icons";
 import {
   DRUMS,
   type Drawn,
+  type GpChange,
   type GpForm,
   type KitsTab,
   type Page,
@@ -48,6 +49,7 @@ const GP_FORMS = {
 };
 /** The most rows the form takes (section 7 of the Guitar Pro plan). */
 const MAX_ROWS = 32;
+const MAX_CHANGES = 64;
 const TITLE = "font-display font-bold text-xl mt-6 mb-2";
 
 /** The manual mode: the steps from choosing a file to the download, Remap and Guitar Pro (ADRs 0097,
@@ -843,7 +845,9 @@ function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
         <p className="mb-4">
           Turn MIDI files, one for each instrument, into one Guitar Pro song, with note lengths, strings and playing
           techniques written as notation. Export each file from your DAW as one clip that covers the song from bar 1.
-          Rows with the same track name become one track. Your files stay in your browser.
+          Rows with the same track name become one track. A clip doesn&apos;t carry the song&apos;s changes of time
+          signature or tempo, so add each from the bar it starts on, as your DAW&apos;s ruler numbers it. Your files
+          stay in your browser.
         </p>
         <form id="to-gp-form" onSubmit={manual.convertToGp}>
           <div className="field">
@@ -859,6 +863,82 @@ function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
               onChange={(event) => manual.setBpm(event.target.value)}
             />
           </div>
+          <div id="to-gp-song-changes">
+            {toGp.changes.map((change, at) => {
+              const id = `to-gp-change-${change.key}`;
+              const marked = (field: string) =>
+                change.problem?.field === field
+                  ? ({ "aria-invalid": true, "aria-describedby": `${id}-problem` } as const)
+                  : {};
+              const time = change.kind === "time";
+              return (
+                <fieldset key={change.key} id={id}>
+                  <legend>{`Change ${at + 1}`}</legend>
+                  <div className="field">
+                    <label htmlFor={`${id}-bar`}>From bar</label>
+                    <input
+                      id={`${id}-bar`}
+                      type="number"
+                      required
+                      min={1}
+                      max={10000}
+                      step={1}
+                      value={change.bar}
+                      {...marked("bar")}
+                      onChange={(event) => manual.changeChange(change.key, { bar: event.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${id}-kind`}>What changes?</label>
+                    <select
+                      id={`${id}-kind`}
+                      value={change.kind}
+                      onChange={(event) =>
+                        manual.changeChange(change.key, { kind: event.target.value as GpChange["kind"] })
+                      }
+                    >
+                      <option value="time">The time signature</option>
+                      <option value="tempo">The tempo</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${id}-value`}>{time ? "Time signature, such as 5/4" : "Tempo, in BPM"}</label>
+                    <input
+                      id={`${id}-value`}
+                      type={time ? "text" : "number"}
+                      required
+                      {...(!time && { min: 3.577, max: 1000, step: "any" })}
+                      value={change.value}
+                      {...marked("value")}
+                      onChange={(event) => manual.changeChange(change.key, { value: event.target.value })}
+                    />
+                  </div>
+                  {change.problem && (
+                    <p id={`${id}-problem`} className="font-bold text-sm text-[#B91C3C]">
+                      {change.problem.text}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    id={`${id}-remove`}
+                    className={SMALL}
+                    onClick={() => manual.removeChange(change.key)}
+                  >
+                    Remove this change
+                  </button>
+                </fieldset>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            id="to-gp-add-change"
+            className={SMALL}
+            disabled={toGp.changes.length >= MAX_CHANGES}
+            onClick={manual.addChange}
+          >
+            + Add a change
+          </button>
           <div id="to-gp-rows">
             {toGp.rows.map((row, at) => {
               const id = `to-gp-${row.key}`;
