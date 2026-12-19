@@ -24,13 +24,20 @@ const pickers = Object.fromEntries(["midi", "remap-midi", "gp-score"].map((id) =
 const saved = [];
 const focused = [];
 const element = (selector) => ({ scrollIntoView() {}, focus: () => focused.push(selector) });
+/** What the hook returned as React last drew it. */
+let current = () => undefined;
+/** Whether the browser finds `selector`: the tab's own elements, `#gp-` and `#to-gp-`, once React has
+ * drawn them, and the rest of the page, which isn't drawn here, always. */
+const found = (selector) =>
+  !/^#(?:to-)?gp-/.test(selector) ||
+  renderToStaticMarkup(createElement(GuitarPro, { manual: current() })).includes(`id="${selector.slice(1)}"`);
 globalThis.window = globalThis;
 globalThis.HTMLIFrameElement = class {};
 globalThis.document = {
   nodeType: 9,
   addEventListener() {},
   body: { append() {} },
-  querySelector: element,
+  querySelector: (selector) => (found(selector) ? element(selector) : null),
   querySelectorAll: (selector) =>
     Object.values(pickers).filter(({ id }) => selector === 'input[type="file"]' || selector.split(", ").includes(`#${id}`)),
   createElement: () => ({
@@ -147,6 +154,7 @@ async function opened() {
   [saved, focused].forEach((list) => list.splice(0));
   live.clear();
   let manual;
+  current = () => manual;
   root = createRoot({ nodeType: 1, tagName: "DIV", ownerDocument: document, addEventListener() {} });
   root.render(createElement(() => ((manual = useManual()), null)));
   await settled();
