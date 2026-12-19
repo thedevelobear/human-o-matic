@@ -47,7 +47,13 @@ export type TabName = (typeof TABS)[number];
 export type KitsTab = Exclude<TabName, "guitarpro">;
 /** The choice that leaves a Guitar Pro track out of the zip. */
 export const SKIP = "skip";
+/** The Guitar Pro tab's two forms: a .gp to MIDI files, and MIDI files to a .gp. */
+export type GpForm = "toMidi" | "toGp";
+/** A row's type that is a drum kit, chosen beside it. Any other is a guitar's ID, "bass" or "other". */
+export const DRUMS = "drums";
 
+// What a download is, by its extension. A .gp is a zip that no browser should name as one.
+const TYPES = { mid: "audio/midi", zip: "application/zip", gp: "application/octet-stream" };
 // How long a download's Blob URL lives after the download starts, and the toast stays.
 const REVOKE_MS = 10_000;
 const TOAST_MS = 6_000;
@@ -114,6 +120,44 @@ const gpAfresh = () => ({
   saved: "",
 });
 
+/** A row of the Guitar Pro tab's other form: a MIDI file, the track it goes in, what played it and in
+ * which tuning, and what its last conversion asked or refused of it (ADR 0194). Its `key`, which no
+ * other row of the visit takes, names its inputs. */
+const rowAfresh = (key: number) => ({
+  key,
+  file: null as { name: string; bytes: Uint8Array } | null,
+  track: "",
+  /** DRUMS, a guitar's ID, "bass" or "other", or "" until one is chosen. */
+  type: "",
+  kit: "",
+  tuning: "",
+  answers: {} as Reply,
+  decisions: [] as Reply[],
+  asked: null as Asked | null,
+  refused: "",
+});
+export type GpRow = ReturnType<typeof rowAfresh>;
+
+/** The other form: MIDI files, a row each, and their tempo, apart from the page's MIDI file and the
+ * form's .gp. */
+const toGpAfresh = () => ({
+  // New for any change to a row or the tempo, which makes any reply under way stale.
+  id: Symbol("to-gp"),
+  bpm: "",
+  rows: [] as GpRow[],
+  /** The last `midi_to_gp`, once every note is placed. */
+  made: null as Reply | null,
+  saved: "",
+});
+
+/** What a row keeps when it changes: what it is, and nothing that came of it. */
+const kept = ({ key, file, track, type, kit, tuning }: GpRow): GpRow => ({
+  ...rowAfresh(key),
+  ...{ file, track, type, kit, tuning },
+});
+
+const stem = (name = "") => name.replace(/\.midi?$/i, "");
+
 /** What the page holds of one MIDI file, from choosing it to deleting it. */
 const fresh = () => ({
   file: null as { name: string; bytes: Uint8Array } | null,
@@ -168,7 +212,11 @@ const started = () => ({
   lastApplied: "Nothing applied yet",
   toast: { title: "", body: "", shown: false },
   gp: gpAfresh(),
-  /** The kit chosen last for a Guitar Pro drum track, the next one's first guess. */
+  gpForm: "toMidi" as GpForm,
+  toGp: toGpAfresh(),
+  /** The guitars and the bass a row can be, with their tunings, from the worker's `gp_instruments`. */
+  instruments: null as Reply | null,
+  /** The kit chosen last for a Guitar Pro drum track or row, the next one's first guess. */
   drumKit: "",
   /** The Blob URLs of this visit's downloads. */
   urls: [] as string[],
@@ -218,6 +266,7 @@ export function useManual() {
   const waiting = useRef(new Map<number, (reply: { out?: string | Uint8Array; error?: string }) => void>());
   const calls = useRef(0);
   const draws = useRef(0);
+  const rowKeys = useRef(0);
   // Whether the page is moving on, so a second click can't apply a round twice.
   const moving = useRef(false);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -272,6 +321,7 @@ export function useManual() {
 
   const theFile = (): unknown => now.current.file;
   const theGp = (): unknown => now.current.gp.id;
+  const theToGp = (): unknown => now.current.toGp.id;
 
   /** One call of the worker API: its reply, a download's bytes, or `{error}`. A reply about a file
    * the user has since changed or deleted, or for the Guitar Pro tab, whose calls give `theGp`, an
@@ -892,15 +942,19 @@ export function useManual() {
     set({ saved: `Saved as ${save(out, "humanized")}.` });
   }
 
-  /** Give the browser `bytes` to save, named after the file they were `made` of and this visit's
-   * count, by a Blob URL revoked 10 seconds after the download starts (ADR 0121). Gives the name. */
-  function save(bytes: Uint8Array, made: "humanized" | "remapped" | "converted"): string {
+  /** Give the browser `bytes` to save, named after the file `name` they were `made` of and this
+   * visit's count, by a Blob URL revoked 10 seconds after the download starts (ADR 0121). Gives the
+   * name. */
+  function save(
+    bytes: Uint8Array,
+    made: "humanized" | "remapped" | "converted",
+    name = now.current.file!.name,
+    ext: keyof typeof TYPES = "mid",
+  ): string {
     const downloads = now.current.downloads + 1;
-    const [file, type] =
-      made === "converted" ? [now.current.gp.file, "application/zip"] : [now.current.file, "audio/midi"];
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type }));
-    link.download = downloadName(file!.name, downloads, made);
+    link.href = URL.createObjectURL(new Blob([bytes as BlobPart], { type: TYPES[ext] }));
+    link.download = downloadName(name, downloads, made, ext);
     document.body.append(link);
     link.click();
     link.remove();
@@ -1107,20 +1161,226 @@ export function useManual() {
       }
       return;
     }
-    changeGp({ saved: `Saved as ${save(out, "converted")}.` });
+    changeGp({ saved: `Saved as ${save(out, "converted", now.current.gp.file!.name, "zip")}.` });
+  }
+
+  // MIDI to Guitar Pro, the tab's other form: a row for each MIDI file, its track and what played it,
+  // the requests and refusals under their rows, and one .gp. Each call sends every row's file, one
+  // after another, with every answer so far (ADR 0194).
+
+  /** Show one of the tab's forms, each keeping what it holds while the other is shown. */
+  function showGpForm(form: GpForm) {
+    set({ gpForm: form });
+    say("");
+    problem("");
+    if (form === "toGp") {
+      loadInstruments();
+    }
+  }
+
+  async function loadInstruments() {
+    if (now.current.instruments) {
+      return;
+    }
+    const reply = await ask("gp_instruments", {}, undefined, () => null);
+    if (!failed(reply)) {
+      set({ instruments: reply });
+    }
+  }
+
+  function changeToGp(changes: Partial<Page["toGp"]>) {
+    set({ toGp: { ...now.current.toGp, ...changes } });
+  }
+
+  /** The rows, with no result. The tracks `touched` lose their unclear beats' answers and the questions
+   * of each of their rows, since a row joined or left them or changed what they hold. */
+  function changeRows(rows: GpRow[], touched: string[]) {
+    const afresh = rows.map((row) => {
+      if (!touched.includes(row.track)) {
+        return row;
+      }
+      const { grids: _, ...answers } = row.answers;
+      return { ...row, answers, decisions: [], asked: null };
+    });
+    changeToGp({ id: Symbol("to-gp"), rows: afresh, made: null, saved: "" });
+    say("");
+    problem("");
+  }
+
+  function addRow() {
+    loadInstruments();
+    const key = rowKeys.current++;
+    changeRows([...now.current.toGp.rows, rowAfresh(key)], []);
+    focus(`#to-gp-${key}-clip`);
+  }
+
+  function removeRow(key: number) {
+    const { rows } = now.current.toGp;
+    const gone = rows.find((row) => row.key === key);
+    changeRows(
+      rows.filter((row) => row !== gone),
+      gone ? [gone.track] : [],
+    );
+  }
+
+  /** Change the row `key`, which drops its answers and what was asked or refused of it. */
+  function changeRow(key: number, changes: Partial<GpRow>) {
+    const { rows } = now.current.toGp;
+    const before = rows.find((row) => row.key === key);
+    if (!before) {
+      return;
+    }
+    const changed = rows.map((row) => (row === before ? { ...kept(row), ...changes } : row));
+    changeRows(changed, [before.track, changes.track ?? before.track]);
+  }
+
+  /** Take `file` as the row's, its name the track's until another is given. */
+  async function chooseRowFile(key: number, file: File | undefined) {
+    if (!file) {
+      return;
+    }
+    if (!/\.midi?$/i.test(file.name)) {
+      problem(`${file.name} isn't a .mid or .midi file`);
+      return;
+    }
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const row = now.current.toGp.rows.find((each) => each.key === key);
+    const named = !row?.track || row.track === stem(row.file?.name);
+    changeRow(key, { file: { name: file.name, bytes }, ...(named && { track: stem(file.name) }) });
+    set({ deleted: "" });
+  }
+
+  /** What played a row: a drum kit takes the last one chosen, and a guitar or the bass its standard
+   * tuning. */
+  function chooseRowType(key: number, type: string) {
+    const { instruments, drumKit, toGp } = now.current;
+    const strung = type === "bass" ? instruments?.bass : instruments?.guitars.find(({ id }: Reply) => id === type);
+    const kit = toGp.rows.find((row) => row.key === key)?.kit || drumKit;
+    changeRow(key, { type, kit: type === DRUMS ? kit : "", tuning: strung?.standard ?? "" });
+  }
+
+  /** A row's kit, which also fills the drum rows that have none. */
+  function chooseRowKit(key: number, kit: string) {
+    changeRow(key, { kit });
+    const rows = now.current.toGp.rows.map((row) => (row.type === DRUMS && !row.kit ? { ...row, kit } : row));
+    changeToGp({ rows });
+    set({ drumKit: kit });
+  }
+
+  function answerRow(key: number, name: string, value: string | boolean) {
+    const rows = now.current.toGp.rows.map(({ asked, ...row }) => ({
+      ...row,
+      asked: row.key === key && asked ? { ...asked, values: { ...asked.values, [name]: value } } : asked,
+    }));
+    changeToGp({ rows });
+  }
+
+  function setBpm(bpm: string) {
+    changeToGp({ id: Symbol("to-gp"), bpm, made: null, saved: "" });
+  }
+
+  /** The conversion's arguments: the tempo, and each row's file by its name and size, its track, what
+   * played it and every answer so far. */
+  function toGpArgs() {
+    const { bpm, rows } = now.current.toGp;
+    return {
+      bpm: Number(bpm),
+      rows: rows.map(({ file, track, type, kit, tuning, answers }) => ({
+        ...{ name: file!.name, size: file!.bytes.length, track },
+        instrument: type === DRUMS ? kit : type,
+        ...(tuning && { tuning }),
+        ...answers,
+      })),
+    };
+  }
+
+  /** Every row's file, one after another, as `midi_to_gp` takes them. */
+  function toGpBytes(): Uint8Array {
+    const files = now.current.toGp.rows.map(({ file }) => file!.bytes);
+    const all = new Uint8Array(files.reduce((sum, { length }) => sum + length, 0));
+    files.reduce((at, bytes) => (all.set(bytes, at), at + bytes.length), 0);
+    return all;
+  }
+
+  /** Convert the rows with the answers given so far, and show the rows to change and the requests
+   * still open, each under its row, or what was changed and the download. */
+  async function convertToGp(event: SubmitEvent) {
+    event.preventDefault();
+    const { toGp } = now.current;
+    const missing = toGp.rows.find(({ file }) => !file);
+    if (missing) {
+      problem(`Choose a MIDI file for row ${toGp.rows.indexOf(missing) + 1}.`);
+      focus(`#to-gp-${missing.key}-clip`);
+      return;
+    }
+    const rows = toGp.rows.map((row) =>
+      row.asked ? { ...row, answers: remapAnswers(row.answers, row.decisions, row.asked.values) } : row,
+    );
+    changeToGp({ rows });
+    problem("");
+    say("Converting the files");
+    const reply = await ask("midi_to_gp", toGpArgs(), toGpBytes(), theToGp);
+    if (failed(reply)) {
+      say("");
+      return;
+    }
+    const asked: Record<number, Asked> = {};
+    for (const { row, requests } of reply.decisions) {
+      asked[row] = await requestForms(requests, theToGp);
+    }
+    const refused: Record<number, string> = Object.fromEntries(
+      reply.refused.map(({ row, why }: { row: number; why: string }) => [row, why]),
+    );
+    const answered = now.current.toGp.rows.map((row, at) => ({
+      ...row,
+      decisions: reply.decisions.find((each: Reply) => each.row === at)?.requests ?? [],
+      asked: asked[at] ?? null,
+      refused: refused[at] ?? "",
+    }));
+    const open = answered.flatMap(({ decisions }) => decisions).length;
+    const first = answered.find((row) => row.refused);
+    const made = open || first ? null : reply;
+    draw({ toGp: { ...now.current.toGp, rows: answered, made } });
+    say(
+      made
+        ? `Converted: ${count(reply.tracks, "track")} in one Guitar Pro file.`
+        : open
+          ? `${count(open, "question")} came up: answer below, then convert.`
+          : "",
+    );
+    if (first) {
+      problem(`${count(reply.refused.length, "row")} can't be played as chosen: choose another tuning or type below.`);
+    }
+    if (made || first) {
+      focus(made ? "#to-gp-get" : `#to-gp-${first!.key}-tuning`);
+    }
+  }
+
+  async function downloadToGp() {
+    const out = await ask("midi_to_gp", { ...toGpArgs(), download: true }, toGpBytes(), theToGp);
+    if (!(out instanceof Uint8Array)) {
+      if (!failed(out)) {
+        problem("The engine gave no file; start over.");
+      }
+      return;
+    }
+    const [{ file }] = now.current.toGp.rows as [GpRow];
+    changeToGp({ saved: `Saved as ${save(out, "converted", file!.name, "gp")}.` });
   }
 
   // Delete my file now, each tab's.
 
   function deleteFile() {
     now.current.urls.forEach((url) => URL.revokeObjectURL(url));
-    const { file, gp, chosen } = now.current;
+    const { file, gp, toGp, chosen } = now.current;
     const { reperform, remap } = chosen;
+    const held = [file, gp.file, ...toGp.rows.map((row) => row.file)].filter(Boolean).length;
     startOver({
       engine: engineState({}),
       saved: "",
       chosen: { reperform: { ...reperform, apart: false }, remap: { ...remap, apart: false } },
       gp: gpAfresh(),
+      toGp: toGpAfresh(),
       urls: [],
     });
     letGo('input[type="file"]');
@@ -1129,7 +1389,7 @@ export function useManual() {
     showTab("reperform");
     show("file");
     // Apart from the status, which the new engine's progress takes over, until a file is chosen.
-    const [gone, them] = file && gp.file ? ["files are", "them"] : ["file is", "it"];
+    const [gone, them] = held > 1 ? ["files are", "them"] : ["file is", "it"];
     set({ deleted: `Your ${gone} deleted: the engine that held ${them} has ended, and starts again.` });
   }
 
@@ -1163,6 +1423,18 @@ export function useManual() {
     answerGp,
     convertGp,
     downloadGp,
+    showGpForm,
+    addRow,
+    removeRow,
+    chooseRowFile,
+    chooseRowType,
+    chooseRowKit,
+    nameRow: (key: number, track: string) => changeRow(key, { track }),
+    chooseTuning: (key: number, tuning: string) => changeRow(key, { tuning }),
+    answerRow,
+    setBpm,
+    convertToGp,
+    downloadToGp,
     deleteFile,
   };
 }

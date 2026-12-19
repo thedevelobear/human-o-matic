@@ -8,12 +8,15 @@ import { barsLabel, changeLines, conversionLines, creativeLines, remapLines } fr
 import type { Option, Section } from "../../lib/types";
 import { Mascot } from "../Mascot";
 import { Brand, CARD, HEADING, MAIN, SECONDARY } from "../Page";
+import { Fields } from "./Fields";
 import { Modal, QUIET } from "./Modal";
 import { Requests } from "./Requests";
 import { RoundCard } from "./RoundCard";
 import { Next, STEP_ICONS, Sparkle, Star, TAB_ICONS, Trash } from "./icons";
 import {
+  DRUMS,
   type Drawn,
+  type GpForm,
   type KitsTab,
   type Page,
   SKIP,
@@ -33,6 +36,18 @@ const TAB_NAMES: Record<TabName, string> = {
   guitarpro: "Guitar Pro",
 };
 const SMALL = "retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold";
+/** The Guitar Pro tab's switch between its two forms. */
+const GP_FORMS = {
+  type: "segments",
+  name: "direction",
+  label: "Convert",
+  options: [
+    { value: "toMidi", label: "Guitar Pro → MIDI" },
+    { value: "toGp", label: "MIDI → Guitar Pro" },
+  ],
+};
+/** The most rows the form takes (section 7 of the Guitar Pro plan). */
+const MAX_ROWS = 32;
 const TITLE = "font-display font-bold text-xl mt-6 mb-2";
 
 /** The manual mode: the steps from choosing a file to the download, Remap and Guitar Pro (ADRs 0097,
@@ -40,14 +55,14 @@ const TITLE = "font-display font-bold text-xl mt-6 mb-2";
 export function Manual() {
   const manual = useManual();
   const { page, dialogs } = manual;
-  const { engine, file, tab, step, sections, rounds, summary, remap, gp } = page;
+  const { engine, file, tab, step, sections, rounds, summary, remap, gp, toGp } = page;
   const ready = engine.phase === "ready";
   const kitsLoaded = page.kits.from.length > 0;
   const song = file && (page.bars ? `${file.name} (${count(page.bars, "bar")})` : file.name);
   // The files the page holds, the MIDI file's and the Guitar Pro tab's, as the dialogs name them.
-  const held = [song, gp.file?.name].filter(Boolean);
+  const held = [...new Set([song, gp.file?.name, ...toGp.rows.map((row) => row.file?.name)].filter(Boolean))];
   const [files, them] = held.length > 1 ? ["files", "them"] : ["file", "it"];
-  const yours = `your ${files}, ${held.join(" and ")}, and everything made from ${them}`;
+  const yours = `your ${files}, ${listed(held as string[])}, and everything made from ${them}`;
   const more = page.cameUp.length > 0 ? cameUp(page.cameUp) : null;
 
   const changeTab = (event: KeyboardEvent) => {
@@ -606,6 +621,7 @@ function StepCard(props: {
 const FILES = {
   midi: { label: "A drum MIDI file, .mid or .midi, up to 512 KB", accept: ".mid,.midi" },
   score: { label: "A Guitar Pro file, .gp, up to 2 MB", accept: ".gp" },
+  clip: { label: "Its MIDI file, .mid or .midi, up to 512 KB", accept: ".mid,.midi" },
 };
 
 /** A tab's file picker, which another's of the same `kind` lets go of its file for, and the file
@@ -678,9 +694,32 @@ function KitPickers(props: { ids: [string, string]; tab: KitsTab; manual: Return
   );
 }
 
-/** The Guitar Pro tab: the song's tracks, each with what plays it, and once it is converted, what was
- * changed and the zip. */
+/** The Guitar Pro tab: a switch between its two forms, each keeping what it holds while the other is
+ * shown. */
 export function GuitarPro({ manual }: { manual: ReturnType<typeof useManual> }) {
+  const { gpForm } = manual.page;
+  return (
+    <>
+      <div className="mb-4">
+        <Fields
+          fields={[GP_FORMS]}
+          prefix="gp"
+          values={{ direction: gpForm }}
+          onChange={(_, form) => manual.showGpForm(form as GpForm)}
+        />
+      </div>
+      <div id="to-midi" hidden={gpForm !== "toMidi"}>
+        <ToMidi manual={manual} />
+      </div>
+      <div id="to-gp" hidden={gpForm !== "toGp"}>
+        <ToGp manual={manual} />
+      </div>
+    </>
+  );
+}
+
+/** The song's tracks, each with what plays it, and once it is converted, what was changed and the zip. */
+function ToMidi({ manual }: { manual: ReturnType<typeof useManual> }) {
   const { gp, kits } = manual.page;
   // By number, as Guitar Pro lists them, since two tracks can have one name.
   const names = gp.tracks.map(({ name }, at) => `${at + 1}. ${name || "No name"}`);
@@ -777,6 +816,186 @@ export function GuitarPro({ manual }: { manual: ReturnType<typeof useManual> }) 
           onClick={manual.downloadGp}
         >
           Download the zip
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** MIDI files, a row each, with the track each goes in and what played it, the requests and refusals
+ * under their rows, and once they are converted, what was changed and the .gp (ADR 0194). */
+function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
+  const { toGp, kits, instruments } = manual.page;
+  const names = toGp.rows.map(({ track }, at) => `${at + 1}. ${track || "No name"}`);
+  const guitars: { id: string; name: string; tunings: string[] }[] = instruments?.guitars ?? [];
+  const types = [
+    { value: DRUMS, label: "A drum kit" },
+    ...guitars.map(({ id, name }) => ({ value: id, label: name })),
+    { value: "bass", label: "Bass" },
+    { value: "other", label: "Other" },
+  ];
+  return (
+    <>
+      <div className={CARD}>
+        <h2 id="to-gp-title" tabIndex={-1} className={`${HEADING} mb-4`}>
+          MIDI to Guitar Pro
+        </h2>
+        <p className="mb-4">
+          Turn MIDI files, one for each instrument, into one Guitar Pro song, with note lengths, strings and playing
+          techniques written as notation. Export each file from your DAW as one clip that covers the song from bar 1.
+          Rows with the same track name become one track. Your files stay in your browser.
+        </p>
+        <form id="to-gp-form" onSubmit={manual.convertToGp}>
+          <div className="field">
+            <label htmlFor="to-gp-bpm">The song&apos;s tempo, in BPM</label>
+            <input
+              id="to-gp-bpm"
+              type="number"
+              required
+              min={3.577}
+              max={1000}
+              step="any"
+              value={toGp.bpm}
+              onChange={(event) => manual.setBpm(event.target.value)}
+            />
+          </div>
+          <div id="to-gp-rows">
+            {toGp.rows.map((row, at) => {
+              const id = `to-gp-${row.key}`;
+              const strung = row.type === "bass" ? instruments?.bass : guitars.find(({ id }) => id === row.type);
+              return (
+                // The design's card for each row, its legend the row's number and track.
+                <fieldset key={row.key} id={`${id}-row`}>
+                  <legend>{names[at]}</legend>
+                  <FilePicker
+                    prefix={`${id}-`}
+                    kind="clip"
+                    name={row.file?.name}
+                    choose={(chosen) => manual.chooseRowFile(row.key, chosen)}
+                  />
+                  <div className="field">
+                    <label htmlFor={`${id}-track`}>Track name</label>
+                    <input
+                      id={`${id}-track`}
+                      type="text"
+                      required
+                      value={row.track}
+                      onChange={(event) => manual.nameRow(row.key, event.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${id}-type`}>What played it?</label>
+                    <select
+                      id={`${id}-type`}
+                      required
+                      value={row.type}
+                      onChange={(event) => manual.chooseRowType(row.key, event.target.value)}
+                    >
+                      {!row.type && <option value="">Choose what played it</option>}
+                      {types.map(({ value, label }) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {row.type === DRUMS && (
+                    <div className="field">
+                      <label htmlFor={`${id}-kit`}>Which drum kit was it made for?</label>
+                      <select
+                        id={`${id}-kit`}
+                        required
+                        value={row.kit}
+                        onChange={(event) => manual.chooseRowKit(row.key, event.target.value)}
+                      >
+                        {!row.kit && <option value="">Choose a drum kit</option>}
+                        {kits.from.map(({ value, label }) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {strung && (
+                    <div className="field">
+                      <label htmlFor={`${id}-tuning`}>Tuning</label>
+                      <select
+                        id={`${id}-tuning`}
+                        value={row.tuning}
+                        aria-invalid={row.refused ? true : undefined}
+                        aria-describedby={row.refused ? `${id}-refused` : undefined}
+                        onChange={(event) => manual.chooseTuning(row.key, event.target.value)}
+                      >
+                        {strung.tunings.map((tuning: string) => (
+                          <option key={tuning} value={tuning}>
+                            {tuning}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {row.refused && (
+                    <p id={`${id}-refused`} className="font-bold text-sm text-[#B91C3C]">
+                      {row.refused}
+                    </p>
+                  )}
+                  {row.asked && (
+                    <Requests
+                      asked={row.asked}
+                      prefix={`${id}-request`}
+                      onChange={(name, value) => manual.answerRow(row.key, name, value)}
+                      onKits={() => document.getElementById(`${id}-kit`)?.focus()}
+                    />
+                  )}
+                  <button type="button" id={`${id}-remove`} className={SMALL} onClick={() => manual.removeRow(row.key)}>
+                    Remove this row
+                  </button>
+                </fieldset>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            id="to-gp-add"
+            className={`secondary ${SECONDARY} mt-6`}
+            disabled={toGp.rows.length >= MAX_ROWS}
+            onClick={manual.addRow}
+          >
+            + Add instrument
+          </button>
+        </form>
+        <div id="to-gp-done" hidden={!toGp.made}>
+          <h3 className={TITLE}>What was changed or left out</h3>
+          <ul id="to-gp-changes" className="list-disc pl-6 space-y-1">
+            {toGp.made && <Lines lines={changeLines(toGp.made, names)} />}
+          </ul>
+          <p id="to-gp-listen" className="mt-3">
+            The download is one Guitar Pro file, with a track for each track name. Open it in Guitar Pro 7 or later.
+          </p>
+          <p id="to-gp-saved" role="status" className="font-mono text-sm mt-3 empty:hidden">
+            {toGp.saved}
+          </p>
+        </div>
+      </div>
+      <div className="cta">
+        <button
+          id="to-gp-run"
+          form="to-gp-form"
+          className={`next ${MAIN}`}
+          disabled={kits.from.length === 0 || toGp.rows.length === 0}
+          hidden={toGp.made !== null}
+        >
+          Convert <Next />
+        </button>
+        <button
+          type="button"
+          id="to-gp-get"
+          className={`next ${MAIN}`}
+          hidden={toGp.made === null}
+          onClick={manual.downloadToGp}
+        >
+          Download the .gp
         </button>
       </div>
     </>
@@ -947,6 +1166,11 @@ function Applied({ page }: { page: Page }) {
       </ul>
     </li>
   ));
+}
+
+/** Names as words: "a", "a and b", or "a, b and c". */
+function listed(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join("");
 }
 
 function Lines({ lines }: { lines: string[] }) {

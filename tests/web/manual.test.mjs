@@ -1,7 +1,9 @@
 // The manual page's Guitar Pro tab, `site/components/manual/`, run as the page runs it, by the app's
 // own React, with a stand-in for the engine's worker: its file is apart from the MIDI file, each call
 // sends the file with every answer so far, a choice changed drops what came of the one before, and
-// "Delete my file now" leaves nothing of either file (ADR 0189). The hook draws no page here, so React
+// "Delete my file now" leaves nothing of either file (ADR 0189). Its other form, a switch away, sends
+// every row's file one after another with every answer so far, shows what is asked or refused under
+// its row, and a row changed drops what came of it (ADR 0194). The hook draws no page here, so React
 // needs of the DOM only what is here, and the tab's markup is drawn from what the hook holds.
 
 import "./tsx.mjs";
@@ -49,7 +51,7 @@ URL.revokeObjectURL = (url) => live.delete(url);
 globalThis.fetch = () => assert.fail("the page sent a request");
 mock.timers.enable({ apis: ["setTimeout"] });
 
-const { SKIP, useManual } = await import("../../site/components/manual/useManual.ts");
+const { DRUMS, SKIP, useManual } = await import("../../site/components/manual/useManual.ts");
 const { GuitarPro } = await import("../../site/components/manual/Manual.tsx");
 
 const TRACKS = [
@@ -68,6 +70,17 @@ const choke = {
   details: { source: "crash.1.choke", count: 1 },
 };
 const CHANGES = [{ track: 1, what: "<b>A wah</b> isn't played", bars: [[0, 1]], more: 0 }];
+const loose = {
+  kind: "ambiguous_bars",
+  message: "Which grid is it on?",
+  answer_with: ["grids"],
+  options: [],
+  details: { bars: [{ bar: 0, beats: [{ beat: 1, grid: "16th", alternatives: ["8th_triplet"], largest_offset_ms: 20 }] }] },
+};
+const INSTRUMENTS = {
+  guitars: [{ id: "odin-iii", name: "Odin III", tunings: ["8str F# Standard", "6str E Standard"], standard: "6str E Standard" }],
+  bass: { tunings: ["4str E Standard", "5str B Standard"], standard: "4str E Standard" },
+};
 
 /** The engine's stand-in. Track 1's guitar can't play it, and each drum track asks until answered. */
 const ANSWERS = {
@@ -84,6 +97,23 @@ const ANSWERS = {
       return new Uint8Array(1);
     }
     return { files: Object.keys(choices).length, decisions, refused, changes: CHANGES, count: 1 };
+  },
+  gp_instruments: () => INSTRUMENTS,
+  // A guitar in 6str E Standard can't play its row, each drum row asks until answered, and then the
+  // Kit track's unclear beats are asked on its first row.
+  midi_to_gp: ({ rows, download }) => {
+    const refused = rows.flatMap(({ tuning, track }, row) =>
+      tuning === "6str E Standard" ? [{ row, why: `a note in bar 2 is out of reach of every string of ${track}` }] : [],
+    );
+    const drums = rows.flatMap(({ instrument, unmapped }, row) => (instrument.includes("/") && !unmapped ? [{ row, requests: [unnamed] }] : []));
+    const first = rows.findIndex(({ track }) => track === "Kit");
+    const beats = !drums.length && first >= 0 && !rows[first].grids ? [{ row: first, requests: [loose] }] : [];
+    const decisions = [...drums, ...beats];
+    if (download && !refused.length && !decisions.length) {
+      return new Uint8Array(3);
+    }
+    const changes = [{ row: 2, what: "Drum sound 30 is left out", bars: [[0, 1]], more: 0 }];
+    return { tracks: new Set(rows.map(({ track }) => track)).size, decisions, refused, changes, count: 1 };
   },
 };
 const engine = { asked: [], held: false, waiting: [], ended: 0 };
@@ -179,7 +209,8 @@ test("from a file to the zip, with only the questions that came up, each track's
   await settled();
   const asking = draw(manual);
   const radios = [...asking.matchAll(/type="radio"[^>]*? name="([^"]*)"/g)].map(([, name]) => name);
-  assert.equal(new Set(radios).size, 2, "each track's radios are a group of their own");
+  // The switch between the tab's forms aside.
+  assert.equal(new Set(radios).size, 3, "each track's radios are a group of their own");
   // The two tracks ask the same, so each one's questions are in a group with the track's name.
   const groups = [...asking.matchAll(/<div role="group" aria-labelledby="([^"]*)"><h3 id="([^"]*)"[^>]*>([^<]*)<\/h3>(.*?)<\/fieldset>/gs)];
   assert.deepEqual(groups.map(([, by, id, name]) => [by === id, name]), [[true, "2. Kit"], [true, "3. Kit"]]);
@@ -313,4 +344,237 @@ test("a file that isn't a .gp, or can't be read, says why, and nothing can be co
   await pick(manual, "gp-score", "broken.gp");
   assert.equal(manual().page.problem.text, "broken.gp: not a file saved by Guitar Pro 7 or later");
   assert.match(draw(manual), /id="gp-run"[^>]* disabled=""/);
+});
+
+// MIDI to Guitar Pro, the tab's other form.
+
+const toGp = (manual) => manual().page.toGp;
+const keys = (manual) => toGp(manual).rows.map(({ key }) => key);
+const midiSent = () => engine.asked.filter(({ call }) => call === "midi_to_gp");
+
+/** Add a row, choose its file and what played it. */
+async function addRow(manual, name, type, kit) {
+  manual().addRow();
+  await settled();
+  const key = keys(manual).at(-1);
+  manual().chooseRowFile(key, new File([name.repeat(2)], name));
+  await settled();
+  manual().chooseRowType(key, type);
+  if (kit) {
+    manual().chooseRowKit(key, kit);
+  }
+  await settled();
+  return key;
+}
+
+async function convertRows(manual) {
+  manual().convertToGp({ preventDefault() {} });
+  await settled();
+}
+
+/** A band of four rows: a guitar, two drum rows of one track, and a bass, at 120 BPM. */
+async function band(manual) {
+  manual().showGpForm("toGp");
+  await settled();
+  manual().setBpm("120");
+  await addRow(manual, "Lead.mid", "odin-iii");
+  await addRow(manual, "kit-a.mid", DRUMS, "gm/default");
+  await addRow(manual, "kit-b.mid", DRUMS);
+  await addRow(manual, "low.midi", "bass");
+  const [, a, b] = keys(manual);
+  manual().nameRow(a, "Kit");
+  manual().nameRow(b, "Kit");
+  await settled();
+}
+
+test("the switch shows one form at a time, and each keeps what it holds while the other is shown", async () => {
+  const manual = await opened();
+  await pick(manual, "gp-score", "song.gp");
+  manual().chooseInstrument(1, "gm/default");
+  await settled();
+  const first = draw(manual);
+  assert.match(first, /<legend>Convert<\/legend>/);
+  const forms = [...first.matchAll(/type="radio" id="gp-direction-\d" name="gp-direction"( checked="")? value="(\w+)"/g)];
+  assert.deepEqual(forms.map(([, on, value]) => [value, Boolean(on)]), [
+    ["toMidi", true],
+    ["toGp", false],
+  ]);
+  assert.match(first, /<div id="to-gp" hidden="">/);
+  assert.doesNotMatch(first, /<div id="to-midi" hidden="">/);
+
+  manual().showGpForm("toGp");
+  await settled();
+  await addRow(manual, "drums.mid", DRUMS);
+  manual().showGpForm("toMidi");
+  manual().showGpForm("toGp");
+  await settled();
+  assert.match(draw(manual), /<div id="to-midi" hidden="">/);
+  assert.deepEqual([manual().page.gp.file.name, manual().page.gp.choices[1], toGp(manual).rows[0].file.name], ["song.gp", "gm/default", "drums.mid"]);
+  // A drum row takes the last kit chosen on the tab, in either form.
+  assert.equal(toGp(manual).rows[0].kit, "gm/default");
+  assert.equal(engine.asked.filter(({ call }) => call === "gp_instruments").length, 1);
+});
+
+test("from MIDI files to the .gp, with only the questions that came up, each under its row", async () => {
+  const manual = await opened();
+  await band(manual);
+  const [lead, a, b, low] = keys(manual);
+  const rows = toGp(manual).rows;
+  // A file names its track until it is named, a kit chosen fills the drum rows with none, and a
+  // guitar and the bass take their standard tunings.
+  assert.deepEqual(rows.map(({ track, kit, tuning }) => [track, kit, tuning]), [
+    ["Lead", "", "6str E Standard"],
+    ["Kit", "gm/default", ""],
+    ["Kit", "gm/default", ""],
+    ["low", "", "4str E Standard"],
+  ]);
+  const drawn = draw(manual);
+  assert.deepEqual([...drawn.matchAll(/<legend>([^<]*)<\/legend>/g)].map(([, name]) => name).slice(1), ["1. Lead", "2. Kit", "3. Kit", "4. low"]);
+  assert.deepEqual([...drawn.matchAll(/<select id="to-gp-0-tuning"[^>]*>(.*?)<\/select>/g)][0][1].match(/value="[^"]*"/g), ['value="8str F# Standard"', 'value="6str E Standard"']);
+  assert.match(drawn, /<input id="to-gp-bpm" type="number" required="" min="3.577" max="1000" step="any" value="120"\/>/);
+  await convertRows(manual);
+
+  // Odin III can't play its row in that tuning, which is marked; the drum rows ask under each.
+  assert.equal(manual().page.problem.text, "1 row can't be played as chosen: choose another tuning or type below.");
+  assert.equal(focused.at(-1), `#to-gp-${lead}-tuning`);
+  const asking = draw(manual);
+  assert.match(asking, /<select id="to-gp-0-tuning" aria-invalid="true" aria-describedby="to-gp-0-refused">.*?<p id="to-gp-0-refused"[^>]*>a note in bar 2 is out of reach/s);
+  for (const key of [a, b]) {
+    assert.match(asking, new RegExp(`<fieldset id="to-gp-${key}-row">.*?Note 30.*?</fieldset>`, "s"));
+  }
+  assert.match(asking, /id="to-gp-get"[^>]* hidden=""/);
+  manual().chooseTuning(lead, "8str F# Standard");
+  manual().answerRow(a, "unmapped.30", "kick.hit");
+  manual().answerRow(b, "unmapped.30", "drop");
+  await settled();
+  await convertRows(manual);
+  assert.equal(manual().page.status.text, "1 question came up: answer below, then convert.");
+  assert.deepEqual(toGp(manual).rows.map(({ asked }) => asked?.forms.length ?? 0), [0, 1, 0, 0]);
+  manual().answerRow(a, "grids.0,1", "8th_triplet");
+  await settled();
+  await convertRows(manual);
+
+  const done = draw(manual);
+  const { args, file } = midiSent().at(-1);
+  assert.deepEqual(args, {
+    bpm: 120,
+    rows: [
+      { name: "Lead.mid", size: 16, track: "Lead", instrument: "odin-iii", tuning: "8str F# Standard" },
+      { name: "kit-a.mid", size: 18, track: "Kit", instrument: "gm/default", unmapped: { 30: "kick.hit" }, grids: { "0,1": "8th_triplet" } },
+      { name: "kit-b.mid", size: 18, track: "Kit", instrument: "gm/default", unmapped: { 30: "drop" } },
+      { name: "low.midi", size: 16, track: "low", instrument: "bass", tuning: "4str E Standard" },
+    ],
+  });
+  // Every row's file, one after another.
+  assert.equal(new TextDecoder().decode(file), "Lead.midLead.midkit-a.midkit-a.midkit-b.midkit-b.midlow.midilow.midi");
+  assert.equal(manual().page.status.text, "Converted: 3 tracks in one Guitar Pro file.");
+  assert.equal(focused.at(-1), "#to-gp-get");
+  assert.match(done, /<li>3\. Kit, bar 1: Drum sound 30 is left out<\/li>/);
+  assert.match(done, /id="to-gp-run"[^>]* hidden=""/);
+  assert.doesNotMatch(done, /id="to-gp-(?:done|get)"[^>]* hidden=""/);
+
+  manual().downloadToGp();
+  await settled();
+  assert.deepEqual(saved, ["Lead-converted-1.gp"]);
+  assert.deepEqual([...live], ["blob:application/octet-stream:0"]);
+  assert.equal(toGp(manual).saved, "Saved as Lead-converted-1.gp.");
+  assert.deepEqual(midiSent().at(-1).args, { ...args, download: true });
+  // The visit's downloads are counted from every tab.
+  await pick(manual, "gp-score", "song.gp");
+  [0, 1, 2].forEach((track) => manual().chooseInstrument(track, SKIP));
+  await settled();
+  await convert(manual);
+  manual().downloadGp();
+  await settled();
+  assert.deepEqual(saved, ["Lead-converted-1.gp", "song-converted-2.zip"]);
+});
+
+test("a changed row drops its answers, its track's unclear beats' and the result, and keeps the other rows' answers", async () => {
+  const manual = await opened();
+  await band(manual);
+  const [lead, a, b, low] = keys(manual);
+  manual().chooseTuning(lead, "8str F# Standard");
+  await settled();
+  await convertRows(manual);
+  manual().answerRow(a, "unmapped.30", "kick.hit");
+  manual().answerRow(b, "unmapped.30", "kick.hit");
+  await settled();
+  await convertRows(manual);
+  await convertRows(manual);
+  assert.ok(toGp(manual).made);
+  const answers = () => toGp(manual).rows.map(({ answers }) => Object.keys(answers).join());
+
+  // Another tempo or tuning drops the result alone, since no answer is of them.
+  manual().setBpm("90");
+  manual().chooseTuning(low, "5str B Standard");
+  await settled();
+  assert.deepEqual([toGp(manual).made, answers()], [null, ["", "unmapped,grids", "unmapped", ""]]);
+  // A kit changed drops its row's answers and its track's unclear beats', but no other answer.
+  manual().chooseRowKit(b, "gm/other");
+  await settled();
+  assert.deepEqual(answers(), ["", "unmapped", "", ""]);
+  assert.equal(manual().page.drumKit, "gm/other");
+  // A row removed is a row its track no longer holds.
+  await convertRows(manual);
+  manual().answerRow(b, "unmapped.30", "drop");
+  await settled();
+  await convertRows(manual);
+  manual().answerRow(a, "grids.0,1", "16th");
+  await settled();
+  await convertRows(manual);
+  assert.ok(toGp(manual).made);
+  manual().removeRow(b);
+  await settled();
+  assert.deepEqual([toGp(manual).made, answers(), keys(manual)], [null, ["", "unmapped", ""], [lead, a, low]]);
+
+  // A reply that comes back after a row changed is dropped.
+  engine.held = true;
+  await convertRows(manual);
+  manual().nameRow(low, "Bass");
+  release();
+  await settled();
+  assert.deepEqual([toGp(manual).made, manual().page.status.text], [null, ""]);
+  engine.held = false;
+  await convertRows(manual);
+  assert.deepEqual(midiSent().at(-1).args.rows.map(({ track }) => track), ["Lead", "Kit", "Bass"]);
+});
+
+test("a row needs its MIDI file, and a file that isn't one says why", async () => {
+  const manual = await opened();
+  manual().showGpForm("toGp");
+  await settled();
+  assert.match(draw(manual), /id="to-gp-run"[^>]* disabled=""/);
+  manual().addRow();
+  await settled();
+  const [key] = keys(manual);
+  assert.equal(focused.at(-1), `#to-gp-${key}-clip`);
+
+  await convertRows(manual);
+  assert.equal(manual().page.problem.text, "Choose a MIDI file for row 1.");
+  assert.equal(midiSent().length, 0);
+  manual().chooseRowFile(key, new File(["x"], "song.gp"));
+  await settled();
+  assert.equal(manual().page.problem.text, "song.gp isn't a .mid or .midi file");
+  assert.equal(toGp(manual).rows[0].file, null);
+});
+
+test("Delete my file now leaves nothing of the rows' files either", async () => {
+  const manual = await opened();
+  await pick(manual, "midi", "drums.mid");
+  await band(manual);
+  manual().chooseTuning(keys(manual)[0], "8str F# Standard");
+  manual().removeRow(keys(manual)[2]);
+  manual().removeRow(keys(manual)[1]);
+  await settled();
+  await convertRows(manual);
+  manual().downloadToGp();
+  await settled();
+  assert.equal(live.size, 1);
+
+  manual().deleteFile();
+  await settled();
+  const { file, toGp: rows, urls } = manual().page;
+  assert.deepEqual([file, rows.rows, rows.made, rows.bpm, urls], [null, [], null, "", []]);
+  assert.equal(live.size, 0);
+  assert.equal(manual().page.deleted, "Your files are deleted: the engine that held them has ended, and starts again.");
 });
