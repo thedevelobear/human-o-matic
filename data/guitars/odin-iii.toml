@@ -23,6 +23,8 @@ dead = 14
 natural_harmonic_above = 12
 # The key of each string, from the highest string to the lowest.
 strings = [108, 107, 106, 105, 104, 103, 102, 101]
+# The tuning a row of it takes until another is chosen: Guitar Pro's standard six-string.
+standard = "6str E Standard"
 
 [keys]
 stroke_down = 25
