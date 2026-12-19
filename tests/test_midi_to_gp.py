@@ -260,11 +260,11 @@ def test_tempos_given_change_at_their_bars_and_each_beat_s_grid_is_measured_at_i
         Tempo(bar=1, position=0, bpm=150.25),
         Tempo(bar=2, position=0, bpm=60),
     )
-    # A hundredth and a half of a quarter late is 15 ms at 120 BPM and 45 at 40.
+    # Three hundredths of a quarter late is 15 ms at 120 BPM, and 45 at 40, which is asked.
     loose = drums((SNARE, 1.03, 1.1), (SNARE, 5.03, 5.1))
     assert from_midi([loose], 120).decisions == {}
-    asked = from_midi([loose], 120, bpms={1: 40}).decisions[0][0]
-    assert [bar["bar"] for bar in asked.details["bars"]] == [1]
+    (asked,) = from_midi([loose], 120, bpms={1: 40}).decisions[0]
+    assert "(bar 2, beat 2: 16th, with a note 45 ms off it)" in asked.message
 
 
 def test_a_change_after_the_song_s_last_bar_is_left_out_and_listed() -> None:
@@ -291,7 +291,7 @@ def test_a_change_after_the_song_s_last_bar_is_left_out_and_listed() -> None:
         ({1: (4, 64)}, {}, "4/64, isn't one Guitar Pro takes"),
         ({-1: (4, 4)}, {}, "bar 0 is outside bars 1 to 10,000"),
         ({}, {MAX_BAR: 90}, "bar 10,001 is outside"),
-        ({bar: (4, 4) for bar in range(40)}, {bar: 90 for bar in range(1, 26)}, "up to 64"),
+        (dict.fromkeys(range(40), (4, 4)), dict.fromkeys(range(1, 26), 90), "up to 64"),
     ],
 )
 def test_a_change_guitar_pro_does_not_take_is_refused(
