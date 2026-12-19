@@ -544,10 +544,10 @@ test("a changed row drops its answers, its track's unclear beats' and the result
   assert.deepEqual(midiSent().at(-1).args.rows.map(({ track }) => track), ["Lead", "Kit", "Bass"]);
 });
 
-test("a name typed through another track's keeps that track's answers, and settles when left", async () => {
-  const manual = await opened();
+/** The band converted once Kit's rows have their notes' answers, and its first row its beats'. */
+async function answered(manual) {
   await band(manual);
-  const [lead, a, b, low] = keys(manual);
+  const [lead, a, b] = keys(manual);
   manual().chooseTuning(lead, "8str F# Standard");
   await settled();
   await convertRows(manual);
@@ -559,25 +559,34 @@ test("a name typed through another track's keeps that track's answers, and settl
   await settled();
   await convertRows(manual);
   assert.ok(toGp(manual).made);
-  const answers = () => toGp(manual).rows.map(({ answers }) => Object.keys(answers).join());
+  return () => toGp(manual).rows.map(({ answers }) => Object.keys(answers).join());
+}
+
+const named = (manual) => toGp(manual).rows.map(({ named }) => named);
+
+test("a name typed through another track's keeps that track's answers, and settles when sent or with its row", async () => {
+  const manual = await opened();
+  const answers = await answered(manual);
+  const [, , , low] = keys(manual);
 
   // "Kit 2" passes through "Kit" as it is typed.
   for (const typed of ["K", "Ki", "Kit", "Kit ", "Kit 2"]) {
     manual().nameRow(low, typed);
   }
   await settled();
-  assert.deepEqual([toGp(manual).made, answers()], [null, ["", "unmapped,grids", "unmapped", ""]]);
-  manual().settleNames();
-  await settled();
-  assert.deepEqual(answers(), ["", "unmapped,grids", "unmapped", ""]);
-  assert.deepEqual(toGp(manual).rows.map(({ named }) => named), ["Lead", "Kit", "Kit", "Kit 2"]);
+  assert.deepEqual([toGp(manual).made, answers(), named(manual)], [null, ["", "unmapped,grids", "unmapped", ""], ["Lead", "Kit", "Kit", "low"]]);
+  // Sent, it settles, and Kit, which never held the row, keeps its answers.
+  await convertRows(manual);
+  assert.deepEqual([answers(), named(manual)], [["", "unmapped,grids", "unmapped", ""], ["Lead", "Kit", "Kit", "Kit 2"]]);
+  assert.deepEqual(midiSent().at(-1).args.rows.map(({ track }) => track), ["Lead", "Kit", "Kit", "Kit 2"]);
 
-  // Settled into a track, a name is a change to it: its unclear beats are asked again.
+  // The row's other change settles it too: typed into Kit, a tuning changed asks Kit's beats again.
   manual().nameRow(low, "Kit");
   await settled();
-  await convertRows(manual);
-  assert.deepEqual(answers(), ["", "unmapped", "unmapped", ""]);
-  assert.deepEqual(midiSent().at(-1).args.rows.map(({ track }) => track), ["Lead", "Kit", "Kit", "Kit"]);
+  assert.deepEqual(answers(), ["", "unmapped,grids", "unmapped", ""]);
+  manual().chooseTuning(low, "5str B Standard");
+  await settled();
+  assert.deepEqual([answers(), named(manual)], [["", "unmapped", "unmapped", ""], ["Lead", "Kit", "Kit", "Kit"]]);
 });
 
 test("a refused Other row asks for another type, which has its mark", async () => {

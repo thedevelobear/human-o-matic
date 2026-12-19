@@ -1247,8 +1247,8 @@ export function useManual() {
     problem("");
   }
 
-  /** Each name typed since it was last settled, as a change to its row, once its field is left or
-   * the form is sent. */
+  /** Each name typed since it was last settled, as a change to its row, once the form is sent: left,
+   * its field moves nothing on the page under the pointer. */
   function settleNames() {
     const { rows } = now.current.toGp;
     const renamed = rows.filter(({ track, named }) => track !== named);
@@ -1458,7 +1458,6 @@ export function useManual() {
     chooseRowType,
     chooseRowKit,
     nameRow,
-    settleNames,
     chooseTuning: (key: number, tuning: string) => changeRow(key, { tuning }),
     answerRow,
     setBpm,
