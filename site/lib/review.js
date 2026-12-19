@@ -13,14 +13,14 @@ const WHY = {
 };
 
 /**
- * The download's name, `<name>-<made>-<n>.mid`, `humanized` for a re-performance and `remapped`
- * for a remap, or `.zip` for a Guitar Pro song's files, `converted`: the chosen file's name without its extension and anything but letters, digits,
+ * The download's name, `<name>-<made>-<n>.<ext>`, `humanized` for a re-performance and `remapped`
+ * for a remap, or `converted`, a `.zip` of a Guitar Pro song's files or a `.gp` of MIDI files: the chosen file's name without its extension and anything but letters, digits,
  * spaces, `-`, `_` and parentheses, cut to 80 characters, so the original stays recognisable and
  * is never overwritten. `n` counts this visit's downloads from 1.
  */
-export function downloadName(name, n, made = "humanized") {
+export function downloadName(name, n, made = "humanized", ext = "mid") {
   const kept = name.replace(/\.(midi?|gp)$/i, "").replace(/[^\p{L}\p{N} \-_()]/gu, "");
-  return `${Array.from(kept).slice(0, MOST).join("") || "song"}-${made}-${n}.${made === "converted" ? "zip" : "mid"}`;
+  return `${Array.from(kept).slice(0, MOST).join("") || "song"}-${made}-${n}.${ext}`;
 }
 
 /** A run of bars counted from 1, as a DAW shows them: "bar 9" or "bars 9 to 24". */
@@ -63,11 +63,11 @@ export function remapLines({ conversion, outside_range }) {
   ];
 }
 
-/** What `gp_to_midi` says was changed or left out, a line each, by track and bar, the tracks by
- * `names`, then how many more there are than its short list holds. */
+/** What `gp_to_midi` or `midi_to_gp` says was changed or left out, a line each, by track or row and
+ * bar, each by `names`, then how many more there are than its short list holds. */
 export function changeLines({ changes, count: all }, names) {
-  const lines = changes.map(({ track, what, bars, more }) => {
-    const where = [track === null ? "The song" : names[track], ...bars.map(([start, n]) => barsLabel(start, n))];
+  const lines = changes.map(({ track, row = track, what, bars, more }) => {
+    const where = [row === null ? "The song" : names[row], ...bars.map(([start, n]) => barsLabel(start, n))];
     return `${[...where, ...(more ? [count(more, "more bar")] : [])].join(", ")}: ${what}`;
   });
   if (all > lines.length) {

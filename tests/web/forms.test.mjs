@@ -472,10 +472,11 @@ test("the download is named after the file, cleaned and cut, and counted from 1"
   assert.equal(downloadName("...mid", 1), "song-humanized-1.mid");
   assert.equal(downloadName("take.mid.mid", 1), "takemid-humanized-1.mid");
   assert.equal(downloadName("My Song (v2).mid", 4, "remapped"), "My Song (v2)-remapped-4.mid");
-  assert.equal(downloadName("My Song (v2).gp", 5, "converted"), "My Song (v2)-converted-5.zip");
+  assert.equal(downloadName("My Song (v2).gp", 5, "converted", "zip"), "My Song (v2)-converted-5.zip");
+  assert.equal(downloadName("Lead (v2).MIDI", 6, "converted", "gp"), "Lead (v2)-converted-6.gp");
 });
 
-test("what a Guitar Pro song's conversion changed is a line each, by track and bar, then how many more", () => {
+test("what a conversion changed is a line each, by track or row and bar, then how many more", () => {
   const changes = [
     { track: null, what: "A fermata isn't held", bars: [[8, 1]], more: 0 },
     { track: 1, what: "A wah isn't played", bars: [[0, 2], [4, 1]], more: 3 },
@@ -490,6 +491,9 @@ test("what a Guitar Pro song's conversion changed is a line each, by track and b
   assert.deepEqual(changeLines({ changes, count: 3 }, ["1. Lead", "2. Drums"]), lines);
   assert.deepEqual(changeLines({ changes, count: 600 }, ["1. Lead", "2. Drums"]), [...lines, "And 597 more."]);
   assert.deepEqual(changeLines({ changes: [], count: 0 }, []), ["Nothing was changed or left out."]);
+  // MIDI files written as a .gp name each change by its row.
+  const rows = [{ row: 1, what: "Drum sound 30 is left out", bars: [[0, 1]], more: 0 }];
+  assert.deepEqual(changeLines({ changes: rows, count: 1 }, ["1. Lead", "2. Kit"]), ["2. Kit, bar 1: Drum sound 30 is left out"]);
 });
 
 test("bars are labelled from 1, as a DAW shows them", () => {
