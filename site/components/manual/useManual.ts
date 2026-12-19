@@ -1253,6 +1253,8 @@ export function useManual() {
     loadInstruments();
     const key = rowKeys.current++;
     changeRows([...now.current.toGp.rows, rowAfresh(key)], []);
+    // Drawn, so that it can take the focus.
+    draw({});
     focus(`#to-gp-${key}-clip`);
   }
 
