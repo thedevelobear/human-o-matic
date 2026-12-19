@@ -7,6 +7,7 @@ import math
 import time
 from collections import defaultdict
 from collections.abc import Sequence
+from dataclasses import replace
 from fractions import Fraction
 from itertools import permutations
 from pathlib import Path
@@ -122,6 +123,18 @@ def through(sent: Song, choice: Choice, played: Drums | Strings | Literal["other
     there = parse_midi(to_midi(sent, {0: choice}).files[0])
     row = Row(name=sent.tracks[0].name, song=there, played=played)
     return from_midi([row], sent.tempos[0].bpm)
+
+
+def asked(out: Made) -> dict[tuple[int, int], list[Grid]]:
+    """The beats the first row asks the grid of, each with the grids the page offers for it."""
+    found: dict[tuple[int, int], list[Grid]] = {}
+    for request in out.decisions.get(0, ()):
+        if request.kind == "ambiguous_bars":
+            bars: Any = request.details["bars"]
+            for bar in bars:
+                for beat in bar["beats"]:
+                    found[bar["bar"], beat["beat"]] = [beat["grid"], *beat["alternatives"]]
+    return found
 
 
 def listed(out: Made) -> list[tuple[str, tuple[int, ...]]]:
@@ -420,17 +433,42 @@ def test_unclear_beats_are_asked_and_the_answer_places_them() -> None:
     for grid, at in answers:
         answered = Row(name="Drums", song=row.song, played=GP_KIT, grids={(0, 0): grid})
         assert [beat[1] for beat in written(made(answered)) if beat[3]] == [0, at]
-    with pytest.raises(AnswerError):
-        from_midi([Row(name="Drums", song=row.song, played=GP_KIT, grids={(0, 3): "16th"})], 120)
+    # One for a beat with no notes is left out, and one for a beat the song doesn't have refused.
+    assert from_midi([replace(row, grids={(0, 3): "16th"})], 120) == from_midi([row], 120)
+    with pytest.raises(AnswerError, match="bar 1, beat 5 isn't in the song: bar 1 has 4 beats"):
+        from_midi([replace(row, grids={(0, 4): "16th"})], 120)
 
 
-def test_an_answer_to_a_beat_whose_notes_are_graces_at_another_tempo_is_left_out() -> None:
-    # The first snare is 53 ms early at 90 BPM, asked about, and at 160 30 ms, a grace note.
-    row = drums((SNARE, 0.92, 1), (SNARE, 1, 1.1))
-    assert [request.kind for request in from_midi([row], 90).decisions[0]] == ["ambiguous_bars"]
-    answered = Row(name="Drums", song=row.song, played=GP_KIT, grids={(0, 0): "32nd"})
-    assert [beat[1] for beat in written(made(answered, bpm=90)) if beat[3]] == [Fraction(7, 8), 1]
-    assert made(answered, bpm=160) == made(row, bpm=160)
+@pytest.mark.parametrize(
+    "row",
+    [
+        # A chord strummed over beat 2, its first note in beat 1.
+        odin((52, 0, 0.5), (52, 0.94, 2), (59, 0.99, 2), (64, 1.04, 2)),
+        # A kick 30 ms early for beat 2, and a flam on beat 3 whose grace note is in beat 2.
+        drums((KICK, 0.94, 1), (SNARE, 1.94, 1.97), (SNARE, 2, 2.1)),
+    ],
+)
+def test_a_beat_a_note_is_played_early_into_is_asked_once(row: Row) -> None:
+    assert list(asked(from_midi([row], 120))) == [(0, 1)]
+    assert made(replace(row, grids={(0, 1): "16th"}))
+
+
+@pytest.mark.parametrize(
+    ("row", "bpm", "then"),
+    [
+        # The first snare is 53 ms early at 90 BPM, and at 160 30 ms, a grace note.
+        (drums((SNARE, 0.92, 1), (SNARE, 1, 1.1)), 90, 160),
+        # The snare is put on beat 2 at 120 BPM, and at 60, 70 ms early, on beat 1's 32nds.
+        (drums((KICK, 0, 0.1), (SNARE, 0.93, 1)), 120, 60),
+    ],
+)
+def test_an_answer_to_a_beat_left_with_no_notes_at_another_tempo_is_left_out(
+    row: Row, bpm: int, then: int
+) -> None:
+    ((beat, offered),) = asked(from_midi([row], bpm)).items()
+    answered = replace(row, grids={beat: offered[0]})
+    assert made(answered, bpm=bpm)
+    assert from_midi([answered], then) == from_midi([row], then)
 
 
 def test_a_drum_lasts_until_the_next_hit_or_the_bar_line_as_one_value_then_rests() -> None:
