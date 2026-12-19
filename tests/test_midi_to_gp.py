@@ -959,6 +959,14 @@ def test_a_drum_row_asks_what_its_kit_cannot_place_and_takes_the_answers() -> No
     assert listed(out) == [("Drum sound 20 is left out", (0,))]
 
 
+def test_a_drum_row_s_question_counts_bars_through_the_time_signatures_given() -> None:
+    row = Row(name="Drums", song=midi((SNARE, 0, 1), (20, 12, 13), channel=9), played=GP_KIT)
+    # At 12, bar 4 in 4/4, and bar 3 in 5/4 from bar 3.
+    for times, bar in (({}, 4), ({2: (5, 4)}, 3)):
+        (asked,) = from_midi([row], 120, times).decisions[0]
+        assert f"(note 20: 1 note from bar {bar})" in asked.message
+
+
 @pytest.mark.parametrize("instrument", ["electricBass", "acousticPiano"])
 def test_the_wheel_bends_and_vibrates_on_bass_and_other_rows(instrument: str) -> None:
     tuning = bass().tunings["4str E Standard"] if instrument == "electricBass" else GUITAR
