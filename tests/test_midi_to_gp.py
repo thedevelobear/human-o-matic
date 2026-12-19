@@ -410,6 +410,15 @@ def test_unclear_beats_are_asked_and_the_answer_places_them() -> None:
         from_midi([Row(name="Drums", song=row.song, played=GP_KIT, grids={(0, 3): "16th"})], 120)
 
 
+def test_an_answer_to_a_beat_whose_notes_are_graces_at_another_tempo_is_left_out() -> None:
+    # The first snare is 53 ms early at 90 BPM, asked about, and at 160 30 ms, a grace note.
+    row = drums((SNARE, 0.92, 1), (SNARE, 1, 1.1))
+    assert [request.kind for request in from_midi([row], 90).decisions[0]] == ["ambiguous_bars"]
+    answered = Row(name="Drums", song=row.song, played=GP_KIT, grids={(0, 0): "32nd"})
+    assert [beat[1] for beat in written(made(answered, bpm=90)) if beat[3]] == [Fraction(7, 8), 1]
+    assert made(answered, bpm=160) == made(row, bpm=160)
+
+
 def test_a_drum_lasts_until_the_next_hit_or_the_bar_line_as_one_value_then_rests() -> None:
     song = made(drums((KICK, 0, 0.1), (SNARE, 1.25, 1.3), (KICK, 7, 7.1)))
     assert written(song) == [
