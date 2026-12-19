@@ -318,6 +318,30 @@ def test_the_gp_is_the_converter_s_own_and_the_same_each_time(worker: Worker) ->
     assert files_in(worker) == []
 
 
+def test_the_song_s_time_signatures_and_tempos_are_given_by_the_bar_they_are_from(
+    worker: Worker,
+) -> None:
+    rows = [row("lead.mid", LEAD, "Lead", "other")]
+    changes = {"times": {"1": [3, 4], "9": [7, 8]}, "bpms": {"2": 90.5, "9": 60}}
+
+    reply = ask(worker, "midi_to_gp", LEAD, bpm=120, rows=rows, **changes)
+    args = {"bpm": 120, "rows": rows, **changes, "download": True}
+    data = worker.handle(json.dumps({"call": "midi_to_gp", "args": args}), LEAD)
+
+    assert isinstance(data, bytes)
+    song, _ = read_gp(data)
+    assert [each.time for each in song.master_bars] == [(4, 4), (3, 4), (3, 4)]
+    assert [(each.bar, each.bpm) for each in song.tempos] == [(0, 120), (2, 90.5)]
+    # Those from after the last bar are left out, and listed for the whole song.
+    assert reply["changes"] == [
+        {"row": None, "what": what, "bars": [[9, 1]], "more": 0}
+        for what in (
+            "A tempo after the song's last bar is left out",
+            "A time signature after the song's last bar is left out",
+        )
+    ]
+
+
 def test_rows_of_one_name_are_one_track(worker: Worker) -> None:
     rows = [row("a.mid", LEAD, "Lead", "odin-iii"), row("b.mid", LOW, "Lead", "other")]
 
@@ -409,11 +433,33 @@ def test_a_row_it_can_t_take_is_an_error(
         ({"bpm": 120, "rows": [row("a", b"", "A", "other")] * (MAX_ROWS + 1)}, "at most 32"),
         ({"bpm": 2, "rows": [row("a", LEAD, "A", "other")]}, "the tempo is 2 BPM"),
         ({"rows": [row("a", LEAD, "A", "other")]}, "bpm: Missing required argument"),
+        ({"times": {"1": [33, 4]}}, "bar 2's time signature, 33/4, isn't one Guitar Pro takes"),
+        ({"times": {"1": [4, 3]}}, "bar 2's time signature, 4/3, isn't one Guitar Pro takes"),
+        ({"times": {"1": [4]}}, "times.1.1: Field required"),
+        ({"times": {"one": [4, 4]}}, "times.one: Input should be a valid integer"),
+        ({"times": {"-1": [4, 4]}}, "a change from bar 0 is outside bars 1 to 10,000"),
+        (
+            {"times": {str(bar): [4, 4] for bar in range(65)}},
+            "times: Dictionary should have at most 64",
+        ),
+        ({"bpms": {"0": 90}}, "bar 1's tempo is the song's BPM"),
+        ({"bpms": {"1": 1001}}, "bar 2's tempo is 1001 BPM, outside 3.577 to 1000"),
+        ({"bpms": {"1": "fast"}}, "bpms.1: Input should be a valid number"),
+        ({"bpms": {"10000": 90}}, "a change from bar 10,001 is outside bars 1 to 10,000"),
+        (
+            {
+                "times": {str(bar): [4, 4] for bar in range(40)},
+                "bpms": {str(bar): 90 for bar in range(1, 26)},
+            },
+            "a song takes up to 64 time signature and tempo changes",
+        ),
     ],
 )
 def test_a_song_it_can_t_take_is_an_error(
     worker: Worker, args: dict[str, Any], message: str
 ) -> None:
+    if "times" in args or "bpms" in args:
+        args = {"bpm": 120, "rows": [row("a", LEAD, "A", "other")], **args}
     reply = ask(worker, "midi_to_gp", LEAD if args.get("rows") else b"", **args)
     assert list(reply) == ["error"]
     assert message in reply["error"]
