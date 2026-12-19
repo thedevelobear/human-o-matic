@@ -1,6 +1,6 @@
 # 0189. The Guitar Pro tab has a file of its own, and "Delete my file now" clears both
 
-- **Status:** Accepted
+- **Status:** Accepted. Its two files are amended by [ADR 0207](0207-the-midi-form-is-a-row-for-each-file-and-a-changed-row-drops-its-answers-and-its-track-s-unclear-beats.md)
 - **Date:** 2026-12-17
 
 - **Two files:** the page holds one MIDI file, which Re-perform and Remap share ([ADR 0136](0136-the-remap-tab-shares-the-page-s-one-file-reads-the-worker-s-remap-reply-before-its-file-and-names-it-remapped.md)), and one `.gp`, the third tab's. Choosing one leaves the other as it is. "Delete my file now" ends the engine, which clears both and everything made from them, the links to the visit's downloads included.
