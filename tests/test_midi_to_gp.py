@@ -253,6 +253,20 @@ def test_time_signatures_given_win_from_the_first_s_bar_each_counted_through_tho
     assert [bar.time for bar in made(three, times={2: (3, 4)}).master_bars] == [(3, 4)] * 6
 
 
+def test_a_time_signature_given_leaves_out_the_files_from_its_bar_on() -> None:
+    # The file's 4/4 for bars 1 and 2, 3/4 for 3 and 4, then 5/4, with a kick on quarters 0 and 19.
+    times = [(0, signature(4, 4)), (8 * 960, signature(3, 4)), (14 * 960, signature(5, 4))]
+    kicks = [(at * 960, on(KICK, 89, 9)) for at in (0, 19)] + [
+        (at * 960 + 480, off(KICK, 9)) for at in (0, 19)
+    ]
+    messages = midi_track(*sorted(times + kicks, key=lambda item: item[0]))
+    row = Row(name="Drums", song=parse_midi(build(messages, midi_format=0, ppq=960)), played=GP_KIT)
+    assert [bar.time for bar in made(row).master_bars] == [(4, 4)] * 2 + [(3, 4)] * 2 + [(5, 4)] * 2
+    # 2/4 from bar 3 holds to the end, where the file's 5/4 would start a bar in its fourth.
+    expected = [(4, 4)] * 2 + [(2, 4)] * 6
+    assert [bar.time for bar in made(row, times={2: (2, 4)}).master_bars] == expected
+
+
 def test_tempos_given_change_at_their_bars_and_each_beat_s_grid_is_measured_at_its_own() -> None:
     song = made(drums((SNARE, 0, 1), (SNARE, 12, 13)), bpm=97.5, bpms={2: 60, 1: 150.25})
     assert song.tempos == (
