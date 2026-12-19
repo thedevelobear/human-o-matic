@@ -1,27 +1,45 @@
 """What the Guitar Pro tab asks the worker: a `.gp` file's tracks, and its song as a zip of MIDI
-files (section 3 of `docs/plans/2026-12-17-guitar-pro.md`, and ADR 0190).
+files (section 3 of `docs/plans/2026-12-17-guitar-pro.md`, and ADR 0190), and for its other form,
+what can play a row, and MIDI files as one `.gp` file.
 
-Each call takes the file's bytes again and keeps nothing of them. A reply names the tracks by their
-index, and holds no note. Whatever the file can make long, its names and what was changed, is cut
-here, so a hostile file can't fill the page. The zip is stored, not compressed, and its entries have
-one fixed date, so the same file and choices give the same bytes wherever the engine runs.
+Each call takes the files' bytes again and keeps nothing of them. A reply names the tracks, or the
+rows, by their index, and holds no note. Whatever the file can make long, its names and what was
+changed, is cut here, so a hostile file can't fill the page. The zip is stored, not compressed, and
+its entries have one fixed date, so the same file and choices give the same bytes wherever the
+engine runs, as does the `.gp`, which `write_gp` writes the same way.
 """
 
 import unicodedata
 import zipfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from io import BytesIO
 from itertools import chain, groupby, islice
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from human_o_matic.guitarpro.gpif import ZIP_TIME, GpFileError, Song, Track, Unread, read_gp
-from human_o_matic.guitarpro.guitars import Guitar, guitars
+from human_o_matic.guitarpro.from_midi import MAX_ROWS, Played, Row, Strings, from_midi
+from human_o_matic.guitarpro.gpif import (
+    ZIP_TIME,
+    GpFileError,
+    Song,
+    Track,
+    Unread,
+    read_gp,
+    write_gp,
+)
+from human_o_matic.guitarpro.guitars import Guitar, Tunings, bass, guitars
 from human_o_matic.guitarpro.to_midi import MAX_NAME, Change, Choice, Converted, Drums, to_midi
+from human_o_matic.midi.io import MidiSong
+from human_o_matic.normalize.grid import Grid
+from human_o_matic.reports import BeatKey
 from human_o_matic.service import Reply, ToolError, built_in_kit
 
 PLAIN = "plain"
 """The instrument that is plain MIDI. Any other is a guitar's ID, or a kit as `library/kit`."""
+BASS = "bass"
+OTHER = "other"
+"""A row's instruments but a guitar's ID and a kit: a bass, and anything else, both plain MIDI."""
 MAX_LISTED = 40
 """The changes a reply holds, beside the count of them all. A real song has at most 25."""
 MAX_RUNS = 6
@@ -40,6 +58,24 @@ class TrackChoice(BaseModel):
     instrument: str
     unmapped: dict[int, str] = Field(default_factory=dict[int, str])
     substitutions: dict[str, str] = Field(default_factory=dict[str, str])
+
+
+class MidiRow(BaseModel):
+    """A row of the MIDI files' form: its file, by its display name and its size among the bytes
+    sent, the track it goes in, what played it, in which tuning, and the answers so far: a drum
+    kit's, and the track's unclear beats', given on its first row."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(min_length=1)
+    size: int = Field(ge=0)
+    track: str
+    instrument: str
+    tuning: str | None = None
+    """One of its guitar's or the bass's tunings, its standard one when none is given."""
+    unmapped: dict[int, str] = Field(default_factory=dict[int, str])
+    substitutions: dict[str, str] = Field(default_factory=dict[str, str])
+    grids: dict[BeatKey, Grid] = Field(default_factory=dict[BeatKey, Grid])
 
 
 def gp_tracks(name: str, data: bytes) -> Reply:
@@ -90,6 +126,73 @@ def gp_to_midi(
     }
 
 
+def gp_instruments() -> Reply:
+    """What can play a row of MIDI beside a drum kit and anything else: each guitar and the bass,
+    with their tunings and the one a row takes first."""
+    strung: list[JsonValue] = [
+        {"id": guitar.id, "name": guitar.name, **_tunings(guitar)} for guitar in guitars().values()
+    ]
+    return {"guitars": strung, "bass": _tunings(bass())}
+
+
+def _tunings(strung: Tunings) -> Reply:
+    return {"tunings": [*strung.tunings], "standard": strung.standard}
+
+
+def midi_to_gp(
+    read: Callable[[str, bytes], MidiSong],
+    data: bytes,
+    bpm: float,
+    rows: Annotated[list[MidiRow], Field(min_length=1, max_length=MAX_ROWS)],
+    download: bool = False,
+) -> Reply | bytes:
+    """The rows' files, sent one after another in `data` and each read by `read`, as one song at
+    `bpm`: what is still asked or refused, by row, and what was changed, or with `download`, once
+    nothing is, the `.gp` file. Raises `ToolError`."""
+    if sum(row.size for row in rows) != len(data):
+        raise ToolError("rows: their sizes don't add up to the files sent")
+    played: list[Row] = []
+    start = 0
+    for index, row in enumerate(rows):
+        song = read(row.name, data[start : start + row.size])
+        start += row.size
+        played.append(Row(name=row.track, song=song, played=_played(index, row), grids=row.grids))
+    try:
+        made = from_midi(played, bpm)
+    except ValueError as error:
+        raise ToolError(str(error)) from error
+    if download and made.song is not None:
+        return write_gp(made.song)
+    return {
+        "tracks": 0 if made.song is None else len(made.song.tracks),
+        "decisions": [
+            {"row": index, "requests": [request.model_dump(mode="json") for request in asked]}
+            for index, asked in made.decisions.items()
+        ],
+        "refused": [{"row": index, "why": why} for index, why in made.refused.items()],
+        **_listed(made.changes, (), by="row"),
+    }
+
+
+def _played(index: int, row: MidiRow) -> Played:
+    """What played a row. Raises `ToolError` for an instrument or a tuning there is none of."""
+    if row.instrument == OTHER:
+        return "other"
+    guitar = guitars().get(row.instrument)
+    if guitar is None and row.instrument != BASS:
+        return Drums(
+            kit=built_in_kit(row.instrument, f"row {index + 1}'s instrument"),
+            unmapped=row.unmapped,
+            substitutions=row.substitutions,
+        )
+    strung = guitar or bass()
+    tuning = row.tuning or strung.standard
+    if tuning not in strung.tunings:
+        named = guitar.name if guitar else "the bass"
+        raise ToolError(f"row {index + 1}'s tuning: {named} has no tuning {tuning!r}")
+    return Strings(tuning=strung.tunings[tuning], guitar=guitar)
+
+
 def _read(name: str, data: bytes) -> tuple[Song, tuple[Unread, ...]]:
     try:
         return read_gp(data)
@@ -118,9 +221,9 @@ def _choice(choice: TrackChoice) -> Choice:
     )
 
 
-def _listed(changes: Iterable[Change], unread: Iterable[Unread]) -> Reply:
+def _listed(changes: Iterable[Change], unread: Iterable[Unread], by: str = "track") -> Reply:
     """The first of what was changed or left out, the conversion's before the reading's, and the
-    count of it all."""
+    count of it all, each by its track's index, or its row's, under `by`."""
     changes, unread = [*changes], [*unread]
     left = (
         Change(what=f"Not read from the file: {each.what}", track=each.track, bars=each.bars)
@@ -132,7 +235,7 @@ def _listed(changes: Iterable[Change], unread: Iterable[Unread]) -> Reply:
         shown = runs[:MAX_RUNS]
         first.append(
             {
-                "track": change.track,
+                by: change.track,
                 "what": change.what[:MAX_WHAT],
                 "bars": [[start, bars] for start, bars in shown],
                 "more": len(change.bars) - sum(bars for _, bars in shown),
