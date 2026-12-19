@@ -485,7 +485,7 @@ def test_the_page_shows_nothing_of_a_call_a_file_or_kit_chosen_since_has_left_be
 def test_a_guitar_pro_call_is_dropped_once_its_file_or_an_instrument_changes() -> None:
     # Its file is apart from the MIDI file, so choosing one leaves the other tab's calls be (ADR
     # 0189). What each call is about is an ID that a file or an instrument chosen renews, and in the
-    # tab's other form, any change to a row or the tempo.
+    # tab's other form, any change to a row, the tempo or the song's changes.
     functions, top = flow()
     calls = [
         found
@@ -506,7 +506,9 @@ def test_a_guitar_pro_call_is_dropped_once_its_file_or_an_instrument_changes() -
     assert [call for call in calls if not call.endswith("theGp);")] == []
     assert len(rows) == 3
     assert [call for call in rows if not call.endswith("theToGp);")] == []
-    assert 'id: Symbol("to-gp"),' in functions["changeRows"] + functions["setBpm"]
+    assert 'id: Symbol("to-gp"),' in functions["unmake"]
+    changes = ("changeRows", "nameRow", "setBpm", "changeChanges")
+    assert [name for name in changes if "unmake(" not in functions[name]] == []
     assert "undefined, about)" in functions["requestForms"]
     assert 'id: Symbol("gp"),' in functions["chooseInstrument"]
     assert {name for name, body in functions.items() if "gpAfresh()" in body} == {
