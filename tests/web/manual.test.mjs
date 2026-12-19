@@ -589,6 +589,24 @@ test("a name typed through another track's keeps that track's answers, and settl
   assert.deepEqual([answers(), named(manual)], [["", "unmapped", "unmapped", ""], ["Lead", "Kit", "Kit", "Kit"]]);
 });
 
+test("a name settled by sending drops the beats' answers of the track it joins and of the one it leaves", async () => {
+  const manual = await opened();
+  const answers = await answered(manual);
+  const [, a, b, low] = keys(manual);
+
+  manual().nameRow(low, "Kit");
+  await convertRows(manual);
+  assert.deepEqual(answers(), ["", "unmapped", "unmapped", ""]);
+  manual().answerRow(a, "grids.0,1", "16th");
+  await settled();
+  await convertRows(manual);
+  assert.ok(toGp(manual).made);
+
+  manual().nameRow(b, "Snare");
+  await convertRows(manual);
+  assert.deepEqual([answers(), named(manual)], [["", "unmapped", "", ""], ["Lead", "Kit", "Snare", "Kit"]]);
+});
+
 /** The IDs of the questions drawn that the browser won't send the form without. */
 const required = (manual) => [...draw(manual).matchAll(/<select [^>]*>/g)].map(([tag]) => tag).filter((tag) => /required/.test(tag) && /-request/.test(tag)).map((tag) => tag.match(/id="([^"]+)"/)[1]);
 
