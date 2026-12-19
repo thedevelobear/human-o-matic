@@ -787,7 +787,7 @@ test("a change that can't be made is marked under it and takes the focus, and no
   assert.deepEqual([midiSent().at(-1).args.times, midiSent().at(-1).args.bpms], [{ 8: [5, 4] }, { 8: 90 }]);
 });
 
-test("a refused Other row asks for another type, which has its mark", async () => {
+test("a refused Other row asks for another type, which has its mark until a time signature moves its bar", async () => {
   const manual = await opened();
   manual().showGpForm("toGp");
   await settled();
@@ -800,6 +800,10 @@ test("a refused Other row asks for another type, which has its mark", async () =
   const drawn = draw(manual);
   assert.match(drawn, new RegExp(`<select id="to-gp-${key}-type" required="" aria-invalid="true" aria-describedby="to-gp-${key}-refused">`));
   assert.doesNotMatch(drawn, /-tuning"/);
+  // A refusal names a bar as the bar lines counted it, so one moved drops it.
+  await addChange(manual, "1", "time", "2/4");
+  assert.equal(toGp(manual).rows[0].refused, "");
+  assert.doesNotMatch(draw(manual), /aria-invalid|-refused"/);
 });
 
 test("a row needs its MIDI file, and a file that isn't one says why", async () => {
