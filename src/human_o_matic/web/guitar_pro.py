@@ -18,7 +18,14 @@ from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-from human_o_matic.guitarpro.from_midi import MAX_ROWS, Played, Row, Strings, from_midi
+from human_o_matic.guitarpro.from_midi import (
+    MAX_CHANGES,
+    MAX_ROWS,
+    Played,
+    Row,
+    Strings,
+    from_midi,
+)
 from human_o_matic.guitarpro.gpif import (
     ZIP_TIME,
     GpFileError,
@@ -144,11 +151,14 @@ def midi_to_gp(
     data: bytes,
     bpm: float,
     rows: Annotated[list[MidiRow], Field(min_length=1, max_length=MAX_ROWS)],
+    times: Annotated[dict[int, tuple[int, int]], Field(max_length=MAX_CHANGES)] | None = None,
+    bpms: Annotated[dict[int, float], Field(max_length=MAX_CHANGES)] | None = None,
     download: bool = False,
 ) -> Reply | bytes:
     """The rows' files, sent one after another in `data` and each read by `read`, as one song at
-    `bpm`: what is still asked or refused, by row, and what was changed, or with `download`, once
-    nothing is, the `.gp` file. Raises `ToolError`."""
+    `bpm`, with the time signatures of `times` and the tempos of `bpms`, each by the bar it is from,
+    counted from 0: what is still asked or refused, by row, and what was changed, or with
+    `download`, once nothing is, the `.gp` file. Raises `ToolError`."""
     if sum(row.size for row in rows) != len(data):
         raise ToolError("rows: their sizes don't add up to the files sent")
     played: list[Row] = []
@@ -158,7 +168,7 @@ def midi_to_gp(
         start += row.size
         played.append(Row(name=row.track, song=song, played=_played(index, row), grids=row.grids))
     try:
-        made = from_midi(played, bpm)
+        made = from_midi(played, bpm, times, bpms)
     except ValueError as error:
         raise ToolError(str(error)) from error
     if download and made.song is not None:

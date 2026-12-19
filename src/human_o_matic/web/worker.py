@@ -9,8 +9,8 @@ the arguments the MCP server's tool takes and checked the same way, but that `op
 plus `download`, `kit_articulations`, `presets` and `reset`, and the Guitar Pro tab's `gp_tracks`
 and `gp_to_midi`, in `web.guitar_pro`, which gives a zip with `download` set (ADR 0190), and
 `gp_instruments` and `midi_to_gp`, which takes every row's MIDI file, one after another in the bytes
-sent, each within the browser's limits, and gives a `.gp` with `download` set. Like the tools, no
-call takes or gives a note.
+sent, each within the browser's limits, and the song's time signature and tempo changes, and gives a
+`.gp` with `download` set. Like the tools, no call takes or gives a note.
 
 The worker keeps one `Tools` over a `SessionStore` in `state/` under its root, in Pyodide's
 in-memory file system, and writes each file it opens to `song/<random hex>.mid` there, a name it
