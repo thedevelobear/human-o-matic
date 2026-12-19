@@ -722,6 +722,26 @@ test("the song's changes go by their bars from 0, a time signature drops every t
   assert.deepEqual(Object.keys(midiSent().at(-1).args), ["bpm", "rows"]);
 });
 
+test("the BPM or a tempo changed clears what was said of the result, or of a reply still to come", async () => {
+  const manual = await opened();
+  await answered(manual);
+  const said = () => [manual().page.status.text, manual().page.problem.text];
+  assert.deepEqual(said(), ["Converted: 3 tracks in one Guitar Pro file.", ""]);
+  manual().setBpm("121");
+  await settled();
+  assert.deepEqual([toGp(manual).made, said()], [null, ["", ""]]);
+
+  // A tempo given as the files convert drops the reply, and they are no longer converting.
+  engine.held = true;
+  await convertRows(manual);
+  assert.deepEqual(said(), ["Converting the files", ""]);
+  await addChange(manual, "17", "tempo", "150");
+  assert.deepEqual(said(), ["", ""]);
+  release();
+  await settled();
+  assert.deepEqual([toGp(manual).made, said()], [null, ["", ""]]);
+});
+
 test("a change that can't be made is marked under it and takes the focus, and nothing is sent", async () => {
   const manual = await opened();
   await band(manual);
@@ -758,8 +778,10 @@ test("a change that can't be made is marked under it and takes the focus, and no
   await settled();
   await convertRows(manual);
   assert.equal(toGp(manual).changes[1].problem.text, "Bar 1's tempo is the BPM above: change it there.");
+  // A tempo moves no bar line, but its change clears what was said of the marks too.
   manual().changeChange(again, { bar: "9" });
   await settled();
+  assert.deepEqual([toGp(manual).changes[1].problem, manual().page.problem.text], [null, ""]);
   await convertRows(manual);
   assert.equal(midiSent().length, sent + 1);
   assert.deepEqual([midiSent().at(-1).args.times, midiSent().at(-1).args.bpms], [{ 8: [5, 4] }, { 8: 90 }]);
