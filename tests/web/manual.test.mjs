@@ -648,6 +648,115 @@ test("a row removed with a name typed but not settled leaves only its settled tr
   assert.deepEqual([answers(), keys(manual)], [["", "unmapped"], [lead, a]]);
 });
 
+/** Add a change of the song's of `kind` from `bar`, and give it `value`: its key. */
+async function addChange(manual, bar, kind, value) {
+  manual().addChange();
+  const { key } = toGp(manual).changes.at(-1);
+  manual().changeChange(key, { kind });
+  manual().changeChange(key, { bar });
+  manual().changeChange(key, { value });
+  await settled();
+  return key;
+}
+
+test("the song's changes go by their bars from 0, a time signature drops every track's beats' answers, and a tempo the result alone", async () => {
+  const manual = await opened();
+  const answers = await answered(manual);
+  const [, a] = keys(manual);
+  const kept = ["", "unmapped,grids", "unmapped", ""];
+  const dropped = ["", "unmapped", "unmapped", ""];
+
+  // A change added drops the result, and its bar takes the focus.
+  manual().addChange();
+  const time = toGp(manual).changes[0].key;
+  assert.equal(focused.at(-1), `#to-gp-change-${time}-bar`);
+  assert.deepEqual([toGp(manual).made, answers()], [null, kept]);
+  assert.match(
+    draw(manual),
+    new RegExp(
+      `<fieldset id="to-gp-change-${time}"><legend>Change 1</legend>.*?<label for="to-gp-change-${time}-bar">From bar</label>` +
+        `.*?<label for="to-gp-change-${time}-value">Time signature, such as 5/4</label><input id="to-gp-change-${time}-value" type="text" required="" value=""/>` +
+        `.*?id="to-gp-change-${time}-remove"[^>]*>Remove this change</button></fieldset></div><button type="button" id="to-gp-add-change"[^>]*>\\+ Add a change</button>`,
+      "s",
+    ),
+  );
+  // A time signature with no value yet, or turned into a tempo and back, moves no bar line.
+  manual().changeChange(time, { bar: "9" });
+  manual().changeChange(time, { kind: "tempo" });
+  manual().changeChange(time, { kind: "time" });
+  await settled();
+  assert.deepEqual(answers(), kept);
+  // One given moves them, so every track's unclear beats are asked again.
+  manual().changeChange(time, { value: " 5 / 4 " });
+  await settled();
+  assert.deepEqual(answers(), dropped);
+  await convertRows(manual);
+  manual().answerRow(a, "grids.0,1", "16th");
+  await settled();
+  await convertRows(manual);
+  assert.ok(toGp(manual).made);
+
+  // A tempo drops the result alone, as the BPM does.
+  const tempo = await addChange(manual, "17", "tempo", "150.5");
+  assert.deepEqual([toGp(manual).made, answers()], [null, kept]);
+  assert.match(draw(manual), new RegExp(`<input id="to-gp-change-${tempo}-value" type="number" required="" min="3.577" max="1000" step="any" value="150.5"/>`));
+  await convertRows(manual);
+  const { args } = midiSent().at(-1);
+  assert.deepEqual([args.bpm, args.times, args.bpms], [120, { 8: [5, 4] }, { 16: 150.5 }]);
+  assert.ok(toGp(manual).made);
+  manual().removeChange(tempo);
+  await settled();
+  assert.deepEqual([toGp(manual).made, answers()], [null, kept]);
+  manual().removeChange(time);
+  await settled();
+  assert.deepEqual([toGp(manual).changes, answers()], [[], dropped]);
+  await convertRows(manual);
+  assert.deepEqual(Object.keys(midiSent().at(-1).args), ["bpm", "rows"]);
+});
+
+test("a change that can't be made is marked under it and takes the focus, and nothing is sent", async () => {
+  const manual = await opened();
+  await band(manual);
+  await addChange(manual, "9", "time", "5/4");
+  const again = await addChange(manual, "9", "time", "3/4");
+  const sent = midiSent().length;
+  await convertRows(manual);
+
+  assert.equal(midiSent().length, sent);
+  assert.equal(manual().page.problem.text, "1 change can't be made as given: see below.");
+  assert.equal(focused.at(-1), `#to-gp-change-${again}-bar`);
+  const id = `to-gp-change-${again}`;
+  assert.match(
+    draw(manual),
+    new RegExp(
+      `<input id="${id}-bar" type="number" required="" min="1" max="10000" step="1" aria-invalid="true" aria-describedby="${id}-problem" value="9"/>` +
+        `.*?<p id="${id}-problem"[^>]*>Another change gives bar 9&#x27;s time signature already.</p>`,
+      "s",
+    ),
+  );
+  // A change clears the marks, which the next Convert gives again.
+  manual().changeChange(again, { value: "33/4" });
+  manual().changeChange(again, { bar: "10" });
+  await settled();
+  assert.deepEqual(toGp(manual).changes.map(({ problem }) => problem), [null, null]);
+  await convertRows(manual);
+  assert.equal(focused.at(-1), `#${id}-value`);
+  assert.match(draw(manual), new RegExp(`<input id="${id}-value" type="text" required="" aria-invalid="true" aria-describedby="${id}-problem" value="33/4"/>`));
+  assert.equal(toGp(manual).changes[1].problem.text, "A time signature is 1 to 32 beats, /, then 1, 2, 4, 8, 16 or 32, such as 5/4.");
+  // Bar 1's tempo is the BPM's, but a tempo can share a bar with a time signature.
+  manual().changeChange(again, { kind: "tempo" });
+  manual().changeChange(again, { bar: "1" });
+  manual().changeChange(again, { value: "90" });
+  await settled();
+  await convertRows(manual);
+  assert.equal(toGp(manual).changes[1].problem.text, "Bar 1's tempo is the BPM above: change it there.");
+  manual().changeChange(again, { bar: "9" });
+  await settled();
+  await convertRows(manual);
+  assert.equal(midiSent().length, sent + 1);
+  assert.deepEqual([midiSent().at(-1).args.times, midiSent().at(-1).args.bpms], [{ 8: [5, 4] }, { 8: 90 }]);
+});
+
 test("a refused Other row asks for another type, which has its mark", async () => {
   const manual = await opened();
   manual().showGpForm("toGp");
