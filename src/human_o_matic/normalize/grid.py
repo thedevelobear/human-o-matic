@@ -28,7 +28,8 @@ onset on a different tick, or when an onset is more than `FAR_MS` from its point
 grid. The best grid is still used, and the beat says it was a guess.
 
 An answer can give any beat with notes its grid, ambiguous or not. One for a beat without notes,
-or for a beat the song doesn't have, is an error.
+or for a beat the song doesn't have, is an error, unless the caller leaves out one for a beat
+without notes.
 """
 
 from collections.abc import Mapping, Sequence
@@ -178,13 +179,16 @@ def snap(
     beats: Beats,
     tempos: TempoMap,
     answers: Mapping[tuple[int, int], Grid] | None = None,
+    *,
+    leave_empty: bool = False,
 ) -> Snapped:
     """Choose each beat's grid and put each onset on its nearest point.
 
     `ticks` and `ms` are the onsets' performed times, which may be fractional ticks. `answers`
     gives the grid of a beat by its bar and place in the bar, both from 0, which any beat with
     notes may take. Raises `AnswerError` for an answer to a beat with no notes or one the song
-    doesn't have, and for a grid the beat can't have.
+    doesn't have, and for a grid the beat can't have. With `leave_empty`, an answer to a beat of
+    `beats` with no notes is left out, unused, as one given where the notes were at another tempo.
     """
     given = answers or {}
     played = np.searchsorted(beats.starts, ticks, side="right") - 1
@@ -192,7 +196,7 @@ def snap(
     heard = np.searchsorted(beats.starts, snapped.ticks, side="right") - 1
     if not np.array_equal(heard, played):
         snapped = _snap_in(heard, ticks, ms, beats, tempos, given)
-    _check_answered(given, beats, np.unique(heard))
+    _check_answered(given, beats, np.unique(heard), leave_empty=leave_empty)
     return snapped
 
 
@@ -297,9 +301,11 @@ def no_grid(bar: int, beat: int) -> AnswerError:
     )
 
 
-def _check_answered(answers: Mapping[tuple[int, int], Grid], beats: Beats, used: IntArray) -> None:
-    """Raises `AnswerError` for an answer to a beat without notes, the beats in `used`, or to
-    one the song doesn't have."""
+def _check_answered(
+    answers: Mapping[tuple[int, int], Grid], beats: Beats, used: IntArray, *, leave_empty: bool
+) -> None:
+    """Raises `AnswerError` for an answer to a beat without notes, the beats in `used`, but with
+    `leave_empty`, or to one the song doesn't have."""
     with_notes = set(zip(beats.bars[used].tolist(), beats.numbers[used].tolist(), strict=True))
     last = int(beats.bars[used].max()) if used.size else -1
     for bar, beat in sorted(answers):
@@ -307,6 +313,8 @@ def _check_answered(answers: Mapping[tuple[int, int], Grid], beats: Beats, used:
             continue
         where = f"bar {bar + 1}, beat {beat + 1}"
         count = int(np.count_nonzero(beats.bars == bar))
+        if leave_empty and beat < count:
+            continue
         if bar > last:
             raise AnswerError(
                 "grids", (bar, beat), f"{where} is after the last bar with drums, bar {last + 1}"

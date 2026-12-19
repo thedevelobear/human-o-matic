@@ -685,7 +685,7 @@ def _beats(
     request for the beats whose grid is unclear. A beat that a 64th grid fits better, unless its
     grid is answered, has its onsets on the 32nd's points, the earlier where one is halfway, and
     isn't asked, but listed. Onsets that snap to one tick are one beat, and listed. An answer to a
-    beat whose notes are all grace notes of a later one is left out."""
+    beat of the song that has no notes once they are snapped is left out."""
     if not hits:
         if grids:
             snap(np.zeros(0), np.zeros(0), beat_windows(signatures, 1), tempos, grids)
@@ -700,20 +700,15 @@ def _beats(
     windows = beat_windows(signatures, signatures.bar_start(signatures.bar_at(int(last)) + 2) + 1)
     ticks = tempos.ms_to_ticks(onset_ms)
     played = np.maximum(np.searchsorted(windows.starts, ticks, side="right") - 1, 0)
-    # A beat none of whose notes is struck on it, its notes graces at this tempo, has nothing an
-    # answer given at another tempo could place.
-    hit_in = np.maximum(np.searchsorted(windows.starts, starts, side="right") - 1, 0)
-    struck_off = np.setdiff1d(hit_in, played)
-    unused = {(int(windows.bars[at]), int(windows.numbers[at])) for at in struck_off}
-    grids = {key: grid for key, grid in grids.items() if key not in unused}
+    # An answer to a beat left with no notes was given where they were at another tempo.
     sixty_fourths = _sixty_fourths(
-        snap(ticks, onset_ms, windows, tempos, grids), ticks, onset_ms, tempos
+        snap(ticks, onset_ms, windows, tempos, grids, leave_empty=True), ticks, onset_ms, tempos
     )
     fine = np.array(
         [(int(windows.bars[at]), int(windows.numbers[at])) in sixty_fourths for at in played],
         dtype=bool,
     )
-    snapped = snap(ticks[~fine], onset_ms[~fine], windows, tempos, grids)
+    snapped = snap(ticks[~fine], onset_ms[~fine], windows, tempos, grids, leave_empty=True)
     placed = np.zeros(len(ticks), dtype=np.int64)
     placed[~fine] = snapped.ticks
     for at in np.flatnonzero(fine):
