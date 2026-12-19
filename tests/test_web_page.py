@@ -514,3 +514,12 @@ def test_a_guitar_pro_call_is_dropped_once_its_file_or_an_instrument_changes() -
         "deleteFile",
     }
     assert "gp" not in re.findall(r"\w+", functions["choose"] + functions["startOver"])
+
+
+def test_a_midi_row_s_question_of_another_kit_moves_to_its_own_kit() -> None:
+    # A MIDI file doesn't name its drums, so its row's kit may be the mistake (ADR 0207).
+    markup = re.sub(r"\s+", " ", code(MANUAL))
+    row = markup[markup.index("function ToGp(") : markup.index("function RoundOf(")]
+
+    assert "onKits={() => document.getElementById(`${id}-kit`)?.focus()}" in row
+    assert "id={`${id}-kit`}" in row

@@ -100,14 +100,16 @@ const ANSWERS = {
   },
   gp_instruments: () => INSTRUMENTS,
   // A guitar in 6str E Standard, or an Other row of the track Deep, can't play its row, each drum row
-  // asks until answered, and then the Kit track's unclear beats are asked on its first row.
+  // asks until answered, as a remap asks, and then the Kit track's unclear beats are asked on its
+  // first row.
   midi_to_gp: ({ rows, download }) => {
     const refused = rows.flatMap(({ tuning, track, instrument }, row) =>
       tuning === "6str E Standard" || (instrument === "other" && track === "Deep")
         ? [{ row, why: `a note in bar 2 is out of reach of every string of ${track}` }]
         : [],
     );
-    const drums = rows.flatMap(({ instrument, unmapped }, row) => (instrument.includes("/") && !unmapped ? [{ row, requests: [unnamed] }] : []));
+    const remapped = { ...unnamed, answer_with: ["unmapped", "from_map"] };
+    const drums = rows.flatMap(({ instrument, unmapped }, row) => (instrument.includes("/") && !unmapped ? [{ row, requests: [remapped] }] : []));
     const first = rows.findIndex(({ track }) => track === "Kit");
     const beats = !drums.length && first >= 0 && !rows[first].grids ? [{ row: first, requests: [loose] }] : [];
     const decisions = [...drums, ...beats];
@@ -441,8 +443,9 @@ test("from MIDI files to the .gp, with only the questions that came up, each und
   assert.equal(focused.at(-1), `#to-gp-${lead}-tuning`);
   const asking = draw(manual);
   assert.match(asking, /<select id="to-gp-0-tuning" aria-invalid="true" aria-describedby="to-gp-0-refused">.*?<p id="to-gp-0-refused"[^>]*>a note in bar 2 is out of reach/s);
+  // A MIDI file doesn't name its drums, so each drum row's question offers its own kit again.
   for (const key of [a, b]) {
-    assert.match(asking, new RegExp(`<fieldset id="to-gp-${key}-row">.*?Note 30.*?</fieldset>`, "s"));
+    assert.match(asking, new RegExp(`<fieldset id="to-gp-${key}-row">.*?Note 30.*?Read the file with another kit.*?</fieldset>`, "s"));
   }
   assert.match(asking, /id="to-gp-get"[^>]* hidden=""/);
   manual().chooseTuning(lead, "8str F# Standard");
