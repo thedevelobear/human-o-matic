@@ -666,6 +666,31 @@ def test_a_drum_struck_at_51_beside_a_ghost_is_struck_at_p() -> None:
     assert [(n.pitch, n.velocity) for n in back] == [(KICK, 114), (KICK, 51), (SNARE, 29)]
 
 
+def test_grace_notes_before_a_bar_of_another_tempo_are_grace_notes() -> None:
+    # Two 64ths apart at 90 BPM are a 16th triplet's step at 133, give or take.
+    graces = [gp_beat("32nd", gp_note(0, 0), grace_notes="BeforeBeat")] * 2
+    bars = [
+        gp_bar(gp_beat("Half", gp_note(0, 0))),
+        gp_bar(*graces, gp_beat("Whole", gp_note(1, 0))),
+    ]
+    sent = gp_song(gp_track("Guitar", "electricGuitar", GUITAR, bars, octave=-1), bpm=90)
+    sent = sent.model_copy(
+        update={
+            "master_bars": (MasterBar(time=(2, 4)), MasterBar()),
+            "tempos": (*sent.tempos, Tempo(bar=1, position=0, bpm=133)),
+        }
+    )
+    there = parse_midi(to_midi(sent, {0: ODIN}).files[0])
+    out = from_midi([Row(name="Guitar", song=there, played=ON_ODIN)], 90, bpms={1: 133})
+    assert out.song is not None, out.decisions
+    assert [beat.grace_notes for beat in voice(out.song)] == [
+        None,
+        "BeforeBeat",
+        "BeforeBeat",
+        None,
+    ]
+
+
 def test_a_grace_note_a_32nd_before_its_beat_is_a_32nd_note() -> None:
     """One alone is played a 32nd before its beat, a step of the grid at any tempo."""
     for bpm in (90, 200):
