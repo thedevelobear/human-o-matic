@@ -1351,12 +1351,13 @@ export function useManual() {
 
   /** The song's changes, with no result, and none of their problems. Where the bar lines `moved`,
    * every track loses its unclear beats' answers and the questions of each of its rows, as a row
-   * changed drops its track's; a tempo drops the result alone, as the BPM does. */
+   * changed drops its track's, and every row what was refused of it, which names a bar as they
+   * counted it; a tempo drops the result alone, as the BPM does. */
   function changeChanges(changes: GpChange[], moved: boolean) {
     const cleared = changes.map((change) => ({ ...change, problem: null }));
     unmake({ changes: cleared });
     if (moved) {
-      const { rows } = now.current.toGp;
+      const rows = now.current.toGp.rows.map((row) => ({ ...row, refused: "" }));
       changeRows(rows, rows.map(({ named }) => named));
     }
   }
