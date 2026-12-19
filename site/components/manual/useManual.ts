@@ -126,7 +126,9 @@ const gpAfresh = () => ({
 const rowAfresh = (key: number) => ({
   key,
   file: null as { name: string; bytes: Uint8Array } | null,
+  /** Its track's name as typed, and as last settled, which its answers were given under. */
   track: "",
+  named: "",
   /** DRUMS, a guitar's ID, "bass" or "other", or "" until one is chosen. */
   type: "",
   kit: "",
@@ -1196,7 +1198,7 @@ export function useManual() {
    * of each of their rows, since a row joined or left them or changed what they hold. */
   function changeRows(rows: GpRow[], touched: string[]) {
     const afresh = rows.map((row) => {
-      if (!touched.includes(row.track)) {
+      if (!touched.includes(row.named)) {
         return row;
       }
       const { grids: _, ...answers } = row.answers;
@@ -1219,19 +1221,41 @@ export function useManual() {
     const gone = rows.find((row) => row.key === key);
     changeRows(
       rows.filter((row) => row !== gone),
-      gone ? [gone.track] : [],
+      gone ? [gone.named] : [],
     );
   }
 
-  /** Change the row `key`, which drops its answers and what was asked or refused of it. */
+  /** Change the row `key`, which drops its answers and what was asked or refused of it, and settles
+   * its name. */
   function changeRow(key: number, changes: Partial<GpRow>) {
     const { rows } = now.current.toGp;
     const before = rows.find((row) => row.key === key);
     if (!before) {
       return;
     }
-    const changed = rows.map((row) => (row === before ? { ...kept(row), ...changes } : row));
-    changeRows(changed, [before.track, changes.track ?? before.track]);
+    const after = { ...kept(before), ...changes };
+    const changed = rows.map((row) => (row === before ? { ...after, named: after.track } : row));
+    changeRows(changed, [before.named, after.track]);
+  }
+
+  /** A row's track name as it is typed, which drops the result alone: a name it passes through on
+   * the way is no change to that track. */
+  function nameRow(key: number, track: string) {
+    const rows = now.current.toGp.rows.map((row) => (row.key === key ? { ...row, track } : row));
+    changeToGp({ id: Symbol("to-gp"), rows, made: null, saved: "" });
+    say("");
+    problem("");
+  }
+
+  /** Each name typed since it was last settled, as a change to its row, once its field is left or
+   * the form is sent. */
+  function settleNames() {
+    const { rows } = now.current.toGp;
+    const renamed = rows.filter(({ track, named }) => track !== named);
+    if (renamed.length) {
+      const changed = rows.map((row) => (renamed.includes(row) ? { ...kept(row), named: row.track } : row));
+      changeRows(changed, renamed.flatMap(({ track, named }) => [track, named]));
+    }
   }
 
   /** Take `file` as the row's, its name the track's until another is given. */
@@ -1306,6 +1330,7 @@ export function useManual() {
    * still open, each under its row, or what was changed and the download. */
   async function convertToGp(event: SubmitEvent) {
     event.preventDefault();
+    settleNames();
     const { toGp } = now.current;
     const missing = toGp.rows.find(({ file }) => !file);
     if (missing) {
@@ -1429,7 +1454,8 @@ export function useManual() {
     chooseRowFile,
     chooseRowType,
     chooseRowKit,
-    nameRow: (key: number, track: string) => changeRow(key, { track }),
+    nameRow,
+    settleNames,
     chooseTuning: (key: number, tuning: string) => changeRow(key, { tuning }),
     answerRow,
     setBpm,

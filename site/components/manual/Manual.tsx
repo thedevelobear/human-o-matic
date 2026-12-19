@@ -881,6 +881,7 @@ function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
                       required
                       value={row.track}
                       onChange={(event) => manual.nameRow(row.key, event.target.value)}
+                      onBlur={manual.settleNames}
                     />
                   </div>
                   <div className="field">

@@ -539,6 +539,42 @@ test("a changed row drops its answers, its track's unclear beats' and the result
   assert.deepEqual(midiSent().at(-1).args.rows.map(({ track }) => track), ["Lead", "Kit", "Bass"]);
 });
 
+test("a name typed through another track's keeps that track's answers, and settles when left", async () => {
+  const manual = await opened();
+  await band(manual);
+  const [lead, a, b, low] = keys(manual);
+  manual().chooseTuning(lead, "8str F# Standard");
+  await settled();
+  await convertRows(manual);
+  manual().answerRow(a, "unmapped.30", "kick.hit");
+  manual().answerRow(b, "unmapped.30", "drop");
+  await settled();
+  await convertRows(manual);
+  manual().answerRow(a, "grids.0,1", "16th");
+  await settled();
+  await convertRows(manual);
+  assert.ok(toGp(manual).made);
+  const answers = () => toGp(manual).rows.map(({ answers }) => Object.keys(answers).join());
+
+  // "Kit 2" passes through "Kit" as it is typed.
+  for (const typed of ["K", "Ki", "Kit", "Kit ", "Kit 2"]) {
+    manual().nameRow(low, typed);
+  }
+  await settled();
+  assert.deepEqual([toGp(manual).made, answers()], [null, ["", "unmapped,grids", "unmapped", ""]]);
+  manual().settleNames();
+  await settled();
+  assert.deepEqual(answers(), ["", "unmapped,grids", "unmapped", ""]);
+  assert.deepEqual(toGp(manual).rows.map(({ named }) => named), ["Lead", "Kit", "Kit", "Kit 2"]);
+
+  // Settled into a track, a name is a change to it: its unclear beats are asked again.
+  manual().nameRow(low, "Kit");
+  await settled();
+  await convertRows(manual);
+  assert.deepEqual(answers(), ["", "unmapped", "unmapped", ""]);
+  assert.deepEqual(midiSent().at(-1).args.rows.map(({ track }) => track), ["Lead", "Kit", "Kit", "Kit"]);
+});
+
 test("a row needs its MIDI file, and a file that isn't one says why", async () => {
   const manual = await opened();
   manual().showGpForm("toGp");
