@@ -8,6 +8,9 @@ their kit into Guitar Pro's numbers by `remap.py`, so what the kit's map can't p
 Remap tab asks it. A guitar's keyswitches, and the pitch wheel, give the techniques they play, or
 the nearest Guitar Pro has.
 
+The song's time signatures are the files', or the user's from the bar of the first they give, and
+its tempo is the BPM given, then the user's changes, each from the start of its bar.
+
 Requests, refusals and changes are given by the row's index, and what belongs to a track of several
 rows by its first row's. Nothing is drawn at random, so the same files and choices give the same
 song.
@@ -61,6 +64,7 @@ from human_o_matic.maps.loader import find_kit
 from human_o_matic.midi import io as midi
 from human_o_matic.midi.tempo import (
     META_TIME_SIGNATURE,
+    MICROSECONDS_PER_MINUTE,
     MIN_BPM,
     FloatArray,
     TempoMap,
@@ -87,6 +91,13 @@ MAX_ROWS = 32
 """Section 7's limit."""
 MAX_BPM = 1000.0
 """The fastest tempo Guitar Pro keeps."""
+MAX_CHANGES = 64
+"""The time signatures and tempos a song takes from the user, all told."""
+MAX_BAR = 10_000
+"""The bars they are counted to, from 1, which keeps every tick in range."""
+MAX_BEATS = 32
+GP_UNITS = (1, 2, 4, 8, 16, 32)
+"""The beats of a time signature Guitar Pro takes, and the notes a beat can be."""
 MAX_FRET = 24
 """The frets of a string in the blank project."""
 OTHER_TUNING = (40, 45, 50, 55, 59, 64)
@@ -130,6 +141,8 @@ ONE_STEP = "Notes struck apart that snap to one step of the grid are struck at o
 ON_32NDS = "Notes on a 64th grid are written on the 32nds nearest them"
 SHARED_STRING = "Notes struck at once that no string of their own reaches share a string"
 NO_SLIDE = "A legato slide into a note with no other note before it on its string is left out"
+LATE_TIME = "A time signature after the song's last bar is left out"
+LATE_TEMPO = "A tempo after the song's last bar is left out"
 DRUM_KIT = tuple(drum.midi for drum in blank().drums)
 
 
@@ -169,24 +182,36 @@ class Made:
     """Why a row with a note that no string of its tuning reaches has no place in the song."""
 
 
-def from_midi(rows: Sequence[Row], bpm: float) -> Made:
-    """The rows as one song at `bpm`, a track for each name.
+def from_midi(
+    rows: Sequence[Row],
+    bpm: float,
+    times: Mapping[int, tuple[int, int]] | None = None,
+    bpms: Mapping[int, float] | None = None,
+) -> Made:
+    """The rows as one song at `bpm`, a track for each name, with the time signatures of `times`
+    and the tempos of `bpms`, each from the start of its bar, counted from 0 through the time
+    signatures before it. One after the song's last bar is left out, and listed.
 
-    Raises `ValueError` for no rows or too many, a tempo out of range, a row with no name, rows
-    of one track played differently, or files whose time signatures disagree, and `AnswerError`
-    for an answer that doesn't fit.
+    Raises `ValueError` for no rows or too many, a tempo out of range, a time signature Guitar Pro
+    doesn't take, too many changes, one outside `MAX_BAR` or a tempo for bar 0, which is `bpm`'s, a
+    row with no name, rows of one track played differently, or files whose time signatures
+    disagree, and `AnswerError` for an answer that doesn't fit.
     """
     if not 1 <= len(rows) <= MAX_ROWS:
         raise ValueError(f"a song takes 1 to {MAX_ROWS} rows, not {len(rows)}")
-    if not MIN_BPM <= bpm <= MAX_BPM:
-        raise ValueError(f"the tempo is {bpm:g} BPM, outside {MIN_BPM} to {MAX_BPM:g}")
+    times, bpms = dict(times or {}), dict(bpms or {})
+    _check_changes(bpm, times, bpms)
     tracks: dict[str, list[int]] = {}
     for index, row in enumerate(rows):
         if not row.name.strip():
             raise ValueError(f"row {index + 1} has no track name")
         tracks.setdefault(row.name, []).append(index)
-    signatures = _signatures(rows)
-    tempos = TempoMap.constant(PPQ, bpm)
+    signatures = _signatures(rows, times)
+    tempos = TempoMap(
+        PPQ,
+        [0, *(signatures.bar_start(bar) for bar in bpms)],
+        [MICROSECONDS_PER_MINUTE / each for each in (bpm, *bpms.values())],
+    )
     log = Log()
     decisions: dict[int, tuple[DecisionRequest, ...]] = {}
     refused: dict[int, str] = {}
@@ -235,8 +260,38 @@ def from_midi(rows: Sequence[Row], bpm: float) -> Made:
     song = None
     if not decisions and not refused:
         ends = (round(max(row.song.track_ends, default=0) * PPQ / row.song.ppq) for row in rows)
-        song = _song(made, signatures, bpm, max(ends))
+        song = _song(made, signatures, {0: bpm, **bpms}, max(ends))
+        for what, changes in ((LATE_TIME, times), (LATE_TEMPO, bpms)):
+            for bar in changes:
+                if bar >= len(song.master_bars):
+                    log.add(what, None, bar)
     return Made(song=song, changes=log.changes(), decisions=decisions, refused=refused)
+
+
+def _check_changes(
+    bpm: float, times: Mapping[int, tuple[int, int]], bpms: Mapping[int, float]
+) -> None:
+    """Raises `ValueError` for a tempo or a time signature `from_midi` doesn't take, or too many."""
+    if not MIN_BPM <= bpm <= MAX_BPM:
+        raise ValueError(f"the tempo is {bpm:g} BPM, outside {MIN_BPM} to {MAX_BPM:g}")
+    if len(times) + len(bpms) > MAX_CHANGES:
+        raise ValueError(f"a song takes up to {MAX_CHANGES} time signature and tempo changes")
+    for bar in (*times, *bpms):
+        if not 0 <= bar < MAX_BAR:
+            raise ValueError(f"a change from bar {bar + 1:,} is outside bars 1 to {MAX_BAR:,}")
+    if 0 in bpms:
+        raise ValueError("bar 1's tempo is the song's BPM: change it there")
+    for bar, (beats, unit) in times.items():
+        if not 1 <= beats <= MAX_BEATS or unit not in GP_UNITS:
+            raise ValueError(
+                f"bar {bar + 1}'s time signature, {beats}/{unit}, isn't one Guitar Pro takes: it "
+                f"takes 1 to {MAX_BEATS} beats of 1, 2, 4, 8, 16 or 32"
+            )
+    for bar, each in bpms.items():
+        if not MIN_BPM <= each <= MAX_BPM:
+            raise ValueError(
+                f"bar {bar + 1}'s tempo is {each:g} BPM, outside {MIN_BPM} to {MAX_BPM:g}"
+            )
 
 
 def _kind(rows: Sequence[Row], members: list[int]) -> tuple[Kind, Tuning]:
@@ -259,9 +314,10 @@ def _kind(rows: Sequence[Row], members: list[int]) -> tuple[Kind, Tuning]:
     return kind, tuning
 
 
-def _signatures(rows: Sequence[Row]) -> TimeSignatureMap:
-    """The time signatures the files set, which must agree. A file that sets none takes the
-    others', and with none at all the song is in 4/4."""
+def _signatures(rows: Sequence[Row], times: Mapping[int, tuple[int, int]]) -> TimeSignatureMap:
+    """The time signatures the files set, which must agree, until the bar of the first of `times`,
+    and from there those of `times`. A file that sets none takes the others', and with none at all
+    the song is in 4/4."""
     found: dict[tuple[tuple[Fraction, TimeSignature], ...], int] = {}
     for index, row in enumerate(rows):
         if any(event.meta_type == META_TIME_SIGNATURE for event in row.song.events):
@@ -275,7 +331,13 @@ def _signatures(rows: Sequence[Row]) -> TimeSignatureMap:
             "from one song"
         )
     changes = next(iter(found), ())
-    return TimeSignatureMap(PPQ, [(round(at * PPQ), signature) for at, signature in changes])
+    signatures = TimeSignatureMap(PPQ, [(round(at * PPQ), sig) for at, sig in changes])
+    # Each from its bar as those before it count them.
+    for bar, (beats, unit) in sorted(times.items()):
+        line = signatures.bar_start(bar)
+        before = [(tick, held) for tick, _, held in signatures.changes if tick < line]
+        signatures = TimeSignatureMap(PPQ, [*before, (line, TimeSignature(beats, unit))])
+    return signatures
 
 
 # Reading the rows
@@ -1313,7 +1375,7 @@ def _bars(
 def _song(
     made: list[tuple[str, Kind, Tuning, list[_Beat]]],
     signatures: TimeSignatureMap,
-    bpm: float,
+    bpms: Mapping[int, float],
     end: int,
 ) -> Song:
     end = max([end, 1, *(beat.end for *_, beats in made for beat in beats)])
@@ -1338,5 +1400,7 @@ def _song(
             MasterBar(time=(time.numerator, time.denominator), transpose_as="Sharps")
             for time in times
         ),
-        tempos=(Tempo(bar=0, position=0, bpm=bpm),),
+        tempos=tuple(
+            Tempo(bar=bar, position=0, bpm=bpm) for bar, bpm in sorted(bpms.items()) if bar < count
+        ),
     )
