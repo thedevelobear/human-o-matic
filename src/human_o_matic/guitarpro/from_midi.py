@@ -826,7 +826,8 @@ def _graces(hits: list[_Hit], ms: FloatArray, tempos: TempoMap, *, drums: bool) 
                 following[place] = later
     for earlier, later in sorted(following.items(), reverse=True):
         gap = float(ms[later] - ms[earlier])
-        if UNISON_MS <= gap < GRACE_MS and not grid_like(gap, round(hits[later].start), tempos):
+        # At the tempo the gap is played at, which one from the later note's bar on isn't.
+        if UNISON_MS <= gap < GRACE_MS and not grid_like(gap, round(hits[earlier].start), tempos):
             main_of[earlier] = main_of[later] if main_of[later] is not None else later
     first: dict[int, float] = {}
     for place, main in enumerate(main_of):
