@@ -471,6 +471,43 @@ def test_an_answer_to_a_beat_left_with_no_notes_at_another_tempo_is_left_out(
     assert from_midi([answered], then) == from_midi([row], then)
 
 
+@st.composite
+def loose(draw: st.DrawFn) -> Row:
+    """Up to 12 notes anywhere in two bars, each on a 96th of a quarter: drums or a guitar's."""
+    starts = draw(st.lists(st.integers(0, 8 * 96), min_size=1, max_size=12))
+    if draw(st.booleans()):
+        pieces = st.sampled_from((KICK, SNARE, HAT))
+        return drums(*((draw(pieces), at / 96, at / 96 + 0.1) for at in starts))
+    return odin(*((draw(st.integers(52, 72)), at / 96, at / 96 + 0.25) for at in starts))
+
+
+def settled(row: Row, grids: dict[tuple[int, int], Grid], bpm: int, data: st.DataObject) -> None:
+    """Converts `row` at `bpm`, answering what is asked with a grid the page offers, each answer
+    added to `grids`, until there is a song, and checks that no beat answered is asked again."""
+    for _ in range(64):
+        out = from_midi([replace(row, grids=grids)], bpm)
+        assume(not out.refused)
+        if out.song is not None:
+            return
+        questions = asked(out)
+        assert questions, out
+        assert not questions.keys() & grids.keys(), (questions, grids)
+        grids |= {beat: data.draw(st.sampled_from(offered)) for beat, offered in questions.items()}
+    raise AssertionError(f"still asking, with {grids}")
+
+
+@given(row=loose(), bpm=st.integers(40, 240), then=st.integers(40, 240), data=st.data())
+def test_what_is_asked_answered_ends_in_a_song_and_its_answers_hold_at_any_tempo(
+    row: Row, bpm: int, then: int, data: st.DataObject
+) -> None:
+    """Loose playing, its beats' grids answered as the page offers them, gives a song with no
+    beat asked twice, and the answers kept at another tempo give one there, with new questions
+    and never an error."""
+    grids: dict[tuple[int, int], Grid] = {}
+    settled(row, grids, bpm, data)
+    settled(row, grids, then, data)
+
+
 def test_a_drum_lasts_until_the_next_hit_or_the_bar_line_as_one_value_then_rests() -> None:
     song = made(drums((KICK, 0, 0.1), (SNARE, 1.25, 1.3), (KICK, 7, 7.1)))
     assert written(song) == [
