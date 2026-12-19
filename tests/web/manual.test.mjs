@@ -99,11 +99,13 @@ const ANSWERS = {
     return { files: Object.keys(choices).length, decisions, refused, changes: CHANGES, count: 1 };
   },
   gp_instruments: () => INSTRUMENTS,
-  // A guitar in 6str E Standard can't play its row, each drum row asks until answered, and then the
-  // Kit track's unclear beats are asked on its first row.
+  // A guitar in 6str E Standard, or an Other row of the track Deep, can't play its row, each drum row
+  // asks until answered, and then the Kit track's unclear beats are asked on its first row.
   midi_to_gp: ({ rows, download }) => {
-    const refused = rows.flatMap(({ tuning, track }, row) =>
-      tuning === "6str E Standard" ? [{ row, why: `a note in bar 2 is out of reach of every string of ${track}` }] : [],
+    const refused = rows.flatMap(({ tuning, track, instrument }, row) =>
+      tuning === "6str E Standard" || (instrument === "other" && track === "Deep")
+        ? [{ row, why: `a note in bar 2 is out of reach of every string of ${track}` }]
+        : [],
     );
     const drums = rows.flatMap(({ instrument, unmapped }, row) => (instrument.includes("/") && !unmapped ? [{ row, requests: [unnamed] }] : []));
     const first = rows.findIndex(({ track }) => track === "Kit");
@@ -573,6 +575,21 @@ test("a name typed through another track's keeps that track's answers, and settl
   await convertRows(manual);
   assert.deepEqual(answers(), ["", "unmapped", "unmapped", ""]);
   assert.deepEqual(midiSent().at(-1).args.rows.map(({ track }) => track), ["Lead", "Kit", "Kit", "Kit"]);
+});
+
+test("a refused Other row asks for another type, which has its mark", async () => {
+  const manual = await opened();
+  manual().showGpForm("toGp");
+  await settled();
+  manual().setBpm("120");
+  const key = await addRow(manual, "Deep.mid", "other");
+  await convertRows(manual);
+
+  assert.equal(manual().page.problem.text, "1 row can't be played as chosen: choose another type below.");
+  assert.equal(focused.at(-1), `#to-gp-${key}-type`);
+  const drawn = draw(manual);
+  assert.match(drawn, new RegExp(`<select id="to-gp-${key}-type" required="" aria-invalid="true" aria-describedby="to-gp-${key}-refused">`));
+  assert.doesNotMatch(drawn, /-tuning"/);
 });
 
 test("a row needs its MIDI file, and a file that isn't one says why", async () => {

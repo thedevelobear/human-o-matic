@@ -1374,10 +1374,13 @@ export function useManual() {
           : "",
     );
     if (first) {
-      problem(`${count(reply.refused.length, "row")} can't be played as chosen: choose another tuning or type below.`);
+      // An Other row has no tuning to choose.
+      const tuned = answered.some(({ refused, tuning }) => refused && tuning);
+      const another = tuned ? "tuning or type" : "type";
+      problem(`${count(reply.refused.length, "row")} can't be played as chosen: choose another ${another} below.`);
     }
     if (made || first) {
-      focus(made ? "#to-gp-get" : `#to-gp-${first!.key}-tuning`);
+      focus(made ? "#to-gp-get" : `#to-gp-${first!.key}-${first!.tuning ? "tuning" : "type"}`);
     }
   }
 

@@ -890,6 +890,9 @@ function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
                       id={`${id}-type`}
                       required
                       value={row.type}
+                      // Where an Other row's refusal is marked, as it has no tuning.
+                      aria-invalid={row.refused && !strung ? true : undefined}
+                      aria-describedby={row.refused && !strung ? `${id}-refused` : undefined}
                       onChange={(event) => manual.chooseRowType(row.key, event.target.value)}
                     >
                       {!row.type && <option value="">Choose what played it</option>}
