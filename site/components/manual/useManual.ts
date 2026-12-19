@@ -1248,7 +1248,8 @@ export function useManual() {
   }
 
   /** Each name typed since it was last settled, as a change to its row, once the form is sent: left,
-   * its field moves nothing on the page under the pointer. */
+   * its field moves nothing on the page under the pointer. Convert's click settles them, drawn
+   * before the browser checks the form's fields, so a question they drop isn't asked first. */
   function settleNames() {
     const { rows } = now.current.toGp;
     const renamed = rows.filter(({ track, named }) => track !== named);
@@ -1458,6 +1459,7 @@ export function useManual() {
     chooseRowType,
     chooseRowKit,
     nameRow,
+    settleNames: () => flushSync(settleNames),
     chooseTuning: (key: number, tuning: string) => changeRow(key, { tuning }),
     answerRow,
     setBpm,

@@ -537,3 +537,14 @@ def test_a_midi_row_s_name_settles_when_sent_and_not_when_its_field_is_left() ->
     assert "onBlur" not in row
     assert sent.index("settleNames();") < sent.index("const { toGp } = now.current;")
     assert "named: after.track" in functions["changeRow"]
+
+
+def test_convert_s_click_settles_the_names_before_the_browser_checks_the_fields() -> None:
+    # The browser checks a form's fields after the click on its button, Enter in a field included,
+    # and before its submit, so a question a rename drops is gone before it can be asked (ADR 0207).
+    markup = re.sub(r"\s+", " ", code(MANUAL))
+    run = markup[markup.index('id="to-gp-run"') : markup.index('id="to-gp-get"')]
+
+    assert 'form="to-gp-form"' in run
+    assert "onClick={manual.settleNames}" in run
+    assert "settleNames: () => flushSync(settleNames)," in code(FLOW)

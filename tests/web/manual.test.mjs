@@ -589,6 +589,30 @@ test("a name typed through another track's keeps that track's answers, and settl
   assert.deepEqual([answers(), named(manual)], [["", "unmapped", "unmapped", ""], ["Lead", "Kit", "Kit", "Kit"]]);
 });
 
+/** The IDs of the questions drawn that the browser won't send the form without. */
+const required = (manual) => [...draw(manual).matchAll(/<select [^>]*>/g)].map(([tag]) => tag).filter((tag) => /required/.test(tag) && /-request/.test(tag)).map((tag) => tag.match(/id="([^"]+)"/)[1]);
+
+test("Convert's click settles a name before the fields are checked, so a question it drops goes unanswered", async () => {
+  const manual = await opened();
+  await band(manual);
+  const [lead, a, b] = keys(manual);
+  manual().chooseTuning(lead, "8str F# Standard");
+  await settled();
+  await convertRows(manual);
+  manual().nameRow(a, "Toms");
+  await settled();
+  assert.ok(required(manual).some((id) => id.startsWith(`to-gp-${a}-`)));
+  assert.ok(required(manual).some((id) => id.startsWith(`to-gp-${b}-`)));
+
+  // Toms takes the row from Kit: both rows' questions go, and nothing is left to answer.
+  manual().settleNames();
+  await settled();
+  assert.deepEqual(required(manual), []);
+  await convertRows(manual);
+  const sent = midiSent().at(-1).args.rows;
+  assert.deepEqual(sent.map(({ track, unmapped }) => [track, unmapped]), [["Lead", undefined], ["Toms", undefined], ["Kit", undefined], ["low", undefined]]);
+});
+
 test("a row removed with a name typed but not settled leaves only its settled track", async () => {
   const manual = await opened();
   const answers = await answered(manual);

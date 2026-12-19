@@ -986,6 +986,8 @@ function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
           id="to-gp-run"
           form="to-gp-form"
           className={`next ${MAIN}`}
+          // Enter in a field clicks it too, and the click comes before the fields are checked.
+          onClick={manual.settleNames}
           disabled={kits.from.length === 0 || toGp.rows.length === 0}
           hidden={toGp.made !== null}
         >
