@@ -1,5 +1,5 @@
 {
-  "about": "The calls both runtimes make on the site's check song, built in code by tools/build_site.py, and the SHA-256 of the file the download gives: natively, by tests/test_web_site.py, and under Pyodide in Node, by tests/web/engine.test.mjs. \"$session\" is the session open_session returned. \"remap\" holds a remap's calls on the same song, which keep no session, and the SHA-256 of the file the last gives, which the remap tool writes. \"gp\" holds the Guitar Pro tab's calls on a song with every technique, vibrato included, and the SHA-256 of the zip each list's last gives.",
+  "about": "The calls both runtimes make on the site's check song, built in code by tools/build_site.py, and the SHA-256 of the file the download gives: natively, by tests/test_web_site.py, and under Pyodide in Node, by tests/web/engine.test.mjs. \"$session\" is the session open_session returned. \"remap\" holds a remap's calls on the same song, which keep no session, and the SHA-256 of the file the last gives, which the remap tool writes. \"to_gp\" holds the calls of the Guitar Pro tab's other form, each row the same song, whose \"$size\" is its size and whose bytes are sent once for each row, and the SHA-256 of the .gp the last gives. \"gp\" holds the Guitar Pro tab's calls on a song with every technique, vibrato included, and the SHA-256 of the zip each list's last gives.",
   "song": "check-song.mid",
   "calls": [
     {"call": "open_session", "args": {"name": "check-song.mid", "from_map": "gm", "to_map": "sleep-token-ii/default"}},
@@ -19,6 +19,14 @@
       {"call": "remap", "args": {"name": "check-song.mid", "from_map": "gm", "to_map": "sleep-token-ii/default", "track": 0, "substitutions": {"crash.1.hit": "crash.2.hit"}, "download": true}}
     ],
     "sha256": "5c8b708b9aec1d9631508256862ba7f51d7baa133687df459923a84ff028e5be"
+  },
+  "to_gp": {
+    "calls": [
+      {"call": "gp_instruments", "args": {}},
+      {"call": "midi_to_gp", "args": {"bpm": 140, "rows": [{"name": "check-song.mid", "size": "$size", "track": "Drums", "instrument": "gm"}, {"name": "check-song.mid", "size": "$size", "track": "Drums", "instrument": "addictive-drums-2"}, {"name": "check-song.mid", "size": "$size", "track": "Bass", "instrument": "bass", "tuning": "5str B Standard"}]}},
+      {"call": "midi_to_gp", "args": {"bpm": 140, "rows": [{"name": "check-song.mid", "size": "$size", "track": "Drums", "instrument": "gm"}, {"name": "check-song.mid", "size": "$size", "track": "Drums", "instrument": "addictive-drums-2", "unmapped": {"47": "drop"}}, {"name": "check-song.mid", "size": "$size", "track": "Bass", "instrument": "bass", "tuning": "5str B Standard"}], "download": true}}
+    ],
+    "sha256": "c0508106e55ea5f696ce2989b4f155186ca76ffce518f0a1162f61caed3d6dc0"
   },
   "gp": {
     "song": "tests/guitarpro/techniques.gp",

@@ -1,7 +1,8 @@
 """The engine's build without the network and its file sizes, and the fixed hashes: the calls of
 `tests/web/flow.json` on the check song, built in code, download the file whose SHA-256 the flow
-holds, its remap's calls the file the remap tool writes, and the Guitar Pro tab's calls their zips,
-as they must under Pyodide in Node (ADRs 0100, 0131 and 0190). The headers each file is served with
+holds, its remap's calls the file the remap tool writes, and the Guitar Pro tab's calls their zips
+and, from rows of the check song, a `.gp`, as they must under Pyodide in Node (ADRs 0100, 0131 and
+0190). The headers each file is served with
 are tested by `tests/web/app.test.mjs`."""
 
 import hashlib
@@ -39,12 +40,16 @@ WITH_A_FILE = ("open_session", "remap", "gp_tracks", "gp_to_midi")
 
 
 def run_flow(worker: Worker, flow: dict[str, Any], song: bytes) -> bytes:
-    """The download the flow's calls give, each other reply checked for an error."""
+    """The download the flow's calls give, each other reply checked for an error. A `midi_to_gp`
+    sends the song once for each row, whose `$size` is the song's."""
     session: str | None = None
     for step in flow["calls"]:
-        args = json.loads(json.dumps(step["args"]).replace('"$session"', json.dumps(session)))
+        given = json.dumps(step["args"]).replace('"$session"', json.dumps(session))
+        args = json.loads(given.replace('"$size"', str(len(song))))
         request = json.dumps({"call": step["call"], "args": args})
-        out = worker.handle(request, song if step["call"] in WITH_A_FILE else None)
+        rows = len(args.get("rows", ()))
+        data = song * rows if rows else song if step["call"] in WITH_A_FILE else None
+        out = worker.handle(request, data)
         if isinstance(out, bytes):
             return out
         reply = json.loads(out)
@@ -85,6 +90,14 @@ def test_the_guitar_pro_flows_download_the_zips_of_the_fixed_sha256(tmp_path: Pa
     for flow in gp["flows"]:
         data = run_flow(Worker(tmp_path), flow, song)
         assert hashlib.sha256(data).hexdigest() == flow["sha256"]
+
+
+def test_the_midi_to_gp_flow_downloads_the_gp_of_the_fixed_sha256(tmp_path: Path) -> None:
+    flow = json.loads(FLOW.read_text(encoding="utf-8"))["to_gp"]
+
+    data = run_flow(Worker(tmp_path), flow, built_song())
+
+    assert hashlib.sha256(data).hexdigest() == flow["sha256"]
 
 
 def test_the_check_song_is_304_bars_built_the_same_every_time() -> None:
