@@ -387,12 +387,21 @@ def _flat(song: midi.MidiSong) -> midi.MidiSong:
 def _drums(
     index: int, row: Row, choice: Drums, log: Log, signatures: TimeSignatureMap
 ) -> tuple[list[_Hit], tuple[DecisionRequest, ...]]:
-    """A drum row's hits, as Guitar Pro numbers them, or what its kit leaves to ask."""
+    """A drum row's hits, as Guitar Pro numbers them, or what its kit leaves to ask, which names
+    bars as the song counts them."""
     song = _flat(row.song)
     if not song.notes:
         return [], ()
+    timed = [event for event in song.events if event.meta_type != META_TIME_SIGNATURE]
+    for tick, _, signature in signatures.changes:
+        data = bytes((signature.numerator, signature.denominator.bit_length() - 1, 24, 8))
+        at = round(tick * song.ppq / PPQ)
+        event = midi.Event(
+            track=0, tick=at, status=midi.META, data=data, meta_type=META_TIME_SIGNATURE
+        )
+        timed.append(event)
     remapped = remap(
-        song,
+        replace(song, events=tuple(timed)),
         choice.kit,
         find_kit(DRUMS_KIT),
         track=0,
