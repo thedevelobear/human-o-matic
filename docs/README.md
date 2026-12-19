@@ -77,7 +77,7 @@ What was decided, specifically enough to check the code against.
 | [0029](decisions/0029-unclear-beats-are-one-ambiguous-bars-request.md) | A beat whose grid is unclear keeps its best guess, and all of them are one `ambiguous_bars` request | Accepted |
 | [0030](decisions/0030-hit-types-cluster-each-familys-velocities.md) | Hit types come from clear groups in each family's velocities, and anything else is normal and asked about | Accepted |
 | [0031](decisions/0031-the-score-is-frozen-canonical-hits-with-their-source-notes.md) | The score is frozen canonical hits on a grid that keep their source notes | Accepted. Its wait for controllers in M3 is amended by [ADR 0053](decisions/0053-a-controller-bound-note-keeps-its-controller-value.md) |
-| [0032](decisions/0032-bpm-is-the-only-tempo-a-user-gives.md) | `bpm` is the only tempo a user gives, and there is no `tempo_map` argument | Accepted |
+| [0032](decisions/0032-bpm-is-the-only-tempo-a-user-gives.md) | `bpm` is the only tempo a user gives, and there is no `tempo_map` argument | Accepted. Its rule that a user gives no changing tempo is amended by [ADR 0208](decisions/0208-the-midi-form-takes-the-song-s-time-signature-and-tempo-changes-each-from-a-bar.md) |
 | [0033](decisions/0033-analyze-takes-flags-and-an-answers-file-and-prints-json.md) | `human-o-matic analyze` takes flags and an answers file, and prints a summary and the requests as JSON | Accepted. Its printed line is amended by [ADR 0040](decisions/0040-analyze-prints-the-sections-and-its-exit-codes-stay.md) |
 | [0034](decisions/0034-the-m2-exit-is-scored-on-hand-labelled-section-starts.md) | The M2 exit is scored on hand-labelled section starts in `private/labels/` | Accepted |
 | [0035](decisions/0035-m2-finds-the-sections-and-their-facts-wait-for-m4.md) | M2 finds the sections, and their facts and ASCII pattern wait for M4 | Accepted |
@@ -239,8 +239,8 @@ What was decided, specifically enough to check the code against.
 | [0191](decisions/0191-the-size-of-a-gp-file-is-its-one-limit.md) | The size of a .gp file is its one limit | Accepted |
 | [0192](decisions/0192-odin-iii-s-tunings-are-worked-out-from-their-names-and-the-guesses-are-checked-at-m10-s-gate.md) | Odin III's tunings are worked out from their names, and the guesses are checked at M10's gate | Accepted |
 | [0193](decisions/0193-the-bass-has-four-tunings-kept-as-data.md) | The bass has four tunings, kept as data | Accepted |
-| [0194](decisions/0194-midi-files-become-a-song-by-rows-asked-about-and-refused-by-row.md) | MIDI files become a song by rows, asked about and refused by row | Accepted |
-| [0195](decisions/0195-a-midi-file-without-a-time-signature-takes-the-others.md) | A MIDI file without a time signature takes the others' | Accepted |
+| [0194](decisions/0194-midi-files-become-a-song-by-rows-asked-about-and-refused-by-row.md) | MIDI files become a song by rows, asked about and refused by row | Accepted. Its one BPM is amended by [ADR 0208](decisions/0208-the-midi-form-takes-the-song-s-time-signature-and-tempo-changes-each-from-a-bar.md) |
+| [0195](decisions/0195-a-midi-file-without-a-time-signature-takes-the-others.md) | A MIDI file without a time signature takes the others' | Accepted. Its time signatures from the files are amended by [ADR 0208](decisions/0208-the-midi-form-takes-the-song-s-time-signature-and-tempo-changes-each-from-a-bar.md) |
 | [0196](decisions/0196-a-note-out-of-reach-of-every-string-refuses-its-row.md) | A note out of reach of every string refuses its row | Accepted |
 | [0197](decisions/0197-a-row-of-anything-else-is-written-on-a-six-string-lowered-by-octaves.md) | A row of anything else is written on a six-string lowered by octaves | Accepted |
 | [0198](decisions/0198-odin-iii-s-keys-and-the-pitch-wheel-are-read-back-as-their-nearest-technique.md) | Odin III's keys and the pitch wheel are read back as their nearest technique | Accepted |
@@ -253,3 +253,4 @@ What was decided, specifically enough to check the code against.
 | [0205](decisions/0205-a-gp-of-midi-files-is-named-after-the-first-row-s-file-converted.md) | A .gp of MIDI files is named after the first row's file, `-converted-` | Proposed |
 | [0206](decisions/0206-midi-to-gp-takes-every-row-s-file-one-after-another-and-gp-instruments-gives-the-tunings.md) | `midi_to_gp` takes every row's file one after another, and `gp_instruments` gives the tunings | Proposed |
 | [0207](decisions/0207-the-midi-form-is-a-row-for-each-file-and-a-changed-row-drops-its-answers-and-its-track-s-unclear-beats.md) | The MIDI form is a row for each file, and a changed row drops its answers and its track's unclear beats' | Proposed |
+| [0208](decisions/0208-the-midi-form-takes-the-song-s-time-signature-and-tempo-changes-each-from-a-bar.md) | The MIDI form takes the song's time signature and tempo changes, each from a bar | Proposed |

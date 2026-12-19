@@ -1,6 +1,6 @@
 # 0194. MIDI files become a song by rows, asked about and refused by row
 
-- **Status:** Accepted
+- **Status:** Accepted. Its one BPM is amended by [ADR 0208](0208-the-midi-form-takes-the-song-s-time-signature-and-tempo-changes-each-from-a-bar.md)
 - **Date:** 2026-12-18
 
 `from_midi(rows, bpm)` in `guitarpro/from_midi.py` takes 1 to 32 rows, each a MIDI file, a track name and what played it: a drum kit with its answers, a guitar of `data/guitars/` or a bass in a tuning, or anything else. Rows of one name are one track, in the order of their first rows, and must be played by one instrument in one tuning, though drum rows may each have their own kit. Every track of a file is read as one.
