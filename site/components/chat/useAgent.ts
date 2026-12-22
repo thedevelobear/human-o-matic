@@ -44,8 +44,8 @@ const started = () => ({
   again: "",
   /** What was proposed, once it has been up as it is for `APPLY_AFTER_MS`: all that can be applied. */
   applicable: "",
-  /** Whether a call runs on the engine. */
-  busy: false,
+  /** The button whose work runs on the engine, "reply" for a call of the agent's, or "" (ADR 0209). */
+  busy: "" as "" | "reply" | "answers" | "attach" | "download",
   problem: "",
   /** What the page has just done: a file saved, or deleted. */
   said: "",
@@ -166,19 +166,19 @@ export function useAgent() {
   /** Whether `file`, which some work was for, is no longer the page's: the work is then dropped. */
   const gone = (file: typeof page.file) => Boolean(file) && now.current.file !== file;
 
-  /** `work` once the work before it is done, unless its file is gone by then. */
-  function inTurn(work: () => Promise<void>) {
+  /** `work`, of the button `busy`, once the work before it is done, unless its file is gone by then. */
+  function inTurn(busy: typeof page.busy, work: () => Promise<void>) {
     const { file } = now.current;
     last.current = last.current
       .then(() => {
         if (gone(file)) {
           return;
         }
-        set({ busy: true });
+        set({ busy });
         return work();
       })
       .catch(() => set({ problem: "Something went wrong on this page. Say it again, or reload the page." }))
-      .then(() => set({ busy: false }));
+      .then(() => set({ busy: "" }));
   }
 
   // The agent's calls.
@@ -207,7 +207,7 @@ export function useAgent() {
     }
     settle([call], true);
     queued.current.add(toolCallId);
-    inTurn(async () => {
+    inTurn("reply", async () => {
       if (!queued.current.has(toolCallId)) {
         return;
       }
@@ -304,7 +304,7 @@ export function useAgent() {
     };
     quiet.current = true;
     if (running.current) {
-      inTurn(sending);
+      inTurn("reply", sending);
     } else {
       sending();
     }
@@ -384,7 +384,7 @@ export function useAgent() {
     });
     if (before) {
       // The engine drops the song of the file before this one.
-      inTurn(async () => void (await engine("reset", {})));
+      inTurn("attach", async () => void (await engine("reset", {})));
     }
   }
 
@@ -419,7 +419,7 @@ export function useAgent() {
     const { song, asked, maps, file } = now.current;
     const { tool, input } = formCall(song, asked!.values);
     const lines = proposal(tool, input, song, maps);
-    inTurn(async () => {
+    inTurn("answers", async () => {
       const { error } = await runHere(tool, input);
       if (gone(file)) {
         return;
@@ -436,7 +436,7 @@ export function useAgent() {
 
   /** Save the file last offered, unless a call has changed it since. */
   function download(kind: string) {
-    inTurn(async () => {
+    inTurn("download", async () => {
       const { song, file, downloads } = now.current;
       if (song.offered !== kind) {
         return;

@@ -60,6 +60,7 @@ mock.timers.enable({ apis: ["setTimeout"] });
 
 const { DRUMS, SKIP, useManual } = await import("../../site/components/manual/useManual.ts");
 const { GuitarPro } = await import("../../site/components/manual/Manual.tsx");
+const { WorkButton } = await import("../../site/components/WorkButton.tsx");
 
 const TRACKS = [
   { name: "Lead", drums: false, guess: "odin-iii" },
@@ -106,6 +107,13 @@ const ANSWERS = {
     return { files: Object.keys(choices).length, decisions, refused, changes: CHANGES, count: 1 };
   },
   gp_instruments: () => INSTRUMENTS,
+  reset: () => ({}),
+  open_session: ({ name }) =>
+    name === "broken.mid"
+      ? { error: "broken.mid: not a MIDI file" }
+      : { session_id: "0123456789ab", to_kit: "gm/default", summary: { bars: 4 }, sections: [], decisions: [] },
+  set_style: () => ({ error: "the engine failed; start over" }),
+  remap: () => ({ decisions: [], summary: { written: 1, dropped: 0, to_kit: "gm/default" } }),
   // A guitar in 6str E Standard, or an Other row of the track Deep, can't play its row, each drum row
   // asks until answered, as a remap asks, and then the Kit track's unclear beats are asked on its
   // first row.
@@ -894,4 +902,115 @@ test("Delete my file now leaves nothing of the rows' files either", async () => 
   assert.deepEqual([file, rows.rows, rows.made, rows.bpm, urls], [null, [], null, "", []]);
   assert.equal(live.size, 0);
   assert.equal(manual().page.deleted, "Your files are deleted: the engine that held them has ended, and starts again.");
+});
+
+// The buttons that work (ADR 0209).
+
+const EVENT = { preventDefault() {} };
+/** The IDs of the tab's buttons that show they work, each with its ring. */
+const working = (manual) => [...draw(manual).matchAll(/<button id="([^"]*)"[^>]*aria-busy="true" aria-disabled="true"[^>]*>[^<]*<svg[^>]*animate-spin/g)].map(([, id]) => id);
+const asked = (name) => engine.asked.filter(({ call }) => call === name).length;
+
+async function letGo() {
+  engine.held = false;
+  release();
+  await settled();
+}
+
+test("Convert and Download show that they work until the engine answers, and start nothing twice", async () => {
+  const manual = await opened();
+  engine.held = true;
+  await pick(manual, "gp-score", "song.gp");
+  assert.match(draw(manual), /<p id="gp-chosen"[^>]*>Chosen: song\.gp<svg[^>]*animate-spin/);
+  await letGo();
+  assert.doesNotMatch(draw(manual), /animate-spin/);
+  [0, 1, 2].forEach((track) => manual().chooseInstrument(track, SKIP));
+  await settled();
+
+  engine.held = true;
+  await convert(manual);
+  await convert(manual);
+  assert.deepEqual([working(manual), sent().length], [["gp-run"], 1]);
+  await letGo();
+  assert.deepEqual(working(manual), []);
+
+  engine.held = true;
+  manual().downloadGp();
+  manual().downloadGp();
+  await settled();
+  assert.doesNotMatch(draw(manual), /id="gp-get"[^>]* disabled=""/);
+  assert.match(draw(manual), /id="gp-get"[^>]*aria-busy="true"/);
+  await letGo();
+  assert.deepEqual([saved.length, manual().works("gp-get")], [1, false]);
+});
+
+test("a choice changed as Convert works stops it showing so, and the next one is not ended by the one before", async () => {
+  const manual = await opened();
+  await band(manual);
+  engine.held = true;
+  await convertRows(manual);
+  assert.deepEqual(working(manual), ["to-gp-run"]);
+  manual().setBpm("90");
+  await settled();
+  assert.deepEqual(working(manual), []);
+
+  // The first reply, dropped, comes while the second conversion works.
+  await convertRows(manual);
+  assert.equal(midiSent().length, 2);
+  engine.waiting.shift()();
+  await settled();
+  assert.deepEqual(working(manual), ["to-gp-run"]);
+  await letGo();
+  assert.deepEqual(working(manual), []);
+});
+
+test("a song's opening, a step being drawn and a remap show that they work, and end with an error too", async () => {
+  const manual = await opened();
+  await pick(manual, "midi", "broken.mid");
+  engine.held = true;
+  manual().openSong(EVENT);
+  manual().openSong(EVENT);
+  await settled();
+  assert.deepEqual([manual().works("open"), asked("reset")], [true, 1]);
+  await letGo();
+  assert.deepEqual([manual().works("open"), manual().page.problem.text], [false, "broken.mid: not a MIDI file"]);
+
+  // Another file, whose choice drops the opening under way.
+  engine.held = true;
+  manual().openSong(EVENT);
+  await settled();
+  await pick(manual, "midi", "drums.mid");
+  assert.equal(manual().works("open"), false);
+  await letGo();
+  manual().openSong(EVENT);
+  await settled();
+  assert.equal(manual().page.step, "check");
+
+  engine.held = true;
+  manual().confirmCheck(EVENT);
+  await settled();
+  assert.deepEqual(["confirm", "enter-drummer"].map(manual().works), [true, true]);
+  await letGo();
+  assert.deepEqual(["confirm", "enter-drummer"].map(manual().works), [false, false]);
+  assert.equal(manual().page.problem.text, "the engine failed; start over");
+
+  engine.held = true;
+  manual().remapSong(EVENT);
+  await settled();
+  assert.equal(manual().works("remap-run"), true);
+  manual().chooseKit("remap", "to", "gm/default");
+  await settled();
+  assert.equal(manual().works("remap-run"), false);
+  await letGo();
+});
+
+test("a button that works keeps the focus and takes no click, nor the Enter that sends its form", () => {
+  const events = [];
+  const event = { preventDefault: () => events.push("prevented") };
+  const button = (working) => WorkButton({ working, onClick: () => events.push("clicked"), children: "Convert" }).props;
+
+  button(false).onClick(event);
+  button(true).onClick(event);
+  assert.deepEqual(events, ["clicked", "prevented"]);
+  assert.deepEqual([button(true).disabled, button(true)["aria-disabled"], button(false)["aria-busy"]], [undefined, true, undefined]);
 });

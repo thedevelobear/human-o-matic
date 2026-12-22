@@ -254,3 +254,4 @@ What was decided, specifically enough to check the code against.
 | [0206](decisions/0206-midi-to-gp-takes-every-row-s-file-one-after-another-and-gp-instruments-gives-the-tunings.md) | `midi_to_gp` takes every row's file one after another, and `gp_instruments` gives the tunings | Proposed |
 | [0207](decisions/0207-the-midi-form-is-a-row-for-each-file-and-a-changed-row-drops-its-answers-and-its-track-s-unclear-beats.md) | The MIDI form is a row for each file, and a changed row drops its answers and its track's unclear beats' | Proposed |
 | [0208](decisions/0208-the-midi-form-takes-the-song-s-time-signature-and-tempo-changes-each-from-a-bar.md) | The MIDI form takes the song's time signature and tempo changes, each from a bar | Proposed |
+| [0209](decisions/0209-a-button-shows-that-it-works-until-the-engine-answers.md) | A button shows that it works until the engine answers, keeps the focus, and starts nothing twice | Proposed |

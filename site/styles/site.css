@@ -103,14 +103,20 @@ body [tabindex="-1"]:focus {
   box-shadow: 3px 3px 0px var(--color-ink);
 }
 
-.retro-btn:hover:not(:disabled) {
+.retro-btn:hover:not(:disabled, [aria-busy="true"]) {
   transform: translate(-1px, -1px);
   box-shadow: 4px 4px 0px var(--color-ink);
 }
 
-.retro-btn:active:not(:disabled) {
+/* A button that works stays pressed (ADR 0209). */
+.retro-btn:active:not(:disabled),
+.retro-btn[aria-busy="true"] {
   transform: translate(2px, 2px);
   box-shadow: 1px 1px 0px var(--color-ink);
+}
+
+button[aria-busy="true"] {
+  cursor: progress;
 }
 
 /* The iridescent mesh and pill. The pill's last stop is lighter than the

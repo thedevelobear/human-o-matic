@@ -6,6 +6,7 @@ import { type Call, callsOf, isCall, needsApproval, newSections, toolOf } from "
 import { count } from "../../lib/forms.js";
 import { conversionLines, creativeLines, remapLines } from "../../lib/review.js";
 import type { Section } from "../../lib/types";
+import { WorkButton } from "../WorkButton";
 import { Roll } from "../manual/Roll";
 import { Message, MessageContent } from "../ui/message";
 import { Markdown } from "./Markdown.ts";
@@ -204,9 +205,15 @@ function Download({ call, agent }: Props) {
         Your new file is ready, to drag from your downloads onto the track with {kitName(maps, kit)} in your DAW.
         {listen.length > 0 && ` Listen for: ${listen.join("; ")}.`}
       </p>
-      <button type="button" className="text-btn" disabled={busy} onClick={() => agent.download(offered)}>
+      <WorkButton
+        type="button"
+        className="text-btn"
+        disabled={busy !== ""}
+        working={busy === "download"}
+        onClick={() => agent.download(offered)}
+      >
         Download the file
-      </button>
+      </WorkButton>
     </div>
   );
 }

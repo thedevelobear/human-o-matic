@@ -21,6 +21,16 @@ export function Next() {
   );
 }
 
+/** A ring that turns, in a button that works, still for a reader who asked for less motion. */
+export function Spinner({ className = "" }: { className?: string }) {
+  return (
+    <Icon className={`inline-block size-[1.1em] shrink-0 motion-safe:animate-spin ${className}`} strokeWidth="3" {...ROUND}>
+      <circle cx="12" cy="12" r="9" opacity="0.25" />
+      <path d="M21 12a9 9 0 0 0-9-9" />
+    </Icon>
+  );
+}
+
 /** A four-point star. */
 export function Star({ className }: { className: string }) {
   return (

@@ -238,7 +238,7 @@ test("Enter does nothing while a reply comes or a call runs, and keeps what is t
 
   const busy = await opening([...styles(41), ...END]);
   await enter(busy);
-  assert.deepEqual([seeds(), busy().page.busy], [[41], true]);
+  assert.deepEqual([seeds(), busy().page.busy], [[41], "reply"]);
   await enter(busy);
   await say(busy, "and louder");
   assert.deepEqual([seeds(), busy().page.draft, route.sent.length], [[41], "and louder", 2]);
@@ -597,6 +597,8 @@ test("a change applied while a form's answers run is closed by the form's messag
   const agent = await opening([...styles(21), ...END], { from_map: "gm", track: 1 });
   agent().changeForm("bpm", "98");
   agent().sendForms({ preventDefault() {} });
+  await drawn();
+  assert.equal(agent().page.busy, "answers");
   await enter(agent);
   await letGo();
 
@@ -681,7 +683,10 @@ test("a download gives the file its line offered, and none once a call has chang
   };
   await attach(agent, "a.mid");
   await say(agent, "move it");
-  assert.equal(await save("remapped"), 1);
+  engine.held = true;
+  assert.deepEqual([await save("remapped"), agent().page.busy], [0, "download"]);
+  await letGo();
+  assert.deepEqual([saved.length, agent().page.busy], [1, ""]);
   await say(agent, "drop the crash");
   assert.equal(await save("remapped"), 1);
 

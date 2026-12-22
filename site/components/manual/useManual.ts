@@ -264,7 +264,8 @@ const started = () => ({
   urls: [] as string[],
   /** The Ramp questions a round just applied brought up. */
   cameUp: [] as Tab[],
-  opening: false,
+  /** What each button works on, by the button's name, and what that was as it started (ADR 0209). */
+  working: {} as Record<string, { about: () => unknown; asked: unknown }>,
   kits: { from: [] as Option[], to: [] as Option[] },
   /** The kits chosen on each tab, and whether the one to play it was, no longer following the
    * other. */
@@ -364,6 +365,30 @@ export function useManual() {
   const theFile = (): unknown => now.current.file;
   const theGp = (): unknown => now.current.gp.id;
   const theToGp = (): unknown => now.current.toGp.id;
+  const theRemap = (): unknown => now.current.remap.id;
+
+  /** Whether `button` works: not once what it works on has changed, as its reply is then dropped. */
+  function works(button: string): boolean {
+    const work = now.current.working[button];
+    return work !== undefined && work.about() === work.asked;
+  }
+
+  /** `task`, with `button` shown as working until it is done, unless it works already. */
+  async function work(button: string, task: () => Promise<void>, about = theFile) {
+    if (works(button)) {
+      return;
+    }
+    const mine = { about, asked: about() };
+    set({ working: { ...now.current.working, [button]: mine } });
+    try {
+      await task();
+    } finally {
+      const { [button]: last, ...others } = now.current.working;
+      if (last === mine) {
+        set({ working: others });
+      }
+    }
+  }
 
   /** One call of the worker API: its reply, a download's bytes, or `{error}`. A reply about a file
    * the user has since changed or deleted, or for the Guitar Pro tab, whose calls give `theGp`, an
@@ -476,20 +501,26 @@ export function useManual() {
     problem("");
     set({ round: null });
     show(step);
-    await ENTER[step]?.();
+    const enter = ENTER[step];
+    if (enter) {
+      await work(`enter-${step}`, enter);
+    }
   }
 
-  /** Leave the round on screen, applying it, then `then()` if the page may move on: a round that
-   * fails to apply, or that `stay` keeps for a Ramp question it brought up, stays. */
-  async function moveOn(stay: boolean, then: () => Promise<void>) {
+  /** Leave the round on screen, applying it, then `then()` if the page may move on, as the work of
+   * `button`: a round that fails to apply, or that `stay` keeps for a Ramp question it brought up,
+   * stays. */
+  async function moveOn(button: string, stay: boolean, then: () => Promise<void>) {
     if (moving.current) {
       return;
     }
     moving.current = true;
     try {
-      if (await leave(stay)) {
-        await then();
-      }
+      await work(button, async () => {
+        if (await leave(stay)) {
+          await then();
+        }
+      });
     } finally {
       moving.current = false;
     }
@@ -605,7 +636,7 @@ export function useManual() {
       return;
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
-    if (now.current.opening) {
+    if (works("open")) {
       say("");
     }
     // The downloads count this visit's, so another file, or the same again, never takes a name
@@ -620,7 +651,7 @@ export function useManual() {
   /** Hold nothing of the file before, whose calls never come back to open the kits or move on. */
   function startOver(changes: Partial<Page>) {
     moving.current = false;
-    set({ ...fresh(), opening: false, step: "file", ...changes });
+    set({ ...fresh(), step: "file", ...changes });
   }
 
   /** Empty each of the file pickers `pickers` but `picker`. */
@@ -667,17 +698,11 @@ export function useManual() {
 
   /** Open the chosen file in a new session, with the kits chosen and any tempo or track given. */
   async function openSong() {
-    // One opening at a time, so two clicks can't interleave their reset and open_session.
-    if (now.current.opening) {
-      return;
-    }
     const { file, open } = now.current;
-    set({ opening: true });
     say("Opening the song");
     const kits = kitsOf("reperform");
     await ask("reset");
     const reply = await ask("open_session", { name: file!.name, ...kits, ...open }, file!.bytes);
-    set({ opening: false });
     if (failed(reply)) {
       say("");
       return;
@@ -731,8 +756,7 @@ export function useManual() {
     set({ check: { ...check!, values: { ...check!.values, [name]: value } } });
   }
 
-  async function confirmCheck(event: SubmitEvent) {
-    event.preventDefault();
+  async function confirmCheck() {
     const { check, decisions, open, session } = now.current;
     if (!decisions.length) {
       countAsked("check");
@@ -742,7 +766,7 @@ export function useManual() {
     const { call, args } = batch(decisions, check!.values);
     if (call === "open_session") {
       set({ open: { ...open, ...args } });
-      await openSong();
+      await work("open", openSong);
       return;
     }
     const reply = await ask(call, { session_id: session, ...args });
@@ -905,10 +929,9 @@ export function useManual() {
     focus(selector);
   }
 
-  async function edit(op: "split" | "merge" | "move" | "rename", event: SubmitEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function edit(op: "split" | "merge" | "move" | "rename", fields: HTMLFormElement) {
     const section = selectedSection();
-    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const values = Object.fromEntries(new FormData(fields));
     const change = sectionEdit(op, section, values);
     const reply = await ask("update_sections", { session_id: now.current.session, ops: [change] });
     if (failed(reply)) {
@@ -965,10 +988,10 @@ export function useManual() {
   /** Go back to the round of `key` to change its answers. */
   function changeAnswers(key: string) {
     if (key === "song") {
-      return moveOn(false, () => go("drummer"));
+      return moveOn(`answers-${key}`, false, () => go("drummer"));
     }
     set({ selected: membersOf(now.current.sections, key)[0].start });
-    return moveOn(false, () => go("sections"));
+    return moveOn(`answers-${key}`, false, () => go("sections"));
   }
 
   // 7. Download.
@@ -1025,8 +1048,7 @@ export function useManual() {
 
   /** Remap the file with the answers given so far, and show the requests still open, or what to
    * listen for and the download. */
-  async function remapSong(event: SubmitEvent) {
-    event.preventDefault();
+  async function remapSong() {
     const { file, remap } = now.current;
     changeRemap({ answers: remapAnswers(remap.answers, remap.decisions, remap.asked?.values ?? {}) });
     say("Remapping the file");
@@ -1095,8 +1117,12 @@ export function useManual() {
     set({ gp: { ...gpAfresh(), file: { name: file.name, bytes } }, deleted: "" });
     letGo("#gp-score", picker);
     problem("");
+    await work("gp-score", () => readTracks(file.name, bytes), theGp);
+  }
+
+  async function readTracks(name: string, bytes: Uint8Array) {
     say("Reading the file");
-    const reply = await ask("gp_tracks", { name: file.name }, bytes, theGp);
+    const reply = await ask("gp_tracks", { name }, bytes, theGp);
     if (failed(reply)) {
       say("");
       return;
@@ -1152,8 +1178,7 @@ export function useManual() {
 
   /** Convert the song with the answers given so far, and show the tracks to choose another instrument
    * for and the requests still open, or what was changed and the download. */
-  async function convertGp(event: SubmitEvent) {
-    event.preventDefault();
+  async function convertGp() {
     const { gp } = now.current;
     const answers = { ...gp.answers };
     for (const [at, { values }] of Object.entries(gp.asked)) {
@@ -1445,6 +1470,11 @@ export function useManual() {
       focus(`#to-gp-${missing.key}-clip`);
       return;
     }
+    await work("to-gp-run", sendRows, theToGp);
+  }
+
+  async function sendRows() {
+    const { toGp } = now.current;
     const rows = toGp.rows.map((row) =>
       row.asked ? { ...row, answers: remapAnswers(row.answers, row.decisions, row.asked.values) } : row,
     );
@@ -1528,8 +1558,15 @@ export function useManual() {
     set({ deleted: `Your ${gone} deleted: the engine that held ${them} has ended, and starts again.` });
   }
 
+  /** A form's `task` as the work of its `button`, its fields sent by no page load. */
+  const sends = (button: string, task: () => Promise<void>, about = theFile) => (event: SubmitEvent) => {
+    event.preventDefault();
+    return work(button, task, about);
+  };
+
   return {
     page,
+    works,
     dialogs: { applied, more, deleting, mode },
     openDialog,
     showTab,
@@ -1540,24 +1577,25 @@ export function useManual() {
     choose,
     chooseKit,
     kitName,
-    openSong,
+    openSong: sends("open", openSong),
     answerCheck,
-    confirmCheck,
+    confirmCheck: sends("confirm", confirmCheck),
     pick,
-    edit,
-    anotherTake,
-    songTake,
+    edit: (op: Parameters<typeof edit>[0], event: SubmitEvent<HTMLFormElement>) =>
+      sends(op, () => edit(op, event.currentTarget))(event),
+    anotherTake: () => work("another-take", anotherTake),
+    songTake: () => work("song-take", songTake),
     nextGroup,
     changeAnswers,
-    download,
+    download: () => work("get", download),
     answerRemap,
-    remapSong,
-    downloadRemap,
+    remapSong: sends("remap-run", remapSong, theRemap),
+    downloadRemap: () => work("remap-get", downloadRemap, theRemap),
     chooseGp,
     chooseInstrument,
     answerGp,
-    convertGp,
-    downloadGp,
+    convertGp: sends("gp-run", convertGp, theGp),
+    downloadGp: () => work("gp-get", downloadGp, theGp),
     showGpForm,
     addRow,
     removeRow,
@@ -1573,7 +1611,7 @@ export function useManual() {
     removeChange,
     changeChange,
     convertToGp,
-    downloadToGp,
+    downloadToGp: () => work("to-gp-get", downloadToGp, theToGp),
     deleteFile,
   };
 }
