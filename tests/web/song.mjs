@@ -46,14 +46,14 @@ function variable(value) {
   return bytes;
 }
 
-/** The song's bytes. */
-export function fourGroups() {
+/** The song's bytes, its form played `times` over. */
+export function fourGroups(times = 1) {
   const events = [
     [0, [0xff, 0x51, 3, 0x07, 0xa1, 0x20]],
     [0, [0xff, 0x58, 4, 4, 2, 24, 8]],
   ];
   let bar = 0;
-  for (const [group, bars] of FORM) {
+  for (const [group, bars] of Array(times).fill(FORM).flat()) {
     if (bar) events.push([bar * BAR, [0xff, 0x06, 1, group.charCodeAt(0)]]);
     for (let number = 0; number < bars; number += 1) {
       const hits = [];

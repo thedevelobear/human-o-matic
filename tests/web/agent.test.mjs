@@ -348,3 +348,28 @@ test("only the last section table is sent whole", () => {
   assert.deepEqual(Object.keys(first.parts[0].output), ["note"]);
   assert.deepEqual(second.parts[0].output, { sections: ["2"] });
 });
+
+test("of the replies that grow with the song, those of a tool's last step are sent whole, with their calls and errors", () => {
+  const step = { type: "step-start" };
+  const set = (at, more) => call("set_section_controls", "output-available", { toolCallId: at, input: { section_ids: [at] }, output: { sections: [at] }, ...more });
+  const read = call("get_sections", "output-available", { output: { sections: [] } });
+  const articulations = call("kit_articulations", "output-available", { output: { names: ["a"] } });
+  const failed = set(9, { state: "output-error", output: undefined, errorText: "no section starts there" });
+  const messages = [user(text("a")), assistant(step, articulations, set(1), failed), user(text("b")), assistant(step, set(2), set(3), step, read), user(text("c"))];
+  const sent = chat.outgoing(messages, []).flatMap(({ parts }) => parts);
+  const sets = sent.filter(({ type }) => type === "tool-set_section_controls");
+
+  // Both of the last step, though the model read the sections since, and may not have told of them.
+  assert.deepEqual(sets.map(({ output }) => output && Object.keys(output)[0]), ["note", undefined, "sections", "sections"]);
+  assert.deepEqual(sets.map(({ input }) => input.section_ids[0]), [1, 9, 2, 3]);
+  assert.equal(sets[1].errorText, "no section starts there");
+  assert.deepEqual(sent.find(({ type }) => type === "tool-kit_articulations").output, { names: ["a"] });
+});
+
+test("the model's reasoning goes back only since the user's last message", () => {
+  const thought = (said) => ({ type: "reasoning", text: said });
+  const sent = chat.outgoing([user(text("a")), assistant(thought("old"), text("Hi.")), user(text("b")), assistant(thought("new"), call("render", "output-available", { output: {} }))], []);
+
+  assert.deepEqual(sent.flatMap(({ parts }) => parts).filter(({ type }) => type === "reasoning"), [thought("new")]);
+  assert.deepEqual(sent[1].parts, [text("Hi.")]);
+});
