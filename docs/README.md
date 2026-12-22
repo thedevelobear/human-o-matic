@@ -255,3 +255,4 @@ What was decided, specifically enough to check the code against.
 | [0207](decisions/0207-the-midi-form-is-a-row-for-each-file-and-a-changed-row-drops-its-answers-and-its-track-s-unclear-beats.md) | The MIDI form is a row for each file, and a changed row drops its answers and its track's unclear beats' | Proposed |
 | [0208](decisions/0208-the-midi-form-takes-the-song-s-time-signature-and-tempo-changes-each-from-a-bar.md) | The MIDI form takes the song's time signature and tempo changes, each from a bar | Proposed |
 | [0209](decisions/0209-a-button-shows-that-it-works-until-the-engine-answers.md) | A button shows that it works until the engine answers, keeps the focus, and starts nothing twice | Proposed |
+| [0210](decisions/0210-an-error-is-scrolled-to-smoothly-at-its-mark-or-at-the-alert-line.md) | An error is scrolled to smoothly, at its first mark or else at the alert line | Proposed |
