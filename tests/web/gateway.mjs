@@ -1,4 +1,4 @@
-// A stand-in for AI Gateway, loaded into the app's server before it starts (`node --import`): it
+// Stand-ins for AI Gateway and for the limits' store, Upstash Redis, loaded into the app's server before it starts (`node --import`): it
 // answers the AI SDK's calls in the gateway's protocol, so the route's test needs no key and no
 // network. The user's last message names the reply, by its first word, and each request is written
 // to the file GATEWAY_LOG names, a line each.
@@ -22,6 +22,8 @@ const calls = (toolName, input) => [
 
 const REPLIES = {
   hello: () => says("Hello."),
+  // The provider stops its reply, for what it was asked.
+  filtered: () => [...says("Well, ").slice(0, -1), finish("content-filter")],
   open: () => calls("open_session", { from_map: "gm" }),
   // Two calls with one ID, which is the same in every reply, as some models give it.
   same: () => [
@@ -45,8 +47,32 @@ function refusal(status, type = TYPES[status] ?? "x") {
   return Response.json({ error }, { status, headers: { "retry-after-ms": "1" } });
 }
 
+// The store: it counts each key, as the library's script for a fixed window does, and one host of it
+// never works. A key is the limit's name, the client and the window.
+const counts = new Map();
+function store(url, body) {
+  if (url.hostname.startsWith("mute")) {
+    return new Response("the store's words on token-of-the-test", { status: 401 });
+  }
+  const reply = (command) => {
+    const [, , , key, most] = command;
+    const count = (counts.get(key) ?? (/^chat:day:spent-199:/.test(key) ? 199 : 0)) + 1;
+    counts.set(key, count);
+    return { result: [count, Number(most)] };
+  };
+  return Response.json(Array.isArray(body[0]) ? body.map(reply) : reply(body));
+}
+if (process.env.STILL_CLOCK) {
+  // So that no window ends under a test.
+  const now = Date.now();
+  Date.now = () => now;
+}
+
 const network = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
+  if (URL.canParse(String(url)) && new URL(url).hostname.endsWith("store.test")) {
+    return store(new URL(url), JSON.parse(init.body));
+  }
   if (!String(url).startsWith(GATEWAY)) {
     return network(url, init);
   }

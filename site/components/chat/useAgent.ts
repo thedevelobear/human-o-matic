@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { type Song, formCall, formMessage, noSong, proposal, runTool } from "../../lib/agentTools.ts";
 import { type Call, closed, madeBefore, needsApproval, outgoing, toolOf, waiting } from "../../lib/chat.ts";
 import { form } from "../../lib/forms.js";
+import { FULL, MOST_MESSAGES, textOf } from "../../lib/limits.ts";
 import { engineState } from "../../lib/loading.js";
 import { downloadName } from "../../lib/review.js";
 import { startValues } from "../../lib/round.ts";
@@ -305,9 +306,8 @@ export function useAgent() {
       // The file just attached, if one was, is what they are applied to, so the agent hears of it.
       set({ draft: "", attached: false });
       waiting(messages).forEach(run);
-    } else if (does === "send") {
+    } else if (does === "send" && send(draft)) {
       set({ draft: "" });
-      send(draft);
     }
   }
 
@@ -326,17 +326,29 @@ export function useAgent() {
   }
 
   /** Send what the user says, after word of a file attached since their last message. A call still
-   * waiting, for the user or for its turn, is closed by it. */
-  function send(text: string) {
+   * waiting, for the user or for its turn, is closed by it. The same message again, when the last had
+   * no reply, is that one sent again. Whether it went: a conversation that has had all its messages
+   * takes no more, and is left as it is. */
+  function send(text: string): boolean {
     const parts = [now.current.attached ? ATTACHED : "", text.trim()]
       .filter(Boolean)
       .map((each) => ({ type: "text" as const, text: each }));
+    const before = messages.at(-1);
+    if (before?.role === "user" && textOf(before as { parts: { text?: string }[] }) === textOf({ parts })) {
+      retry();
+      return true;
+    }
+    if (messages.filter(({ role }) => role === "user").length >= MOST_MESSAGES) {
+      problem(FULL);
+      return false;
+    }
     if (parts.length) {
       settle(waiting(messages), false);
       queued.current.clear();
       set({ attached: false, problem: "" });
       sendNext(() => chat.sendMessage({ parts }));
     }
+    return true;
   }
 
   /** Close the calls waiting, for the user or for their turn, so that none runs after this. Only the

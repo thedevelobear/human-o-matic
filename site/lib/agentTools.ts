@@ -6,6 +6,7 @@
 import { FILE_NAME, needsApproval } from "./chat.ts";
 import { batch, capital, count, kitOptions, remapAnswers } from "./forms.js";
 import { described } from "./questions.js";
+import { MOST_TEXT } from "./limits.ts";
 import { barsLabel } from "./review.js";
 import type { Values } from "./types";
 
@@ -331,8 +332,11 @@ export function formCall(song: Song, values: Values): { tool: string; input: Arg
   return { tool: call, input: call === "open_session" ? { ...song.opened, ...args } : args };
 }
 
-/** What the agent is told a form set, in the user's message, since no call of its own did. */
+/** What the agent is told a form set, in the user's message, since no call of its own did: each
+ * answer, or how many when they are longer than a message may be. */
 export function formMessage(lines: string[], decisions: Reply[]): string {
   const left = decisions.length ? `Still open: ${count(decisions.length, "request")}.` : "No request is left open.";
-  return `From the form: ${lines.join(". ")}. ${left}`;
+  const said = (what: string) => `From the form: ${what}. ${left}`;
+  const whole = said(lines.join(". "));
+  return whole.length > MOST_TEXT ? said(`${count(lines.length, "answer")} set, too many to list`) : whole;
 }

@@ -234,6 +234,12 @@ test("a form answers the requests with a call of its own, and the agent is told 
   );
 });
 
+test("a form's answers too long for a message are counted in it", () => {
+  const said = tools.formMessage(Array.from({ length: 60 }, (_, at) => `Bar ${at + 1}, beat 1: read as 8th triplet`), []);
+
+  assert.equal(said, "From the form: 60 answers set, too many to list. No request is left open.");
+});
+
 const text = (said) => ({ type: "text", text: said });
 const call = (tool, state, more = {}) => ({ type: `tool-${tool}`, toolCallId: `${tool}-${state}`, state, input: {}, ...more });
 const user = (...parts) => ({ id: "u", role: "user", parts });
@@ -302,6 +308,12 @@ test("no part of a name is left by another that it ends with, nor by its accents
   for (const [typed, name] of [[composed, decomposed], [decomposed, composed]]) {
     assert.equal(sent(`open ${typed}`, name), "open your file");
   }
+});
+
+test("a message that the file's name made longer is sent at the most the route takes", () => {
+  const [sent] = chat.outgoing([user(text("a.mid ".repeat(83)))], ["a.mid"]);
+
+  assert.equal(sent.parts[0].text.length, 500);
 });
 
 /** The calls' IDs in a reply's stream, once each is its own, with the parts between. */
