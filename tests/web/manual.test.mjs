@@ -928,7 +928,7 @@ test("Delete my file now leaves nothing of the rows' files either", async () => 
 
 const EVENT = { preventDefault() {} };
 /** The IDs of the tab's buttons that show they work, each with its ring. */
-const working = (manual) => [...draw(manual).matchAll(/<button id="([^"]*)"[^>]*aria-busy="true" aria-disabled="true"[^>]*>[^<]*<svg[^>]*animate-spin/g)].map(([, id]) => id);
+const working = (manual) => [...draw(manual).matchAll(/<button id="([^"]*)"[^>]*aria-busy="true" aria-disabled="true"[^>]*>[^<]*<svg[^>]*animate-turn/g)].map(([, id]) => id);
 const asked = (name) => engine.asked.filter(({ call }) => call === name).length;
 
 async function letGo() {
@@ -941,9 +941,9 @@ test("Convert and Download show that they work until the engine answers, and sta
   const manual = await opened();
   engine.held = true;
   await pick(manual, "gp-score", "song.gp");
-  assert.match(draw(manual), /<p id="gp-chosen"[^>]*>Chosen: song\.gp<svg[^>]*animate-spin/);
+  assert.match(draw(manual), /<p id="gp-chosen"[^>]*>Chosen: song\.gp<svg[^>]*animate-turn/);
   await letGo();
-  assert.doesNotMatch(draw(manual), /animate-spin/);
+  assert.doesNotMatch(draw(manual), /animate-turn/);
   [0, 1, 2].forEach((track) => manual().chooseInstrument(track, SKIP));
   await settled();
 

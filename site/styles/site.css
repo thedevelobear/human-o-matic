@@ -1111,6 +1111,12 @@ body .modal-body {
     }
   }
 
+  @keyframes ringTurn {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
   @keyframes engineShimmer {
     0% {
       background-position: 0% 50%;
@@ -1127,6 +1133,10 @@ body .modal-body {
 
   .animate-bob {
     animation: floatBob 3.6s ease-in-out infinite;
+  }
+
+  .animate-turn {
+    animation: ringTurn 1s linear infinite;
   }
 
   .animate-sparkle {

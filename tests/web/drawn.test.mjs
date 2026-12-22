@@ -129,7 +129,7 @@ test("what the file leaves open is asked once, in the agent's words, with its fo
 
 test("each button of the chat shows its own work, and no other's, and a line says it to a screen reader", () => {
   const messages = [{ id: "u", role: "user", parts: [{ type: "text", text: "go" }] }];
-  const working = (html) => [...html.matchAll(/<button[^>]*aria-busy="true"[^>]*>(.*?)<\/button>/gs)].map(([, inside]) => [words(inside), /animate-spin/.test(inside)]);
+  const working = (html) => [...html.matchAll(/<button[^>]*aria-busy="true"[^>]*>(.*?)<\/button>/gs)].map(([, inside]) => [words(inside), /animate-turn/.test(inside)]);
   const boxOf = (agent) => working(chat({ messages, ...agent }).box);
 
   assert.deepEqual(boxOf({}), []);

@@ -182,7 +182,7 @@ def test_nothing_moves_unless_the_reader_allows_motion() -> None:
 
     assert css.count(REDUCED) == 1
     assert not re.search(r"\b(animation|transition)\s*:|@keyframes", COMMENT.sub("", outside))
-    assert tailwind == {"animate-bob", "animate-sparkle"}
+    assert tailwind == {"animate-bob", "animate-sparkle", "animate-turn"}
 
 
 def test_a_question_fits_a_phone_and_its_grid_scrolls_by_itself() -> None:
@@ -300,9 +300,11 @@ def test_the_page_applies_a_round_only_as_it_moves_on() -> None:
         assert f"{called}(" not in top, called
     markup = re.sub(r"\s+", " ", markup)
     moves = re.findall(r"manual\.(?:go|pick|nextGroup)\b", markup)
-    through = r"manual\.moveOn\((?:true|false), (?:\(\) => )?manual\.(?:go|pick|nextGroup)\b"
+    button = r"(?:\"[\w-]+\"|`[^`]+`)"
+    then = r"(?:\(\) => )?manual\.(?:go|pick|nextGroup)\b"
+    through = rf"manual\.moveOn\({button}, (?:true|false), {then}"
     assert len(moves) == len(re.findall(through, markup)) > 0
-    assert functions["changeAnswers"].count("moveOn(false, () => go(") == 2
+    assert functions["changeAnswers"].count("moveOn(`answers-${key}`, false, () => go(") == 2
     styled = [
         (name, re.search(r'ask\("set_style", \{([^}]*)\}', body))
         for name, body in functions.items()
@@ -489,22 +491,22 @@ def test_a_guitar_pro_call_is_dropped_once_its_file_or_an_instrument_changes() -
     functions, top = flow()
     calls = [
         found
-        for name in ("chooseGp", "convertGp", "downloadGp")
+        for name in ("chooseGp", "readTracks", "convertGp", "downloadGp")
         for found in re.findall(r"await \w+\(.*\);", functions[name])
         if "arrayBuffer" not in found
     ]
 
     rows = [
         found
-        for name in ("convertToGp", "downloadToGp")
+        for name in ("convertToGp", "sendRows", "downloadToGp")
         for found in re.findall(r"await \w+\(.*\);", functions[name])
     ]
 
     assert "const theGp = (): unknown => now.current.gp.id;" in top
     assert "const theToGp = (): unknown => now.current.toGp.id;" in top
-    assert len(calls) == 4
+    assert len(calls) == 5
     assert [call for call in calls if not call.endswith("theGp);")] == []
-    assert len(rows) == 3
+    assert len(rows) == 4
     assert [call for call in rows if not call.endswith("theToGp);")] == []
     assert 'id: Symbol("to-gp"),' in functions["unmake"]
     changes = ("changeRows", "nameRow", "setBpm", "changeChanges")
