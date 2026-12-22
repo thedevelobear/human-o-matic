@@ -1,6 +1,6 @@
 # 0207. The MIDI form is a row for each file, and a changed row drops its answers and its track's unclear beats'
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 
 - **The form:** a required BPM, with no guess from a file's tempo, then "+ Add a change" for each of the song's time signature and tempo changes ([ADR 0208](0208-the-midi-form-takes-the-song-s-time-signature-and-tempo-changes-each-from-a-bar.md)), then "+ Add instrument" for each row, up to 32, each with a MIDI file, a track name, a type, and a drum kit for a drum row or a tuning for an Odin III or Bass row. The page says that each file must cover the song from bar 1 as one clip, and that rows of one track name become one track. "Remove this row" takes a row away.

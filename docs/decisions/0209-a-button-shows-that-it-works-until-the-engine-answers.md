@@ -1,6 +1,6 @@
 # 0209. A button shows that it works until the engine answers, keeps the focus, and starts nothing twice
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 
 - **Which:** on the manual page and in the chat, every button whose click makes the engine or the assistant work. On the manual page: the steps of the top bar, each step's Next button, "Open the song", "Confirm", the section strip, the section edits and takes, the review's "Change answers", "Remap", both of the Guitar Pro tab's "Convert", and each download. In the chat: Send or Apply, "Attach another file", "Send these answers" and "Download the file". A `.gp` chosen, which the engine reads at once, shows the same beside its name, and another can be chosen in its place meanwhile.

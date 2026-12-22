@@ -1,6 +1,6 @@
 # 0204. The Guitar Pro tab switches between its two forms, and each keeps what it holds
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 
 The Guitar Pro tab opens with a two-way switch at its top, "Guitar Pro → MIDI" and "MIDI → Guitar Pro", the design's row of option buttons over native radios, with the first shown. Each form keeps its files, choices, answers and result while the other is shown, and only the shown one is drawn. The second form asks the worker for its guitars' and the bass's tunings the first time it is shown.
