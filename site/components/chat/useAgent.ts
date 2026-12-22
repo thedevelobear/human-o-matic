@@ -1,6 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { type Song, formCall, formMessage, noSong, proposal, runTool } from "../../lib/agentTools.ts";
 import { type Call, closed, madeBefore, needsApproval, outgoing, toolOf, waiting } from "../../lib/chat.ts";
@@ -9,6 +10,7 @@ import { engineState } from "../../lib/loading.js";
 import { downloadName } from "../../lib/review.js";
 import { startValues } from "../../lib/round.ts";
 import type { Asked } from "../manual/useManual";
+import { showError } from "../showError.ts";
 
 // How long a download's Blob URL lives after the download starts.
 const REVOKE_MS = 10_000;
@@ -92,6 +94,13 @@ export function useAgent() {
     return () => worker.current?.terminate();
   }, []);
 
+  // The route's error, a new one each time.
+  useEffect(() => {
+    if (chat.error) {
+      showError("#chat-problem");
+    }
+  }, [chat.error]);
+
   // A call that waits for no one runs as its turn comes, after those before it in the reply.
   const [first] = waiting(messages);
   const due = status === "ready" && first && !changes(first) ? first : null;
@@ -113,6 +122,12 @@ export function useAgent() {
   function set(changed: Partial<typeof page>) {
     now.current = { ...now.current, ...changed };
     setPage(now.current);
+  }
+
+  /** Say an error of the page's, or what is `wrong` with a form's answers, and scroll to it (ADR 0210). */
+  function problem(text: string, where: "problem" | "wrong" = "problem") {
+    flushSync(() => set({ [where]: text }));
+    showError(`#chat-${where}`);
   }
 
   // The engine.
@@ -177,7 +192,7 @@ export function useAgent() {
         set({ busy });
         return work();
       })
-      .catch(() => set({ problem: "Something went wrong on this page. Say it again, or reload the page." }))
+      .catch(() => problem("Something went wrong on this page. Say it again, or reload the page."))
       .then(() => set({ busy: "" }));
   }
 
@@ -359,14 +374,14 @@ export function useAgent() {
       return;
     }
     if (!/\.midi?$/i.test(file.name)) {
-      set({ problem: `${file.name} isn't a .mid or .midi file` });
+      problem(`${file.name} isn't a .mid or .midi file`);
       return;
     }
     const data = await file.arrayBuffer().catch(() => null);
     // So that the same file can be chosen again.
     picker.value = "";
     if (!data) {
-      set({ problem: `${file.name} couldn't be read. It may have been moved or deleted, so choose it again.` });
+      problem(`${file.name} couldn't be read. It may have been moved or deleted, so choose it again.`);
       return;
     }
     const { names, file: before } = now.current;
@@ -425,7 +440,7 @@ export function useAgent() {
         return;
       }
       if (error) {
-        set({ wrong: error });
+        problem(error, "wrong");
       } else {
         send(formMessage(lines, now.current.song.decisions));
       }
@@ -449,7 +464,7 @@ export function useAgent() {
         return;
       }
       if (!(out instanceof Uint8Array)) {
-        set({ problem: out.error ?? "Some requests still wait for an answer, so there is no file yet." });
+        problem(out.error ?? "Some requests still wait for an answer, so there is no file yet.");
         return;
       }
       const link = document.createElement("a");

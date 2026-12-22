@@ -152,6 +152,15 @@ test("each button of the chat shows its own work, and no other's, and a line say
   assert.match(whole, /<p role="status" class="sr-only">Working on your file<\/p>/);
 });
 
+test("the chat's errors have the names they are scrolled to by", () => {
+  const page = { engine: { phase: "ready", text: "" }, file: null, song: { sections: [] }, asked: null, draft: "", problem: "No file." };
+  const whole = draw(Conversation, { agent: { ...agentOf(page), proposed: [], replying: false, next: null, again: false } });
+  const form = createElement(RequestsForm, { agent: agentOf({ wrong: "Too fast." }), asked: { at: 1, forms: [], values: {} }, idle: true });
+
+  assert.match(whole, /<p id="chat-problem" role="alert"[^>]*>No file\.<\/p>/);
+  assert.match(renderToStaticMarkup(createElement(MessageScrollerProvider, null, form)), /<p id="chat-wrong" role="alert"[^>]*>Too fast\.<\/p>/);
+});
+
 test("a new file has one line, with what to listen for and its button, until a call changes it", () => {
   const conversion = { changed: [{ source: "splash.1.hit", target: "drop", notes: 2 }], collisions: [], low_confidence: { read: {}, written: {} } };
   const offer = call("offer_download", "output-available", { output: { offered: "humanized", to_kit: "gm/default", summary: { conversion, creative: null } } });

@@ -23,7 +23,20 @@ const { renderToStaticMarkup } = app("react-dom/server");
 const pickers = Object.fromEntries(["midi", "remap-midi", "gp-score"].map((id) => [id, { id, value: "" }]));
 const saved = [];
 const focused = [];
-const element = (selector) => ({ scrollIntoView() {}, focus: () => focused.push(selector) });
+/** Where the page scrolled to, and how, a focus that scrolls among them. */
+const scrolled = [];
+const element = (selector) => ({
+  scrollIntoView: ({ behavior }) => scrolled.push([selector, behavior]),
+  focus(options) {
+    focused.push(selector);
+    if (!options?.preventScroll) {
+      scrolled.push([selector, "focus"]);
+    }
+  },
+});
+/** Whether the reader asked for less motion. */
+let still = false;
+globalThis.matchMedia = (query) => ({ matches: query === "(prefers-reduced-motion: no-preference)" && !still });
 /** What the hook returned as React last drew it. */
 let current = () => undefined;
 /** Whether the browser finds `selector`: the tab's own elements, `#gp-` and `#to-gp-`, once React has
@@ -159,7 +172,8 @@ afterEach(() => root.unmount());
 async function opened() {
   Object.assign(engine, { asked: [], held: false, waiting: [], ended: 0 });
   Object.values(pickers).forEach((picker) => Object.assign(picker, { value: "" }));
-  [saved, focused].forEach((list) => list.splice(0));
+  still = false;
+  [saved, focused, scrolled].forEach((list) => list.splice(0));
   live.clear();
   let manual;
   current = () => manual;
@@ -876,11 +890,17 @@ test("a row needs its MIDI file, and a file that isn't one says why", async () =
 
   await convertRows(manual);
   assert.equal(manual().page.problem.text, "Choose a MIDI file for row 1.");
+  const id = `to-gp-${key}-clip`;
+  assert.match(draw(manual), new RegExp(`aria-invalid="true" aria-describedby="${id}-problem".*?<p id="${id}-problem"[^>]*>Choose this row&#x27;s MIDI file.</p>`, "s"));
+  assert.deepEqual([focused.at(-1), scrolled.at(-1)], [`#${id}`, [`#${id}-problem`, "smooth"]]);
   assert.equal(midiSent().length, 0);
   manual().chooseRowFile(key, new File(["x"], "song.gp"));
   await settled();
   assert.equal(manual().page.problem.text, "song.gp isn't a .mid or .midi file");
   assert.equal(toGp(manual).rows[0].file, null);
+  manual().chooseRowFile(key, new File(["x"], "song.mid"));
+  await settled();
+  assert.doesNotMatch(draw(manual), /aria-invalid/);
 });
 
 test("Delete my file now leaves nothing of the rows' files either", async () => {
@@ -1013,4 +1033,49 @@ test("a button that works keeps the focus and takes no click, nor the Enter that
   button(true).onClick(event);
   assert.deepEqual(events, ["clicked", "prevented"]);
   assert.deepEqual([button(true).disabled, button(true)["aria-disabled"], button(false)["aria-busy"]], [undefined, true, undefined]);
+});
+
+// The errors scrolled to (ADR 0210).
+
+test("an error scrolls smoothly to the alert line, the same one again too, and at once for less motion", async () => {
+  const manual = await opened();
+  const all = () => scrolled.splice(0);
+  await pick(manual, "gp-score", "old.gp5");
+  await pick(manual, "gp-score", "old.gp5");
+  assert.deepEqual(all(), Array(2).fill(["#problem", "smooth"]));
+
+  // From the engine, with nothing left above it that would go once it is scrolled to.
+  await pick(manual, "gp-score", "broken.gp");
+  assert.deepEqual([all(), manual().page.status.text], [[["#problem", "smooth"]], ""]);
+  still = true;
+  await pick(manual, "gp-score", "broken.gp");
+  assert.deepEqual(all(), [["#problem", "instant"]]);
+
+  // An error taken away moves nothing.
+  manual().showGpForm("toGp");
+  await settled();
+  assert.deepEqual(all(), []);
+});
+
+test("an error marked at a field scrolls to the first mark, with the focus on its field, which doesn't jump there", async () => {
+  const manual = await opened();
+  await pick(manual, "gp-score", "song.gp");
+  [1, 2].forEach((track) => manual().chooseInstrument(track, SKIP));
+  await settled();
+  for (const _ of [1, 2]) {
+    scrolled.length = 0;
+    await convert(manual);
+    assert.deepEqual([focused.at(-1), scrolled], ["#gp-track-0", [["#gp-track-0-refused", "smooth"]]]);
+  }
+
+  await band(manual);
+  const lead = keys(manual)[0];
+  scrolled.length = 0;
+  await convertRows(manual);
+  assert.deepEqual([focused.at(-1), scrolled], [`#to-gp-${lead}-tuning`, [[`#to-gp-${lead}-refused`, "smooth"]]]);
+
+  const [first] = [await addChange(manual, "3", "time", "5/7"), await addChange(manual, "4", "time", "5/7")];
+  scrolled.length = 0;
+  await convertRows(manual);
+  assert.deepEqual([focused.at(-1), scrolled], [`#to-gp-change-${first}-value`, [[`#to-gp-change-${first}-problem`, "smooth"]]]);
 });

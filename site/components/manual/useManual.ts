@@ -38,6 +38,7 @@ import {
 import { downloadName } from "../../lib/review.js";
 import { type Round, draftOf, followed, joined, startRound, startValues } from "../../lib/round";
 import type { Controls, Draft, Field, GpTrack, Option, Section, Tab, Values } from "../../lib/types";
+import { showError } from "../showError";
 
 export const STEPS = ["file", "kits", "check", "drummer", "sections", "review", "download"] as const;
 export type Step = (typeof STEPS)[number];
@@ -137,6 +138,8 @@ const rowAfresh = (key: number) => ({
   decisions: [] as Reply[],
   asked: null as Asked | null,
   refused: "",
+  /** Whether it was sent with no file. */
+  missing: false,
 });
 export type GpRow = ReturnType<typeof rowAfresh>;
 
@@ -281,7 +284,7 @@ export type Page = ReturnType<typeof started>;
 
 const WAITING = "Some notes still wait for an answer: see step 3, Check.";
 
-const focus = (selector: string) => document.querySelector<HTMLElement>(selector)?.focus();
+const focus = (selector: string, options?: FocusOptions) => document.querySelector<HTMLElement>(selector)?.focus(options);
 
 export function groupsOf(sections: Section[]): string[] {
   return [...new Set(sections.map((section) => section.group))];
@@ -406,9 +409,10 @@ export function useManual() {
     });
   }
 
-  /** Whether `reply` is an error, which it shows. */
+  /** Whether `reply` is an error, which it shows in place of what the status said. */
   function failed(reply: Reply): boolean {
     if (reply.error) {
+      say("");
       problem(reply.error);
     }
     return Boolean(reply.error);
@@ -427,8 +431,19 @@ export function useManual() {
     set({ status: { text, at: now.current.status.at + 1 } });
   }
 
-  function problem(text: string) {
-    set({ problem: { text, at: now.current.problem.at + 1 } });
+  /** Say an error, or none, and scroll to it: to `mark`, where it is marked at a `field`, which takes
+   * the focus, or to the alert line (ADR 0210). */
+  function problem(text: string, mark = "#problem", field?: string) {
+    const said = { problem: { text, at: now.current.problem.at + 1 } };
+    if (!text) {
+      set(said);
+      return;
+    }
+    draw(said);
+    if (field) {
+      focus(field, { preventScroll: true });
+    }
+    showError(mark);
   }
 
   /** What the page has just applied, in the toast for a while and in the status line. */
@@ -704,7 +719,6 @@ export function useManual() {
     await ask("reset");
     const reply = await ask("open_session", { name: file!.name, ...kits, ...open }, file!.bytes);
     if (failed(reply)) {
-      say("");
       return;
     }
     const session: string | null = reply.session_id ?? null;
@@ -1059,7 +1073,6 @@ export function useManual() {
       return;
     }
     if (failed(reply)) {
-      say("");
       return;
     }
     const asked = await requestForms(reply.decisions);
@@ -1124,7 +1137,6 @@ export function useManual() {
     say("Reading the file");
     const reply = await ask("gp_tracks", { name }, bytes, theGp);
     if (failed(reply)) {
-      say("");
       return;
     }
     const tracks: GpTrack[] = reply.tracks;
@@ -1189,7 +1201,6 @@ export function useManual() {
     say("Converting the song");
     const reply = await ask("gp_to_midi", gpArgs(), gp.file!.bytes, theGp);
     if (failed(reply)) {
-      say("");
       return;
     }
     const decisions: Page["gp"]["decisions"] = {};
@@ -1213,10 +1224,11 @@ export function useManual() {
           : "",
     );
     if (first) {
-      problem(`${count(reply.refused.length, "track")} can't be played as chosen: choose another instrument below.`);
+      const said = `${count(reply.refused.length, "track")} can't be played as chosen: choose another instrument below.`;
+      problem(said, `#gp-track-${first}-refused`, `#gp-track-${first}`);
     }
-    if (made || first) {
-      focus(made ? "#gp-get" : `#gp-track-${first}`);
+    if (made) {
+      focus("#gp-get");
     }
   }
 
@@ -1460,14 +1472,16 @@ export function useManual() {
     const wrong = toGp.changes.find(({ key }) => problems[key]);
     if (wrong) {
       draw({ toGp: { ...toGp, changes: toGp.changes.map((change) => ({ ...change, problem: problems[change.key] ?? null })) } });
-      problem(`${count(Object.keys(problems).length, "change")} can't be made as given: see below.`);
-      focus(`#to-gp-change-${wrong.key}-${problems[wrong.key]!.field}`);
+      const id = `#to-gp-change-${wrong.key}`;
+      const said = `${count(Object.keys(problems).length, "change")} can't be made as given: see below.`;
+      problem(said, `${id}-problem`, `${id}-${problems[wrong.key]!.field}`);
       return;
     }
     const missing = toGp.rows.find(({ file }) => !file);
     if (missing) {
-      problem(`Choose a MIDI file for row ${toGp.rows.indexOf(missing) + 1}.`);
-      focus(`#to-gp-${missing.key}-clip`);
+      changeToGp({ rows: toGp.rows.map((row) => ({ ...row, missing: !row.file })) });
+      const clip = `#to-gp-${missing.key}-clip`;
+      problem(`Choose a MIDI file for row ${toGp.rows.indexOf(missing) + 1}.`, `${clip}-problem`, clip);
       return;
     }
     await work("to-gp-run", sendRows, theToGp);
@@ -1483,7 +1497,6 @@ export function useManual() {
     say("Converting the files");
     const reply = await ask("midi_to_gp", toGpArgs(), toGpBytes(), theToGp);
     if (failed(reply)) {
-      say("");
       return;
     }
     const asked: Record<number, Asked> = {};
@@ -1514,10 +1527,11 @@ export function useManual() {
       // An Other row has no tuning to choose.
       const tuned = answered.some(({ refused, tuning }) => refused && tuning);
       const another = tuned ? "tuning or type" : "type";
-      problem(`${count(reply.refused.length, "row")} can't be played as chosen: choose another ${another} below.`);
+      const said = `${count(reply.refused.length, "row")} can't be played as chosen: choose another ${another} below.`;
+      problem(said, `#to-gp-${first.key}-refused`, `#to-gp-${first.key}-${first.tuning ? "tuning" : "type"}`);
     }
-    if (made || first) {
-      focus(made ? "#to-gp-get" : `#to-gp-${first!.key}-${first!.tuning ? "tuning" : "type"}`);
+    if (made) {
+      focus("#to-gp-get");
     }
   }
 

@@ -158,7 +158,7 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
           </MessageScroller>
         </MessageScrollerProvider>
 
-        <p role="alert" className="font-bold text-[#B91C3C] mt-2 empty:hidden">
+        <p id="chat-problem" role="alert" className="font-bold text-[#B91C3C] mt-2 empty:hidden scroll-my-4">
           {page.problem || (error && error.message)}
         </p>
         {error && (
@@ -333,7 +333,7 @@ export function RequestsForm({ agent, asked, idle }: { agent: ReturnType<typeof 
           onChange={agent.changeForm}
           onKits={() => idle && agent.send("I want to read the file with another kit.")}
         />
-        <p role="alert" className="font-bold text-[#B91C3C] mb-3 empty:hidden">
+        <p id="chat-wrong" role="alert" className="font-bold text-[#B91C3C] mb-3 empty:hidden scroll-my-4">
           {agent.page.wrong}
         </p>
         <WorkButton

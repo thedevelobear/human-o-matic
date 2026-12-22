@@ -51,6 +51,8 @@ const GP_FORMS = {
 /** The most rows the form takes (section 7 of the Guitar Pro plan). */
 const MAX_ROWS = 32;
 const MAX_CHANGES = 64;
+/** What is wrong with a field, under it, its margin keeping the field in view with it (ADR 0210). */
+const MARK = "font-bold text-sm text-[#B91C3C] scroll-mt-28 scroll-mb-4";
 const TITLE = "font-display font-bold text-xl mt-6 mb-2";
 
 /** The manual mode: the steps from choosing a file to the download, Remap and Guitar Pro (ADRs 0097,
@@ -206,7 +208,7 @@ export function Manual() {
             <p id="working" role="status" className="sr-only">
               {Object.keys(page.working).some(works) && "Working"}
             </p>
-            <p id="problem" role="alert" className="font-bold text-[#B91C3C] empty:hidden mb-3">
+            <p id="problem" role="alert" className="font-bold text-[#B91C3C] empty:hidden mb-3 scroll-my-4">
               <Fragment key={page.problem.at}>{page.problem.text}</Fragment>
             </p>
 
@@ -668,8 +670,10 @@ function FilePicker(props: {
   choose: ReturnType<typeof useManual>["choose"];
   /** Whether the engine reads the file chosen. Another can still be chosen in its place. */
   working?: boolean;
+  /** Why it can't be left as it is. */
+  problem?: string;
 }) {
-  const { prefix, kind = "midi", name, choose, working } = props;
+  const { prefix, kind = "midi", name, choose, working, problem } = props;
   const { label, accept } = FILES[kind];
   const drop = (event: DragEvent) => {
     event.preventDefault();
@@ -690,10 +694,17 @@ function FilePicker(props: {
           id={`${prefix}${kind}`}
           type="file"
           accept={accept}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem && `${prefix}${kind}-problem`}
           className="max-w-full font-mono text-sm rounded-xl file:mr-3 file:rounded-xl file:px-3 file:py-1.5 file:font-bold file:text-ink"
           onChange={({ currentTarget }) => choose(currentTarget.files?.[0], currentTarget)}
         />
         <p className="font-mono text-xs text-ink/75 mt-2">Or drop it here.</p>
+        {problem && (
+          <p id={`${prefix}${kind}-problem`} className={MARK}>
+            {problem}
+          </p>
+        )}
       </div>
       <p id={`${prefix}chosen`} className="font-mono text-sm mb-4 empty:hidden">
         {name && `Chosen: ${name}`}
@@ -800,7 +811,7 @@ function ToMidi({ manual }: { manual: ReturnType<typeof useManual> }) {
                     ))}
                   </select>
                   {refused && (
-                    <p id={`${id}-refused`} className="font-bold text-sm text-[#B91C3C]">
+                    <p id={`${id}-refused`} className={MARK}>
                       {refused}
                     </p>
                   )}
@@ -955,7 +966,8 @@ function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
                     />
                   </div>
                   {change.problem && (
-                    <p id={`${id}-problem`} className="font-bold text-sm text-[#B91C3C]">
+                    // Its margin keeps the change's first field in view with it.
+                    <p id={`${id}-problem`} className="font-bold text-sm text-[#B91C3C] scroll-mt-72 scroll-mb-4">
                       {change.problem.text}
                     </p>
                   )}
@@ -992,6 +1004,7 @@ function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
                     prefix={`${id}-`}
                     kind="clip"
                     name={row.file?.name}
+                    problem={row.missing ? "Choose this row's MIDI file." : undefined}
                     choose={(chosen) => manual.chooseRowFile(row.key, chosen)}
                   />
                   <div className="field">
@@ -1060,7 +1073,7 @@ function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
                     </div>
                   )}
                   {row.refused && (
-                    <p id={`${id}-refused`} className="font-bold text-sm text-[#B91C3C]">
+                    <p id={`${id}-refused`} className={MARK}>
                       {row.refused}
                     </p>
                   )}
