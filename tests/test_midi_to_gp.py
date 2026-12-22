@@ -473,8 +473,16 @@ def test_an_answer_to_a_beat_left_with_no_notes_at_another_tempo_is_left_out(
 
 @st.composite
 def loose(draw: st.DrawFn) -> Row:
-    """Up to 12 notes anywhere in two bars, each on a 96th of a quarter: drums or a guitar's."""
-    starts = draw(st.lists(st.integers(0, 8 * 96), min_size=1, max_size=12))
+    """Up to 12 notes in two bars, each on a 96th of a quarter, drums or a guitar's: some anywhere,
+    and some in flams and strums, up to four notes under an 8th of a quarter apart around a beat
+    line."""
+    anywhere = st.lists(st.integers(0, 8 * 96), min_size=1, max_size=4)
+    lines = st.integers(1, 7).map(lambda beat: beat * 96)
+    around = st.tuples(lines, st.lists(st.integers(-11, 11), min_size=1, max_size=4)).map(
+        lambda drawn: [drawn[0] + off for off in drawn[1]]
+    )
+    groups = draw(st.lists(anywhere | around, min_size=1, max_size=3))
+    starts = [at for group in groups for at in group]
     if draw(st.booleans()):
         pieces = st.sampled_from((KICK, SNARE, HAT))
         return drums(*((draw(pieces), at / 96, at / 96 + 0.1) for at in starts))
