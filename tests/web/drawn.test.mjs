@@ -168,8 +168,8 @@ test("the notice is whole before the first message and short after it, and the l
   const page = { engine: { phase: "ready", text: "" }, file: null, song: { sections: [] }, asked: null, draft: "" };
   const whole = (messages, error) => words(draw(Conversation, { agent: { ...agentOf({ ...page, messages }), proposed: [], replying: false, next: null, again: false, error } }));
 
-  assert.match(whole([]), /use them to train its models.*Don't type anything personal.*IP address/);
-  assert.match(whole(said(1)), /which may train on it/);
+  assert.match(whole([]), /its tracks' names.*use them to train its models.*Don't type anything personal.*IP address.*our host may keep request logs/);
+  assert.match(whole(said(1)), /which may train on it.*its tracks' names.*host may keep request logs/);
   assert.doesNotMatch(whole(said(1)), /IP address/);
   assert.doesNotMatch(whole(said(16)), /left in this conversation/);
   assert.match(whole(said(17)), /3 messages left in this conversation/);

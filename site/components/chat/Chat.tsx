@@ -130,7 +130,8 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
                   {messages.length > 0 ? (
                     <p className="text-sm text-ink/75">
                       What you type goes to an AI provider, which may train on it. Your MIDI file stays on your
-                      computer, and the assistant gets facts about it, never its name.
+                      computer, and the assistant gets facts about it, such as its tracks&apos; names. Our host may keep
+                      request logs.
                     </p>
                   ) : (
                     <Notice />
@@ -343,8 +344,8 @@ function Notice() {
     <div className="text-sm text-ink/75 grid gap-2">
       <p>
         In the agentic mode, your MIDI file stays on your computer: the engine runs in your browser. What you type, and
-        facts the engine reads from your song, such as its sections, tempo and a one-bar drum pattern of each section,
-        are sent through our server to Vercel&apos;s AI Gateway and an AI provider, which writes the assistant&apos;s
+        facts the engine reads from your song, such as its sections, its tempo, its tracks&apos; names and a one-bar
+        drum pattern of each section, are sent through our server to Vercel&apos;s AI Gateway and an AI provider, which writes the assistant&apos;s
         replies.
       </p>
       <p>
@@ -353,7 +354,7 @@ function Notice() {
       </p>
       <p>
         Your IP address is kept for a minute to a day to limit how often the chat can be used. The manual mode sends
-        none of this.
+        none of this. In both modes, our host may keep request logs, under its own policy.
       </p>
     </div>
   );
