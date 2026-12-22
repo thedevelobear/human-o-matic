@@ -5,9 +5,11 @@
 /** The most characters in a text of the user's, and the most messages of theirs in a conversation. */
 export const MOST_TEXT = 500;
 export const MOST_MESSAGES = 20;
-/** The most bytes of a request, and the most characters of a tool's reply in it. */
-export const MOST_BYTES = 512 * 1024;
-const MOST_REPLY = 256 * 1024;
+/** The most bytes of a request, and the most characters in it of a tool's reply, and of any part of
+ * a message without one: a text, a reasoning, or a call with its arguments or its error. */
+export const MOST_BYTES = 256 * 1024;
+const MOST_REPLY = 128 * 1024;
+const MOST_PART = 64 * 1024;
 
 /** How every line ends that trying again wouldn't change, so that the page offers the manual mode. */
 export const MANUAL_WORKS = "The manual mode works as before.";
@@ -54,10 +56,12 @@ export function unfit(messages: any): string {
   if (said.length > MOST_MESSAGES) {
     return FULL;
   }
-  const [before, last] = messages.slice(-2);
-  if (last?.role === "user" && before.role === "user" && textOf(before) === textOf(last)) {
+  // The user's last message, whatever comes after it, since a reply made up there would hide it.
+  const last = messages.findLastIndex(({ role }) => role === "user");
+  if (messages[last - 1]?.role === "user" && textOf(messages[last - 1]) === textOf(messages[last])) {
     return "That is the same message again.";
   }
-  const replies = messages.flatMap(({ parts }) => parts.map(({ output }: any) => output ?? null));
-  return replies.some((output) => JSON.stringify(output).length > MOST_REPLY) ? TOO_LONG : "";
+  const long = ({ output = null, ...part }: any) =>
+    JSON.stringify(output).length > MOST_REPLY || JSON.stringify(part).length > MOST_PART;
+  return messages.some(({ parts }) => parts.some(long)) ? TOO_LONG : "";
 }

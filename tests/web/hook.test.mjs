@@ -760,3 +760,14 @@ test("a conversation that has had its messages sends no more, keeps what is type
   await enter(agent);
   assert.deepEqual([ran("open_session"), route.sent.length], [1, MOST_MESSAGES + 1]);
 });
+
+test("a message that differs from the last, which had no reply, only by a file's name sends that one again", async () => {
+  const agent = await opened(says("Which?"), [{ type: "error", errorText: "The assistant couldn't answer." }]);
+  await attach(agent, "a.mid");
+  await attach(agent, "b.mid");
+  await say(agent, "hello");
+  await say(agent, "use a.mid");
+  await say(agent, "use b.mid");
+
+  assert.deepEqual(route.sent.at(-1).filter(({ role }) => role === "user").slice(1).map(textOf), ["use your file"]);
+});

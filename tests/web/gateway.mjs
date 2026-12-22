@@ -34,6 +34,10 @@ const REPLIES = {
     ]),
     finish("tool-calls"),
   ],
+  // The model's most tokens end its reply.
+  cut: () => [...says("Well, ").slice(0, -1), finish("length")],
+  // Calls that never fit their tool.
+  stubborn: () => calls("set_style", { style: "wild" }),
   // A call that doesn't fit its tool, then, told so, one that does.
   wrong: (told) => (told ? says("Sorry.") : calls("set_style", { style: "wild" })),
 };
@@ -47,12 +51,15 @@ function refusal(status, type = TYPES[status] ?? "x") {
   return Response.json({ error }, { status, headers: { "retry-after-ms": "1" } });
 }
 
-// The store: it counts each key, as the library's script for a fixed window does, and one host of it
-// never works. A key is the limit's name, the client and the window.
+// The store: it counts each key, as the library's script for a fixed window does, one host of it
+// refuses it, and one never answers. A key is the limit's name, the client and the window.
 const counts = new Map();
 function store(url, body) {
   if (url.hostname.startsWith("mute")) {
     return new Response("the store's words on token-of-the-test", { status: 401 });
+  }
+  if (url.hostname.startsWith("slow")) {
+    return new Promise(() => {});
   }
   const reply = (command) => {
     const [, , , key, most] = command;

@@ -7,6 +7,7 @@ import {
   createUIMessageStreamResponse,
   isStepCount,
   jsonSchema,
+  lastAssistantMessageIsCompleteWithToolCalls,
   tool,
 } from "ai";
 import { z } from "zod";
@@ -29,8 +30,16 @@ import { hasStore, isPast } from "./store.ts";
 
 const HEADERS = { "Cache-Control": "no-store" };
 const TOO_MANY = "That took too many steps; say what to do next.";
-const DECLINED = "I can only help with the feel of drum MIDI.";
-/** The names this computer has for itself, where the chat runs with no store. No site has them. */
+/** The most tokens of one reply of the model's, its reasoning too: over twice the longest set of
+ * changes or round of questions (ADR 0213). */
+const MOST_TOKENS = 4096;
+/** The line that ends a reply the provider stopped, by why it did. */
+const STOPPED: Partial<Record<string, string>> = {
+  "content-filter": "I can only help with the feel of drum MIDI.",
+  length: "That reply was too long, so it was cut short. Say how to go on.",
+};
+const UNCOUNTED = "The assistant can't count its requests right now. Try again in a minute.";
+/** The names this computer has for itself, where the chat runs with no store. */
 const LOCAL = ["127.0.0.1", "localhost"];
 
 /** The agent's tools, none with an `execute`: each call goes to the page, which runs it on the
@@ -68,8 +77,17 @@ function typeOf(error: unknown): string {
   return typeof type === "string" && /^[a-z]+(_[a-z]+)*$/.test(type) ? type : "";
 }
 
+/** A limit found past, or a store that didn't answer, once the reply has begun: its message is the
+ * chat's own words. */
+class Refusal extends Error {
+  override name = "Refusal";
+}
+
 /** What the chat says of an error, never in the provider's own words, which may name the key. */
 function inWords(error: unknown): string {
+  if (error instanceof Refusal) {
+    return error.message;
+  }
   switch (statusOf(error)) {
     case 401:
       return "The assistant can't reach its provider: the server's key is missing or isn't accepted.";
@@ -101,12 +119,14 @@ function says(text: string): Response {
   return createUIMessageStreamResponse({ stream, headers: HEADERS });
 }
 
-/** A reply's stream, ended by a polite line when the provider refused to write it. */
-function declined(): TransformStream<UIMessageChunk, UIMessageChunk> {
+/** A reply's stream, ended by a line that says so when the provider refused to write it, or cut it
+ * at its most tokens. */
+function whyStopped(): TransformStream<UIMessageChunk, UIMessageChunk> {
   return new TransformStream({
     transform(part, reply) {
-      if (part.type === "finish" && part.finishReason === "content-filter") {
-        step(DECLINED).forEach((each) => reply.enqueue(each));
+      const why = part.type === "finish" && STOPPED[part.finishReason ?? ""];
+      if (why) {
+        step(why).forEach((each) => reply.enqueue(each));
       }
       reply.enqueue(part);
     },
@@ -114,21 +134,23 @@ function declined(): TransformStream<UIMessageChunk, UIMessageChunk> {
 }
 
 /** What the chat says once `who` is past one of `limits`, each with its words, the first one alone
- * counted then. A store that can't be asked refuses too, since nothing else holds the credit. */
-async function overLimit(who: string, limits: Partial<Record<Parameters<typeof isPast>[0], string>>): Promise<Response | null> {
+ * counted then, or "" when they are past none. A store that can't be asked refuses too, since nothing else holds the credit. */
+async function overLimit(who: string, limits: Partial<Record<Parameters<typeof isPast>[0], string>>): Promise<string> {
   try {
     for (const [limit, why] of Object.entries(limits)) {
       if (await isPast(limit as Parameters<typeof isPast>[0], who)) {
-        return refused(429, why);
+        return why;
       }
     }
-    return null;
+    return "";
   } catch (error) {
     // Its name alone: its message may have the store's address or an answer of its own.
     console.error(`chat: the limits' store: ${error instanceof Error ? error.name : "error"}`);
-    return refused(503, "The assistant can't count its requests right now. Try again in a minute.");
+    return UNCOUNTED;
   }
 }
+
+const refusedBy = (why: string) => refused(why === UNCOUNTED ? 503 : 429, why);
 
 /** One request of the chat: the conversation from the page, and the agent's reply, streamed, until
  * it ends or calls a tool. It keeps nothing but the counts of its limits (ADR 0211), and logs an
@@ -141,7 +163,8 @@ export async function POST(request: Request): Promise<Response> {
   if (process.env.CHAT_CLOSED) {
     return refused(503, CLOSED);
   }
-  if (!hasStore() && !LOCAL.includes(new URL(origin).hostname)) {
+  // Vercel sets VERCEL, so a request there that says it is to this computer isn't believed.
+  if (!hasStore() && (process.env.VERCEL || !LOCAL.includes(new URL(origin).hostname))) {
     console.error("chat: closed, since there is no store for its limits");
     return refused(503, CLOSED);
   }
@@ -153,7 +176,7 @@ export async function POST(request: Request): Promise<Response> {
   const client = request.headers.get("x-forwarded-for") ?? "unknown";
   const over = await overLimit(client, { requests: TOO_FAST, day: DAY_SPENT });
   if (over) {
-    return over;
+    return refusedBy(over);
   }
   try {
     const body = await request.text();
@@ -165,17 +188,14 @@ export async function POST(request: Request): Promise<Response> {
     if (why) {
       return refused(400, why);
     }
-    const overMessages = messages.at(-1).role === "user" && (await overLimit(client, { messages: TOO_FAST }));
+    // Only the replies to its calls, which the page sends by itself, are no message.
+    const answers = lastAssistantMessageIsCompleteWithToolCalls({ messages });
+    const overMessages = answers ? "" : await overLimit(client, { messages: TOO_FAST });
     if (overMessages) {
-      return overMessages;
+      return refusedBy(overMessages);
     }
     if (callsSince(messages) > MOST_CALLS) {
       return says(TOO_MANY);
-    }
-    // Last, so that it counts only what goes to the model.
-    const overSite = await overLimit("all", { site: SITE_SPENT });
-    if (overSite) {
-      return overSite;
     }
     const stream = await createAgentUIStream({
       agent: new ToolLoopAgent({
@@ -185,6 +205,15 @@ export async function POST(request: Request): Promise<Response> {
         stopWhen: isStepCount(MOST_CALLS),
         // A refusal, of the gateway's or the provider's, is shown and never asked again.
         maxRetries: 0,
+        maxOutputTokens: MOST_TOKENS,
+        // Just before each call of the model, so that the site's cap counts them all, and them alone.
+        prepareStep: async () => {
+          const overSite = await overLimit("all", { site: SITE_SPENT });
+          if (overSite) {
+            throw new Refusal(overSite);
+          }
+          return undefined;
+        },
         // In place of the SDK's own, which logs the whole error, the conversation in it.
         onError: ({ error }) => {
           const name = error instanceof Error ? error.name : "error";
@@ -197,7 +226,7 @@ export async function POST(request: Request): Promise<Response> {
       // What was wrong with a call is the model's to read, in its own history.
       redactToolErrors: false,
     });
-    return createUIMessageStreamResponse({ stream: stream.pipeThrough(ownIds(messages)).pipeThrough(declined()), headers: HEADERS });
+    return createUIMessageStreamResponse({ stream: stream.pipeThrough(ownIds(messages)).pipeThrough(whyStopped()), headers: HEADERS });
   } catch {
     return refused(400, UNREADABLE);
   }

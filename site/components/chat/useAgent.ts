@@ -1,5 +1,5 @@
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
+import { DefaultChatTransport, type UIMessage, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -334,7 +334,9 @@ export function useAgent() {
       .filter(Boolean)
       .map((each) => ({ type: "text" as const, text: each }));
     const before = messages.at(-1);
-    if (before?.role === "user" && textOf(before as { parts: { text?: string }[] }) === textOf({ parts })) {
+    // As they leave the page, where two files' names read the same.
+    const sent = (message: Pick<UIMessage, "parts">) => textOf(outgoing([{ ...message, id: "", role: "user" }], now.current.names)[0] as { parts: { text?: string }[] });
+    if (before?.role === "user" && sent(before) === sent({ parts })) {
       retry();
       return true;
     }
