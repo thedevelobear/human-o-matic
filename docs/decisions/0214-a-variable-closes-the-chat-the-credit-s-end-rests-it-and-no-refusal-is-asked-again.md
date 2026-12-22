@@ -9,6 +9,6 @@
 - Each of these lines, but the last, ends with "The manual mode works as before.", and the page then has "Work manually" in place of "Try again".
 - There is no rule in Vercel's firewall and no BotID.
 
-**Why:** A switch that a wrong value leaves open is no switch. A retry of a `429` spends the same limit, and one of a refusal gets the same answer. With no retries, a count of the site's cap is a request to the model, but for a call that doesn't fit its tool.
+**Why:** A switch that a wrong value leaves open is no switch. A retry of a `429` spends the same limit, and one of a refusal gets the same answer. With no retries, each count of the site's cap is one call of the model.
 
 **Consequences:** A passing error of the gateway's shows "Try again" at once. The switch and the cap are seen at the next message, and not as the page opens. No `402` of a spent credit has been seen yet: its handling follows the gateway's documentation. A firewall rule or a challenge can be added if abuse shows up.
