@@ -373,3 +373,14 @@ test("the model's reasoning goes back only since the user's last message", () =>
   assert.deepEqual(sent.flatMap(({ parts }) => parts).filter(({ type }) => type === "reasoning"), [thought("new")]);
   assert.deepEqual(sent[1].parts, [text("Hi.")]);
 });
+
+test("a long reply is sent whole until the user's next message, whatever step came after it, but for a section table", () => {
+  const step = { type: "step-start" };
+  const set = (at) => call("set_section_controls", "output-available", { toolCallId: at, output: { clamped: [at] } });
+  const read = (at) => call("get_sections", "output-available", { toolCallId: at, output: { sections: [at] } });
+  const reply = assistant(step, set(1), step, read(2), set(3), step, read(4));
+  const outputs = (...more) => chat.outgoing([user(text("a")), assistant(step, set(0)), user(text("b")), reply, ...more], []).flatMap(({ parts }) => parts).filter(({ output }) => output).map(({ output }) => Object.keys(output)[0]);
+
+  assert.deepEqual(outputs(), ["note", "clamped", "note", "clamped", "sections"]);
+  assert.deepEqual(outputs(user(text("c"))), ["note", "note", "note", "clamped", "sections"]);
+});

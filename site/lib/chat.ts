@@ -127,18 +127,19 @@ const LONG = ["get_sections", "update_sections", "set_section_controls", "render
 const OLDER =
   "an older reply, left out: get_sections gives the sections and their controls as they are now, and render what they give";
 
-/** The replies of LONG that a later one of the same tool stands for. Those made in the last step with
- * the tool are kept together, each about sections of its own, since the model may not have told the
- * user of them yet. Of `get_sections`, which gives every section, only the last is. */
-function older(messages: UIMessage[]): Set<unknown> {
+/** The replies of LONG that a later one of the same tool stands for. Those made since the user's
+ * last message, the one at `said`, are kept, and otherwise those of the last step with the tool, since
+ * the model may not have told the user of them yet. Of `get_sections`, which gives every section, only the last is. */
+function older(messages: UIMessage[], said: number): Set<unknown> {
   const old = new Set<unknown>();
   const kept = new Map<string, { step: number; calls: Call[] }>();
   let step = 0;
-  for (const { parts } of messages) {
+  for (const [at, { parts }] of messages.entries()) {
     step += 1;
     for (const part of parts as { type: string }[]) {
       if (part.type === "step-start") {
-        step += 1;
+        // All of them since that message count as one.
+        step += at > said ? 0 : 1;
       } else if (isCall(part) && part.output && LONG.includes(toolOf(part))) {
         const tool = toolOf(part);
         const before = kept.get(tool);
@@ -173,8 +174,8 @@ function texts(value: unknown, change: (text: string) => string): unknown {
  * one form, and the longest name goes first, since it may hold another. A text of the user's that the
  * longer "your file" takes past the route's limit is cut there. */
 export function outgoing(messages: UIMessage[], names: string[]): UIMessage[] {
-  const old = older(messages);
   const said = messages.findLastIndex(({ role }) => role === "user");
+  const old = older(messages, said);
   const short = messages.map((message, at) => ({
     ...message,
     parts: message.parts
