@@ -6,8 +6,10 @@ import { type SubmitEvent, useEffect, useRef } from "react";
 
 import { count } from "../../lib/forms.js";
 import { Brand, HEADING } from "../Page";
+import { WorkButton } from "../WorkButton";
 import { Modal, QUIET } from "../manual/Modal";
 import { Requests } from "../manual/Requests";
+import { Spinner } from "../manual/icons";
 import type { Asked } from "../manual/useManual";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon, InputGroupTextarea } from "../ui/input-group";
@@ -47,6 +49,8 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
   const bars = song.sections.reduce((sum, section) => sum + section.bars, 0);
   const idle = !replying && !page.busy;
   const doing = replying ? "The assistant is replying" : page.busy ? "Working on your file" : "";
+  const sending = replying || page.busy === "reply";
+  const attaching = page.busy === "attach";
   // Once the agent has asked in words, and not beside changes that may answer it.
   const form = replying || proposed.length ? null : asked;
 
@@ -154,7 +158,7 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
           </MessageScroller>
         </MessageScrollerProvider>
 
-        <p role="alert" className="font-bold text-[#B91C3C] mt-2 empty:hidden">
+        <p id="chat-problem" role="alert" className="font-bold text-[#B91C3C] mt-2 empty:hidden scroll-my-4">
           {page.problem || (error && error.message)}
         </p>
         {error && (
@@ -164,6 +168,10 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
         )}
         <p role="status" className="mt-2 font-mono text-sm text-ink/75 empty:hidden">
           {page.said}
+        </p>
+        {/* What the page does, as the row over the composer shows it (ADR 0209). */}
+        <p role="status" className="sr-only">
+          {doing}
         </p>
         {/* What a screen reader hears of the conversation, each once it is whole. */}
         <div aria-live="polite" className="sr-only">
@@ -249,13 +257,18 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
               }}
             />
             <InputGroupAddon>
-              <Button variant="outline" disabled={page.busy} onClick={() => picker.current!.click()}>
-                <PaperclipIcon aria-hidden="true" />
+              <Button
+                variant="outline"
+                disabled={page.busy !== ""}
+                aria-busy={attaching || undefined}
+                onClick={() => picker.current!.click()}
+              >
+                {attaching ? <Spinner /> : <PaperclipIcon aria-hidden="true" />}
                 {file ? "Attach another file" : "Attach a MIDI file"}
               </Button>
               {page.attached && <span className="font-mono text-xs">Attached, sent with your next message as &quot;my file&quot;</span>}
-              <Button type="submit" className="ml-auto" disabled={!agent.next}>
-                <ArrowUpIcon aria-hidden="true" />
+              <Button type="submit" className="ml-auto" disabled={!agent.next} aria-busy={sending || undefined}>
+                {sending ? <Spinner /> : <ArrowUpIcon aria-hidden="true" />}
                 {idle && proposed.length > 0 && agent.next !== "send" ? "Apply" : "Send"}
               </Button>
             </InputGroupAddon>
@@ -320,12 +333,17 @@ export function RequestsForm({ agent, asked, idle }: { agent: ReturnType<typeof 
           onChange={agent.changeForm}
           onKits={() => idle && agent.send("I want to read the file with another kit.")}
         />
-        <p role="alert" className="font-bold text-[#B91C3C] mb-3 empty:hidden">
+        <p id="chat-wrong" role="alert" className="font-bold text-[#B91C3C] mb-3 empty:hidden scroll-my-4">
           {agent.page.wrong}
         </p>
-        <button type="submit" className="retro-btn btn tall" disabled={!idle}>
+        <WorkButton
+          type="submit"
+          className="retro-btn btn tall"
+          disabled={!idle}
+          working={agent.page.busy === "answers"}
+        >
           Send these answers
-        </button>
+        </WorkButton>
       </form>
     </details>
   );

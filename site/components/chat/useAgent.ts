@@ -1,6 +1,7 @@
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from "ai";
 import { type SubmitEvent, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { type Song, formCall, formMessage, noSong, proposal, runTool } from "../../lib/agentTools.ts";
 import { type Call, closed, madeBefore, needsApproval, outgoing, toolOf, waiting } from "../../lib/chat.ts";
@@ -9,6 +10,7 @@ import { engineState } from "../../lib/loading.js";
 import { downloadName } from "../../lib/review.js";
 import { startValues } from "../../lib/round.ts";
 import type { Asked } from "../manual/useManual";
+import { showError } from "../showError.ts";
 
 // How long a download's Blob URL lives after the download starts.
 const REVOKE_MS = 10_000;
@@ -44,8 +46,8 @@ const started = () => ({
   again: "",
   /** What was proposed, once it has been up as it is for `APPLY_AFTER_MS`: all that can be applied. */
   applicable: "",
-  /** Whether a call runs on the engine. */
-  busy: false,
+  /** The button whose work runs on the engine, "reply" for a call of the agent's, or "" (ADR 0209). */
+  busy: "" as "" | "reply" | "answers" | "attach" | "download",
   problem: "",
   /** What the page has just done: a file saved, or deleted. */
   said: "",
@@ -92,6 +94,13 @@ export function useAgent() {
     return () => worker.current?.terminate();
   }, []);
 
+  // The route's error, a new one each time.
+  useEffect(() => {
+    if (chat.error) {
+      showError("#chat-problem");
+    }
+  }, [chat.error]);
+
   // A call that waits for no one runs as its turn comes, after those before it in the reply.
   const [first] = waiting(messages);
   const due = status === "ready" && first && !changes(first) ? first : null;
@@ -113,6 +122,12 @@ export function useAgent() {
   function set(changed: Partial<typeof page>) {
     now.current = { ...now.current, ...changed };
     setPage(now.current);
+  }
+
+  /** Say an error of the page's, or what is `wrong` with a form's answers, and scroll to it (ADR 0210). */
+  function problem(text: string, where: "problem" | "wrong" = "problem") {
+    flushSync(() => set({ [where]: text }));
+    showError(`#chat-${where}`);
   }
 
   // The engine.
@@ -166,19 +181,19 @@ export function useAgent() {
   /** Whether `file`, which some work was for, is no longer the page's: the work is then dropped. */
   const gone = (file: typeof page.file) => Boolean(file) && now.current.file !== file;
 
-  /** `work` once the work before it is done, unless its file is gone by then. */
-  function inTurn(work: () => Promise<void>) {
+  /** `work`, of the button `busy`, once the work before it is done, unless its file is gone by then. */
+  function inTurn(busy: typeof page.busy, work: () => Promise<void>) {
     const { file } = now.current;
     last.current = last.current
       .then(() => {
         if (gone(file)) {
           return;
         }
-        set({ busy: true });
+        set({ busy });
         return work();
       })
-      .catch(() => set({ problem: "Something went wrong on this page. Say it again, or reload the page." }))
-      .then(() => set({ busy: false }));
+      .catch(() => problem("Something went wrong on this page. Say it again, or reload the page."))
+      .then(() => set({ busy: "" }));
   }
 
   // The agent's calls.
@@ -207,7 +222,7 @@ export function useAgent() {
     }
     settle([call], true);
     queued.current.add(toolCallId);
-    inTurn(async () => {
+    inTurn("reply", async () => {
       if (!queued.current.has(toolCallId)) {
         return;
       }
@@ -304,7 +319,7 @@ export function useAgent() {
     };
     quiet.current = true;
     if (running.current) {
-      inTurn(sending);
+      inTurn("reply", sending);
     } else {
       sending();
     }
@@ -359,14 +374,14 @@ export function useAgent() {
       return;
     }
     if (!/\.midi?$/i.test(file.name)) {
-      set({ problem: `${file.name} isn't a .mid or .midi file` });
+      problem(`${file.name} isn't a .mid or .midi file`);
       return;
     }
     const data = await file.arrayBuffer().catch(() => null);
     // So that the same file can be chosen again.
     picker.value = "";
     if (!data) {
-      set({ problem: `${file.name} couldn't be read. It may have been moved or deleted, so choose it again.` });
+      problem(`${file.name} couldn't be read. It may have been moved or deleted, so choose it again.`);
       return;
     }
     const { names, file: before } = now.current;
@@ -384,7 +399,7 @@ export function useAgent() {
     });
     if (before) {
       // The engine drops the song of the file before this one.
-      inTurn(async () => void (await engine("reset", {})));
+      inTurn("attach", async () => void (await engine("reset", {})));
     }
   }
 
@@ -419,13 +434,13 @@ export function useAgent() {
     const { song, asked, maps, file } = now.current;
     const { tool, input } = formCall(song, asked!.values);
     const lines = proposal(tool, input, song, maps);
-    inTurn(async () => {
+    inTurn("answers", async () => {
       const { error } = await runHere(tool, input);
       if (gone(file)) {
         return;
       }
       if (error) {
-        set({ wrong: error });
+        problem(error, "wrong");
       } else {
         send(formMessage(lines, now.current.song.decisions));
       }
@@ -436,7 +451,7 @@ export function useAgent() {
 
   /** Save the file last offered, unless a call has changed it since. */
   function download(kind: string) {
-    inTurn(async () => {
+    inTurn("download", async () => {
       const { song, file, downloads } = now.current;
       if (song.offered !== kind) {
         return;
@@ -449,7 +464,7 @@ export function useAgent() {
         return;
       }
       if (!(out instanceof Uint8Array)) {
-        set({ problem: out.error ?? "Some requests still wait for an answer, so there is no file yet." });
+        problem(out.error ?? "Some requests still wait for an answer, so there is no file yet.");
         return;
       }
       const link = document.createElement("a");

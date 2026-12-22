@@ -85,6 +85,10 @@ def test_every_call_of_the_allowlist_answers_and_no_reply_holds_a_note_list(
     replies["gp_tracks"] = ask(worker, "gp_tracks", score, name="song.gp")
     plain = {"0": {"instrument": "plain"}}
     replies["gp_to_midi"] = ask(worker, "gp_to_midi", score, name="song.gp", choices=plain)
+    replies["gp_instruments"] = ask(worker, "gp_instruments")
+    data = file.read_bytes()
+    drums = [{"name": "song.mid", "size": len(data), "track": "Kit", "instrument": "gm"}]
+    replies["midi_to_gp"] = ask(worker, "midi_to_gp", data, bpm=120, rows=drums)
     midi = download(worker, session_id)
     replies["reset"] = ask(worker, "reset")
 
@@ -113,6 +117,7 @@ def test_every_call_of_the_allowlist_answers_and_no_reply_holds_a_note_list(
         ('{"call": "remap", "args": {"from_map": "gm", "to_map": "gm"}}', "choose a MIDI file"),
         ('{"call": "gp_tracks", "args": {}}', "choose a Guitar Pro file to convert"),
         ('{"call": "gp_to_midi", "args": {"choices": {}}}', "choose a Guitar Pro file"),
+        ('{"call": "midi_to_gp", "args": {"bpm": 120, "rows": []}}', "choose a MIDI file for each"),
     ],
 )
 def test_a_call_it_can_t_take_is_an_error_in_plain_words(

@@ -1,6 +1,6 @@
 # 0193. The bass has four tunings, kept as data
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 
 A Bass row offers four tunings, in `data/guitarpro/bass.toml`: 4str E Standard (28 33 38 43), 4str Drop D (26 33 38 43), 5str B Standard (23 28 33 38 43) and 5str Drop A (21 28 33 38 43), as Guitar Pro holds them. A bass row is plain MIDI, its notes at Guitar Pro's pitch.

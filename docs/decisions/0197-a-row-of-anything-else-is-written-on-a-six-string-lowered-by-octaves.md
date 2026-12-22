@@ -1,6 +1,6 @@
 # 0197. A row of anything else is written on a six-string lowered by octaves
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 
 An Other row is a track of the blank project's other family, an acoustic piano, written on a six-string in standard tuning lowered an octave at a time, at most three, until its lowest string reaches the row's lowest note. Its frets have no end.

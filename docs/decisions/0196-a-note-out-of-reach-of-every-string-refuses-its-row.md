@@ -1,6 +1,6 @@
 # 0196. A note out of reach of every string refuses its row
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 
 A guitar's or a bass's note that no string of its tuning plays between fret 0 and fret 24, the blank project's, refuses its row, naming the bar, and the song isn't written. The user chooses another tuning or another type of row.

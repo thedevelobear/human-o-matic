@@ -1,6 +1,6 @@
 # 0032. `bpm` is the only tempo a user gives, and there is no `tempo_map` argument
 
-- **Status:** Accepted
+- **Status:** Accepted. Its rule that a user gives no changing tempo is amended by [ADR 0208](0208-the-midi-form-takes-the-song-s-time-signature-and-tempo-changes-each-from-a-bar.md)
 - **Date:** 2026-11-08
 
 - No call takes a `tempo_map`. The file's own tempo events are read, a given `bpm` is a constant tempo that replaces them, and a file with no tempo and no `bpm` is a `tempo` decision request, as [ADR 0016](0016-tempo-and-time-signatures.md) sets out.

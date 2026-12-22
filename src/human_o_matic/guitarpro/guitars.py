@@ -75,6 +75,8 @@ class Tunings(BaseModel):
 
     tunings: dict[str, Tuning]
     """By the name the instrument gives each, in its order."""
+    standard: str
+    """The tuning a row takes until another is chosen, one of `tunings`."""
 
 
 class Guitar(Tunings):

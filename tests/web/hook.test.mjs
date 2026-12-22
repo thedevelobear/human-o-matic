@@ -15,12 +15,16 @@ const { createRoot } = app("react-dom/client");
 
 /** The names of the files the page has saved. */
 const saved = [];
+/** Where the page scrolled to, and how. */
+const scrolled = [];
 globalThis.window = globalThis;
+globalThis.matchMedia = () => ({ matches: true });
 globalThis.HTMLIFrameElement = class {};
 globalThis.document = {
   nodeType: 9,
   addEventListener() {},
   body: { append() {} },
+  querySelector: (selector) => ({ scrollIntoView: ({ behavior }) => scrolled.push([selector, behavior]) }),
   createElement: () => ({
     click() {
       saved.push(this.download);
@@ -107,6 +111,7 @@ async function opened(...replies) {
   Object.assign(engine, { asked: [], held: false, waiting: [] });
   Object.assign(route, { sent: [], replies });
   saved.length = 0;
+  scrolled.length = 0;
   let agent;
   root = createRoot({ nodeType: 1, tagName: "DIV", ownerDocument: document, addEventListener() {} });
   root.render(createElement(() => ((agent = useAgent()), null)));
@@ -238,7 +243,7 @@ test("Enter does nothing while a reply comes or a call runs, and keeps what is t
 
   const busy = await opening([...styles(41), ...END]);
   await enter(busy);
-  assert.deepEqual([seeds(), busy().page.busy], [[41], true]);
+  assert.deepEqual([seeds(), busy().page.busy], [[41], "reply"]);
   await enter(busy);
   await say(busy, "and louder");
   assert.deepEqual([seeds(), busy().page.draft, route.sent.length], [[41], "and louder", 2]);
@@ -597,6 +602,8 @@ test("a change applied while a form's answers run is closed by the form's messag
   const agent = await opening([...styles(21), ...END], { from_map: "gm", track: 1 });
   agent().changeForm("bpm", "98");
   agent().sendForms({ preventDefault() {} });
+  await drawn();
+  assert.equal(agent().page.busy, "answers");
   await enter(agent);
   await letGo();
 
@@ -648,6 +655,36 @@ test("a file that can't be read says so, and leaves the one before it, its song 
   assert.equal(agent().page.problem, "");
 });
 
+test("each error of the chat is scrolled to, the same one again too", async () => {
+  const broken = [{ type: "error", errorText: "The assistant couldn't answer." }];
+  const agent = await opened(broken, broken);
+  const all = () => scrolled.splice(0).map(([selector, behavior]) => `${selector} ${behavior}`);
+  await attach(agent, "a.gp");
+  await attach(agent, "a.gp");
+  assert.deepEqual(all(), Array(2).fill("#chat-problem smooth"));
+
+  await say(agent, "hello");
+  agent().retry();
+  await settled();
+  assert.deepEqual([all(), route.sent.length], [Array(2).fill("#chat-problem smooth"), 2]);
+});
+
+test("what is wrong with a form's answers is scrolled to in the form", async () => {
+  const agent = await opened([calls("open_session", { from_map: "gm", track: 1 }), ...END]);
+  await attach(agent, "a.mid");
+  await say(agent, "open it");
+  await enter(agent);
+  const open = ANSWERS.open_session;
+  ANSWERS.open_session = () => ({ error: "too fast" });
+  try {
+    agent().sendForms({ preventDefault() {} });
+    await settled();
+  } finally {
+    ANSWERS.open_session = open;
+  }
+  assert.deepEqual([agent().page.wrong, agent().page.busy, scrolled], ["too fast", "", [["#chat-wrong", "smooth"]]]);
+});
+
 test("deleting the file clears what was typed and not sent, which may hold its name", async () => {
   const agent = await opened();
   await attach(agent, "a.mid");
@@ -681,7 +718,10 @@ test("a download gives the file its line offered, and none once a call has chang
   };
   await attach(agent, "a.mid");
   await say(agent, "move it");
-  assert.equal(await save("remapped"), 1);
+  engine.held = true;
+  assert.deepEqual([await save("remapped"), agent().page.busy], [0, "download"]);
+  await letGo();
+  assert.deepEqual([saved.length, agent().page.busy], [1, ""]);
   await say(agent, "drop the crash");
   assert.equal(await save("remapped"), 1);
 

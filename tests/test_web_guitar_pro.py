@@ -1,6 +1,8 @@
-"""The Guitar Pro tab's two calls, run natively on songs built in code: the tracks with their first
+"""The Guitar Pro tab's calls, run natively on songs built in code: the tracks with their first
 guesses, the questions and refusals by track, a list of changes that stays short, and a zip of the
-converter's own files with clean, numbered names (ADRs 0189 to 0191)."""
+converter's own files with clean, numbered names (ADRs 0189 to 0191), and for its other form, what
+plays a row in which tunings, and MIDI files as the converter's own `.gp`, asked about and refused
+by row, each file within the browser's limits."""
 
 import json
 import zipfile
@@ -11,12 +13,16 @@ from typing import Any
 import pytest
 
 from gp_files import bar, beat, drum, note, song, techniques_song, track
-from human_o_matic.guitarpro.gpif import SCORE, ZIP_TIME, Song, write_gp
-from human_o_matic.guitarpro.guitars import guitars
+from human_o_matic.guitarpro.from_midi import MAX_ROWS, Row, Strings, from_midi
+from human_o_matic.guitarpro.gpif import SCORE, ZIP_TIME, Song, read_gp, write_gp
+from human_o_matic.guitarpro.guitars import bass, guitars
 from human_o_matic.guitarpro.to_midi import Drums, to_midi
 from human_o_matic.maps.loader import find_kit
+from human_o_matic.midi.io import parse_midi
 from human_o_matic.web.guitar_pro import MAX_LISTED, MAX_RUNS, MAX_STEM, MAX_WHAT
-from human_o_matic.web.worker import Worker
+from human_o_matic.web.worker import MAX_BYTES, Worker
+from midi_files import build, off, on, signature
+from midi_files import track as midi_track
 from test_gp_file import score, zipped
 from test_service import Json
 from test_web_worker import ask, files_in
@@ -221,3 +227,239 @@ def test_a_file_that_isn_t_a_guitar_pro_song_is_refused_by_name(worker: Worker, 
     for data in (b"", b"MThd\x00\x00", zipped("<GPIF>")):
         reply = ask(worker, call, data, name=SONG, **args)
         assert reply["error"].startswith(f"{SONG}: ")
+
+
+# The other form: MIDI files to one `.gp`.
+
+KICK, SNARE, HAT = 36, 38, 42
+
+
+def midi_file(*notes: tuple[int, float, float], channel: int = 0, ppq: int = 480) -> bytes:
+    """A file of one track in 4/4: each note's pitch, and its start and end in quarter notes."""
+    items: list[tuple[int, int, Any]] = [(0, 0, signature(4, 4))]
+    for pitch, start, end in notes:
+        items.append((round(start * ppq), 2, on(pitch, 89, channel)))
+        items.append((round(end * ppq), 1, off(pitch, channel)))
+    items.sort(key=lambda item: item[:2])
+    return build(midi_track(*((tick, message) for tick, _, message in items)), ppq=ppq)
+
+
+DRUMS = midi_file(
+    *((KICK if at % 2 == 0 else SNARE, at, at + 0.1) for at in range(8)),
+    *((HAT, at / 2, at / 2 + 0.1) for at in range(16)),
+    channel=9,
+)
+LEAD = midi_file(*((52 + at, at, at + 1) for at in range(8)))
+LOW = midi_file(*((28 + at, at, at + 1) for at in range(8)))
+
+
+def row(name: str, data: bytes, track: str, instrument: str, **more: Any) -> dict[str, Any]:
+    return {"name": name, "size": len(data), "track": track, "instrument": instrument, **more}
+
+
+BAND = [
+    row("drums.mid", DRUMS, "Drums", "gm"),
+    row("lead.mid", LEAD, "Lead", "odin-iii", tuning="7str B Standard"),
+    row("low.mid", LOW, "Bass", "bass"),
+    row("keys.mid", LEAD, "Keys", "other"),
+]
+SENT = DRUMS + LEAD + LOW + LEAD
+
+
+def written(worker: Worker, rows: list[dict[str, Any]], data: bytes, bpm: float = 120) -> bytes:
+    args = {"bpm": bpm, "rows": rows, "download": True}
+    out = worker.handle(json.dumps({"call": "midi_to_gp", "args": args}), data)
+    assert isinstance(out, bytes), out
+    return out
+
+
+def test_a_row_is_played_by_a_guitar_or_the_bass_in_its_tunings_each_with_one_first(
+    worker: Worker,
+) -> None:
+    reply = ask(worker, "gp_instruments")
+
+    odin = guitars()["odin-iii"]
+    (guitar,) = reply["guitars"]
+    assert guitar == {"id": "odin-iii", "name": "Odin III", "tunings": [*odin.tunings]} | {
+        "standard": odin.standard
+    }
+    assert reply["bass"] == {"tunings": [*bass().tunings], "standard": "4str E Standard"}
+    assert odin.standard == "6str E Standard"
+    assert all(each.standard in each.tunings for each in (*guitars().values(), bass()))
+
+
+def test_the_gp_is_the_converter_s_own_and_the_same_each_time(worker: Worker) -> None:
+    reply = ask(worker, "midi_to_gp", SENT, bpm=120, rows=BAND)
+    data = written(worker, BAND, SENT)
+
+    odin = guitars()["odin-iii"]
+    made = from_midi(
+        [
+            Row(name="Drums", song=parse_midi(DRUMS), played=Drums(kit=find_kit("gm"))),
+            Row(
+                name="Lead",
+                song=parse_midi(LEAD),
+                played=Strings(tuning=odin.tunings["7str B Standard"], guitar=odin),
+            ),
+            Row(
+                name="Bass",
+                song=parse_midi(LOW),
+                played=Strings(tuning=bass().tunings["4str E Standard"]),
+            ),
+            Row(name="Keys", song=parse_midi(LEAD), played="other"),
+        ],
+        120,
+    )
+    assert (reply["tracks"], reply["decisions"], reply["refused"]) == (4, [], [])
+    assert made.song is not None
+    assert data == write_gp(made.song)
+    assert [each.name for each in read_gp(data)[0].tracks] == ["Drums", "Lead", "Bass", "Keys"]
+    assert data == written(worker, BAND, SENT)
+    assert files_in(worker) == []
+
+
+def test_the_song_s_time_signatures_and_tempos_are_given_by_the_bar_they_are_from(
+    worker: Worker,
+) -> None:
+    rows = [row("lead.mid", LEAD, "Lead", "other")]
+    changes = {"times": {"1": [3, 4], "9": [7, 8]}, "bpms": {"2": 90.5, "9": 60}}
+
+    reply = ask(worker, "midi_to_gp", LEAD, bpm=120, rows=rows, **changes)
+    args = {"bpm": 120, "rows": rows, **changes, "download": True}
+    data = worker.handle(json.dumps({"call": "midi_to_gp", "args": args}), LEAD)
+
+    assert isinstance(data, bytes)
+    song, _ = read_gp(data)
+    assert [each.time for each in song.master_bars] == [(4, 4), (3, 4), (3, 4)]
+    assert [(each.bar, each.bpm) for each in song.tempos] == [(0, 120), (2, 90.5)]
+    # Those from after the last bar are left out, and listed for the whole song.
+    assert reply["changes"] == [
+        {"row": None, "what": what, "bars": [[9, 1]], "more": 0}
+        for what in (
+            "A tempo after the song's last bar is left out",
+            "A time signature after the song's last bar is left out",
+        )
+    ]
+
+
+def test_rows_of_one_name_are_one_track(worker: Worker) -> None:
+    rows = [row("a.mid", LEAD, "Lead", "odin-iii"), row("b.mid", LOW, "Lead", "other")]
+
+    reply = ask(worker, "midi_to_gp", LEAD + LOW, bpm=120, rows=rows)
+    two = [rows[0], {**rows[0], "name": "c.mid"}]
+    alike = ask(worker, "midi_to_gp", LEAD + LEAD, bpm=120, rows=two)
+
+    assert reply == {"error": "the rows of Lead are played by different instruments or tunings"}
+    assert alike["tracks"] == 1
+
+
+def test_questions_and_refusals_come_by_row_and_hold_the_gp_back_until_answered(
+    worker: Worker,
+) -> None:
+    odd = midi_file((20, 0, 0.1), (KICK, 1, 1.1), channel=9)
+    loose = midi_file((SNARE, 0, 0.1), (SNARE, 0.3, 0.4), channel=9)
+    deep = midi_file((40, 0, 1))
+    rows = [
+        row("lead.mid", LEAD, "Lead", "odin-iii"),
+        row("odd.mid", odd, "Kit", "gm"),
+        row("loose.mid", loose, "Loose", "gm"),
+        row("deep.mid", deep, "Deep", "odin-iii"),
+    ]
+    data = LEAD + odd + loose + deep
+    args = {"bpm": 120, "rows": rows, "download": True}
+
+    asked = ask(worker, "midi_to_gp", data, bpm=120, rows=rows)
+    waiting = worker.handle(json.dumps({"call": "midi_to_gp", "args": args}), data)
+    rows[1] |= {"unmapped": {"20": "drop"}}
+    rows[2] |= {"grids": {"0,0": "16th"}}
+    rows[3] |= {"tuning": "8str Double Drop E"}
+    done = ask(worker, "midi_to_gp", data, bpm=120, rows=rows)
+
+    kinds = [(each["row"], [r["kind"] for r in each["requests"]]) for each in asked["decisions"]]
+    assert kinds == [(1, ["unmapped_notes"]), (2, ["ambiguous_bars"])]
+    (refused,) = asked["refused"]
+    assert refused["row"] == 3
+    assert refused["why"] == "a note in bar 1 is out of reach of every string of Deep"
+    assert asked["tracks"] == 0
+    assert isinstance(waiting, str)
+    assert json.loads(waiting)["decisions"] == asked["decisions"]
+    assert (done["decisions"], done["refused"], done["tracks"]) == ([], [], 4)
+    assert {"row": 1, "what": "Drum sound 20 is left out", "bars": [[0, 1]], "more": 0} in done[
+        "changes"
+    ]
+    assert written(worker, rows, data) == written(worker, rows, data)
+
+
+def test_each_file_keeps_the_browser_s_limits_and_is_named_when_it_can_t_be_read(
+    worker: Worker,
+) -> None:
+    big = DRUMS + bytes(MAX_BYTES)
+    for name, data, message in [
+        ("big.mid", big, "big.mid is 512 KB; the page reads MIDI files up to 512 KB"),
+        ("text.mid", b"hello", "text.mid isn't a MIDI file"),
+    ]:
+        rows = [row("lead.mid", LEAD, "Lead", "other"), row(name, data, "Two", "other")]
+        reply = ask(worker, "midi_to_gp", LEAD + data, bpm=120, rows=rows)
+        assert reply["error"].startswith(message)
+    assert files_in(worker) == []
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"size": len(LEAD) + 1}, "rows: their sizes don't add up to the files sent"),
+        ({"instrument": "nope"}, "row 1's instrument: no library 'nope'"),
+        ({"tuning": "12str"}, "row 1's tuning: Odin III has no tuning '12str'"),
+        ({"instrument": "bass", "tuning": "6str E Standard"}, "the bass has no tuning"),
+        ({"track": " "}, "row 1 has no track name"),
+        ({"name": ""}, "rows.0.name"),
+        ({"grids": {"0": "16th"}}, "rows.0.grids"),
+        ({"from_map": "gm"}, "Extra inputs"),
+    ],
+)
+def test_a_row_it_can_t_take_is_an_error(
+    worker: Worker, change: dict[str, Any], message: str
+) -> None:
+    rows = [{**row("lead.mid", LEAD, "Lead", "odin-iii"), **change}]
+    reply = ask(worker, "midi_to_gp", LEAD, bpm=120, rows=rows)
+    assert list(reply) == ["error"]
+    assert message in reply["error"]
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        ({"bpm": 120, "rows": []}, "rows: List should have at least 1 item"),
+        ({"bpm": 120, "rows": [row("a", b"", "A", "other")] * (MAX_ROWS + 1)}, "at most 32"),
+        ({"bpm": 2, "rows": [row("a", LEAD, "A", "other")]}, "the tempo is 2 BPM"),
+        ({"rows": [row("a", LEAD, "A", "other")]}, "bpm: Missing required argument"),
+        ({"times": {"1": [33, 4]}}, "bar 2's time signature, 33/4, isn't one Guitar Pro takes"),
+        ({"times": {"1": [4, 3]}}, "bar 2's time signature, 4/3, isn't one Guitar Pro takes"),
+        ({"times": {"1": [4]}}, "times.1.1: Field required"),
+        ({"times": {"one": [4, 4]}}, "times.one: Input should be a valid integer"),
+        ({"times": {"-1": [4, 4]}}, "a change from bar 0 is outside bars 1 to 10,000"),
+        (
+            {"times": {str(bar): [4, 4] for bar in range(65)}},
+            "times: Dictionary should have at most 64",
+        ),
+        ({"bpms": {"0": 90}}, "bar 1's tempo is the song's BPM"),
+        ({"bpms": {"1": 1001}}, "bar 2's tempo is 1001 BPM, outside 3.577 to 1000"),
+        ({"bpms": {"1": "fast"}}, "bpms.1: Input should be a valid number"),
+        ({"bpms": {"10000": 90}}, "a change from bar 10,001 is outside bars 1 to 10,000"),
+        (
+            {
+                "times": {str(bar): [4, 4] for bar in range(40)},
+                "bpms": {str(bar): 90 for bar in range(1, 26)},
+            },
+            "a song takes up to 64 time signature and tempo changes",
+        ),
+    ],
+)
+def test_a_song_it_can_t_take_is_an_error(
+    worker: Worker, args: dict[str, Any], message: str
+) -> None:
+    if "times" in args or "bpms" in args:
+        args = {"bpm": 120, "rows": [row("a", LEAD, "A", "other")], **args}
+    reply = ask(worker, "midi_to_gp", LEAD if args.get("rows") else b"", **args)
+    assert list(reply) == ["error"]
+    assert message in reply["error"]

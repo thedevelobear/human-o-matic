@@ -38,7 +38,7 @@ const call = (tool, state, more) => ({ type: `tool-${tool}`, toolCallId: "a", st
 /** What useAgent.ts holds, as far as a line of the conversation reads it. */
 const agentOf = ({ messages = [], settled, ...page } = {}) => ({
   messages,
-  page: { song: {}, maps: null, busy: false, ...page },
+  page: { song: {}, maps: null, busy: "", ...page },
   linesOf: () => ["Set B, bars 9 to 24: energy 0.95", "It starts the song over"],
   settledAs: () => settled,
 });
@@ -71,7 +71,7 @@ test("the user's lines are marked as theirs, and a read is one line, with the se
 });
 
 /** The whole chat, as `agent` has it: what is over the composer's field, and what is in its box. */
-function chat({ draft = "", busy = false, ...agent }) {
+function chat({ draft = "", busy = "", ...agent }) {
   const page = { engine: { phase: "ready", text: "" }, file: { name: "song.mid" }, song: { sections: [] }, asked: null, draft, busy };
   const html = draw(Conversation, { agent: { ...agentOf(page), proposed: [], replying: false, next: null, again: false, ...agent } });
   const [over, box] = html.slice(html.lastIndexOf('<div aria-live="polite"')).split(/<div[^>]* data-slot="input-group"[^>]*>/);
@@ -111,7 +111,7 @@ test("the button and the hint say what Enter does, whatever is typed", () => {
   assert.match(says({ next: null })[0], new RegExp(`${ENTER}$`));
   assert.match(chat({ messages, proposed, next: null }).box, /<button[^>]*type="submit"[^>]* disabled=""[^>]*>.*Apply<\/button>/);
   // Off too, but for what would be sent: with nothing proposed, or while a call runs, whatever is typed.
-  assert.deepEqual([says({ next: null, proposed: [] })[1], says({ next: null, busy: true, draft: "softer" })[1]], ["Send", "Send"]);
+  assert.deepEqual([says({ next: null, proposed: [] })[1], says({ next: null, busy: "reply", draft: "softer" })[1]], ["Send", "Send"]);
   // Once more, for lines that a change before them has changed, on the page and for a screen reader.
   const [again] = says({ next: "apply", again: true });
   assert.match(again, new RegExp(`The changes left now read differently, so check them. ${ENTER}$`));
@@ -125,6 +125,40 @@ test("what the file leaves open is asked once, in the agent's words, with its fo
 
   assert.match(html, /^<details><summary[^>]*>Answer in a form<\/summary>/);
   assert.equal(words(html), "Answer in a form What is the song's tempo in BPM? Send these answers");
+});
+
+test("each button of the chat shows its own work, and no other's, and a line says it to a screen reader", () => {
+  const messages = [{ id: "u", role: "user", parts: [{ type: "text", text: "go" }] }];
+  const working = (html) => [...html.matchAll(/<button[^>]*aria-busy="true"[^>]*>(.*?)<\/button>/gs)].map(([, inside]) => [words(inside), /animate-turn/.test(inside)]);
+  const boxOf = (agent) => working(chat({ messages, ...agent }).box);
+
+  assert.deepEqual(boxOf({}), []);
+  assert.deepEqual([boxOf({ replying: true }), boxOf({ busy: "reply" })], Array(2).fill([["Send", true]]));
+  assert.deepEqual(boxOf({ busy: "attach" }), [["Attach another file", true]]);
+  assert.deepEqual([boxOf({ busy: "answers" }), boxOf({ busy: "download" })], [[], []]);
+
+  const asked = { at: 1, forms: [], values: {} };
+  const form = (busy) => createElement(RequestsForm, { agent: agentOf({ wrong: "", busy }), asked, idle: !busy });
+  const drawnForm = (busy) => working(renderToStaticMarkup(createElement(MessageScrollerProvider, null, form(busy))));
+  assert.deepEqual([drawnForm(""), drawnForm("reply"), drawnForm("answers")], [[], [], [["Send these answers", true]]]);
+
+  const conversion = { changed: [], collisions: [], low_confidence: { read: {}, written: {} } };
+  const offer = call("offer_download", "output-available", { output: { offered: "humanized", to_kit: "gm/default", summary: { conversion, creative: null } } });
+  const line = (busy) => working(draw(CallLine, { call: offer, agent: agentOf({ song: { offered: "humanized" }, busy, messages: [{ role: "assistant", parts: [offer] }] }) }));
+  assert.deepEqual([line(""), line("reply"), line("download")], [[], [], [["Download the file", true]]]);
+
+  const page = { engine: { phase: "ready", text: "" }, file: null, song: { sections: [] }, asked: null, draft: "", busy: "reply" };
+  const whole = draw(Conversation, { agent: { ...agentOf(page), proposed: [], replying: false, next: null, again: false } });
+  assert.match(whole, /<p role="status" class="sr-only">Working on your file<\/p>/);
+});
+
+test("the chat's errors have the names they are scrolled to by", () => {
+  const page = { engine: { phase: "ready", text: "" }, file: null, song: { sections: [] }, asked: null, draft: "", problem: "No file." };
+  const whole = draw(Conversation, { agent: { ...agentOf(page), proposed: [], replying: false, next: null, again: false } });
+  const form = createElement(RequestsForm, { agent: agentOf({ wrong: "Too fast." }), asked: { at: 1, forms: [], values: {} }, idle: true });
+
+  assert.match(whole, /<p id="chat-problem" role="alert"[^>]*>No file\.<\/p>/);
+  assert.match(renderToStaticMarkup(createElement(MessageScrollerProvider, null, form)), /<p id="chat-wrong" role="alert"[^>]*>Too fast\.<\/p>/);
 });
 
 test("a new file has one line, with what to listen for and its button, until a call changes it", () => {

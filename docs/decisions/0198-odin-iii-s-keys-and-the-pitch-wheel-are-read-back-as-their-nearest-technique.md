@@ -1,6 +1,6 @@
 # 0198. Odin III's keys and the pitch wheel are read back as their nearest technique
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 
 What each key below Odin III's lowest note reads back as is data, `read` in `data/guitars/odin-iii.toml`, as section 4 of the Guitar Pro plan gives it, with these choices of this app's:

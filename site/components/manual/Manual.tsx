@@ -8,12 +8,17 @@ import { barsLabel, changeLines, conversionLines, creativeLines, remapLines } fr
 import type { Option, Section } from "../../lib/types";
 import { Mascot } from "../Mascot";
 import { Brand, CARD, HEADING, MAIN, SECONDARY } from "../Page";
+import { WorkButton } from "../WorkButton";
+import { Fields } from "./Fields";
 import { Modal, QUIET } from "./Modal";
 import { Requests } from "./Requests";
 import { RoundCard } from "./RoundCard";
-import { Next, STEP_ICONS, Sparkle, Star, TAB_ICONS, Trash } from "./icons";
+import { Next, STEP_ICONS, Sparkle, Spinner, Star, TAB_ICONS, Trash } from "./icons";
 import {
+  DRUMS,
   type Drawn,
+  type GpChange,
+  type GpForm,
   type KitsTab,
   type Page,
   SKIP,
@@ -33,21 +38,38 @@ const TAB_NAMES: Record<TabName, string> = {
   guitarpro: "Guitar Pro",
 };
 const SMALL = "retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold";
+/** The Guitar Pro tab's switch between its two forms. */
+const GP_FORMS = {
+  type: "segments",
+  name: "direction",
+  label: "Convert",
+  options: [
+    { value: "toMidi", label: "Guitar Pro → MIDI" },
+    { value: "toGp", label: "MIDI → Guitar Pro" },
+  ],
+};
+/** The most rows the form takes (section 7 of the Guitar Pro plan). */
+const MAX_ROWS = 32;
+const MAX_CHANGES = 64;
+/** What is wrong with a field, under it, its margin keeping the field in view with it (ADR 0210). */
+const MARK = "font-bold text-sm text-[#B91C3C] scroll-mt-28 scroll-mb-4";
 const TITLE = "font-display font-bold text-xl mt-6 mb-2";
 
 /** The manual mode: the steps from choosing a file to the download, Remap and Guitar Pro (ADRs 0097,
  * 0131 and 0189), over the engine in a Web Worker. It shows what useManual.ts holds, and sends nothing itself. */
 export function Manual() {
   const manual = useManual();
-  const { page, dialogs } = manual;
-  const { engine, file, tab, step, sections, rounds, summary, remap, gp } = page;
+  const { page, dialogs, works } = manual;
+  const { engine, file, tab, step, sections, rounds, summary, remap, gp, toGp } = page;
   const ready = engine.phase === "ready";
   const kitsLoaded = page.kits.from.length > 0;
+  /** Whether the button that leaves the shown step for `to` works, or that step is still being drawn. */
+  const leaves = (to: string) => works(to) || works(`enter-${step}`);
   const song = file && (page.bars ? `${file.name} (${count(page.bars, "bar")})` : file.name);
   // The files the page holds, the MIDI file's and the Guitar Pro tab's, as the dialogs name them.
-  const held = [song, gp.file?.name].filter(Boolean);
+  const held = [...new Set([song, gp.file?.name, ...toGp.rows.map((row) => row.file?.name)].filter(Boolean))];
   const [files, them] = held.length > 1 ? ["files", "them"] : ["file", "it"];
-  const yours = `your ${files}, ${held.join(" and ")}, and everything made from ${them}`;
+  const yours = `your ${files}, ${listed(held as string[])}, and everything made from ${them}`;
   const more = page.cameUp.length > 0 ? cameUp(page.cameUp) : null;
 
   const changeTab = (event: KeyboardEvent) => {
@@ -160,17 +182,18 @@ export function Manual() {
               <ol id="steps" className="flex flex-wrap items-center gap-2">
                 {STEPS.map((name, index) => (
                   <li key={name}>
-                    <button
+                    <WorkButton
                       type="button"
                       data-step={name}
                       className="step retro-btn bg-cream hover:bg-white text-ink font-semibold text-xs sm:text-sm px-3 py-1.5 rounded-xl flex items-center gap-1.5"
                       disabled={index > STEPS.indexOf(page.reached)}
                       aria-current={name === step ? "step" : undefined}
-                      onClick={() => manual.moveOn(false, () => manual.go(name))}
+                      working={works(`go-${name}`) || works(`enter-${name}`)}
+                      onClick={() => manual.moveOn(`go-${name}`, false, () => manual.go(name))}
                     >
                       {STEP_ICONS[name]}
                       {`${index + 1} ${capital(name)}`}
-                    </button>
+                    </WorkButton>
                   </li>
                 ))}
               </ol>
@@ -181,7 +204,11 @@ export function Manual() {
             <p id="status" role="status" className="font-mono text-sm text-ink/75 empty:hidden mb-3">
               <Fragment key={page.status.at}>{page.status.text}</Fragment>
             </p>
-            <p id="problem" role="alert" className="font-bold text-[#B91C3C] empty:hidden mb-3">
+            {/* That a button works, for a screen reader, which its drawing isn't read by (ADR 0209). */}
+            <p id="working" role="status" className="sr-only">
+              {Object.keys(page.working).some(works) && "Working"}
+            </p>
+            <p id="problem" role="alert" className="font-bold text-[#B91C3C] empty:hidden mb-3 scroll-my-4">
               <Fragment key={page.problem.at}>{page.problem.text}</Fragment>
             </p>
 
@@ -191,15 +218,17 @@ export function Manual() {
                 title="Choose a file"
                 step={step}
                 cta={
-                  <button
+                  <WorkButton
                     type="button"
                     id="to-kits"
+                    working={leaves("go-kits")}
+                    icon={<Next />}
                     className={`next ${MAIN}`}
                     disabled={!file}
-                    onClick={() => manual.moveOn(false, () => manual.go("kits"))}
+                    onClick={() => manual.moveOn("go-kits", false, () => manual.go("kits"))}
                   >
-                    Next: Kits <Next />
-                  </button>
+                    Next: Kits
+                  </WorkButton>
                 }
               >
                 <p id="deleted" role="status" className="font-mono text-sm mb-3 empty:hidden">
@@ -226,18 +255,19 @@ export function Manual() {
                 title="Kits"
                 step={step}
                 cta={
-                  <button id="open" form="kits-form" className={`next ${MAIN}`} disabled={page.opening || !kitsLoaded}>
-                    Open the song <Next />
-                  </button>
+                  <WorkButton
+                    id="open"
+                    working={works("open")}
+                    icon={<Next />}
+                    form="kits-form"
+                    className={`next ${MAIN}`}
+                    disabled={!kitsLoaded}
+                  >
+                    Open the song
+                  </WorkButton>
                 }
               >
-                <form
-                  id="kits-form"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    manual.openSong();
-                  }}
-                >
+                <form id="kits-form" onSubmit={manual.openSong}>
                   <KitPickers ids={["from-map", "to-map"]} tab="reperform" manual={manual} />
                   <p className="font-mono text-xs text-ink/75 mb-4">Changing a kit opens the song again.</p>
                 </form>
@@ -248,9 +278,14 @@ export function Manual() {
                 title="Check"
                 step={step}
                 cta={
-                  <button form="check-form" className={`next ${MAIN}`}>
-                    Confirm <Next />
-                  </button>
+                  <WorkButton
+                    form="check-form"
+                    className={`next ${MAIN}`}
+                    working={leaves("confirm")}
+                    icon={<Next />}
+                  >
+                    Confirm
+                  </WorkButton>
                 }
               >
                 <p id="opened-facts" className="font-mono text-sm font-bold mb-2">
@@ -271,7 +306,7 @@ export function Manual() {
                         asked={page.check}
                         prefix="request"
                         onChange={manual.answerCheck}
-                        onKits={() => manual.moveOn(false, () => manual.go("kits"))}
+                        onKits={() => manual.moveOn("go-kits", false, () => manual.go("kits"))}
                       />
                     )}
                     {page.check?.forms.length === 0 && <p>Nothing else to check: confirm the sections to go on.</p>}
@@ -285,14 +320,16 @@ export function Manual() {
                 step={step}
                 sparkles
                 cta={
-                  <button
+                  <WorkButton
                     type="button"
                     id="to-sections"
+                    working={leaves("go-sections")}
+                    icon={<Next />}
                     className={`next ${MAIN}`}
-                    onClick={() => manual.moveOn(true, () => manual.go("sections"))}
+                    onClick={() => manual.moveOn("go-sections", true, () => manual.go("sections"))}
                   >
-                    Next: Sections <Next />
-                  </button>
+                    Next: Sections
+                  </WorkButton>
                 }
               >
                 <div id="song-round" className="round">
@@ -306,23 +343,27 @@ export function Manual() {
                 step={step}
                 cta={
                   <>
-                    <button
+                    <WorkButton
                       type="button"
                       id="next-group"
+                      working={works("next-group")}
+                      icon={<Next />}
                       className={`secondary ${SECONDARY}`}
                       disabled={!sections || isLastGroup(page)}
-                      onClick={() => manual.moveOn(true, manual.nextGroup)}
+                      onClick={() => manual.moveOn("next-group", true, manual.nextGroup)}
                     >
-                      Next group <Next />
-                    </button>
-                    <button
+                      Next group
+                    </WorkButton>
+                    <WorkButton
                       type="button"
                       id="to-review"
+                      working={leaves("go-review")}
+                      icon={<Next />}
                       className={`next ${MAIN}`}
-                      onClick={() => manual.moveOn(true, () => manual.go("review"))}
+                      onClick={() => manual.moveOn("go-review", true, () => manual.go("review"))}
                     >
-                      Next: Review <Next />
-                    </button>
+                      Next: Review
+                    </WorkButton>
                   </>
                 }
               >
@@ -334,19 +375,21 @@ export function Manual() {
                 title="Review"
                 step={step}
                 cta={
-                  <button
+                  <WorkButton
                     type="button"
                     id="to-download"
+                    working={leaves("go-download")}
+                    icon={<Next />}
                     className={`next ${MAIN}`}
-                    onClick={() => manual.moveOn(false, () => manual.go("download"))}
+                    onClick={() => manual.moveOn("go-download", false, () => manual.go("download"))}
                   >
-                    Next: Download <Next />
-                  </button>
+                    Next: Download
+                  </WorkButton>
                 }
               >
                 <h3 className="font-display font-bold text-xl mb-2">Your answers</h3>
                 <ol id="answers" className="answered">
-                  {summary && <Answers page={page} onChange={manual.changeAnswers} />}
+                  {summary && <Answers page={page} works={works} onChange={manual.changeAnswers} />}
                 </ol>
                 <h3 className={TITLE}>Each section</h3>
                 <ol id="said" className="list-decimal pl-6 space-y-1">
@@ -370,9 +413,15 @@ export function Manual() {
                 title="Download"
                 step={step}
                 cta={
-                  <button type="button" id="get" className={`next ${MAIN}`} onClick={manual.download}>
+                  <WorkButton
+                    type="button"
+                    id="get"
+                    working={works("get")}
+                    className={`next ${MAIN}`}
+                    onClick={manual.download}
+                  >
                     Download the file
-                  </button>
+                  </WorkButton>
                 }
               >
                 <p id="saved" role="status" className="font-mono text-sm mt-3 empty:hidden">
@@ -428,24 +477,27 @@ export function Manual() {
                 </div>
               </div>
               <div className="cta">
-                <button
+                <WorkButton
                   id="remap-run"
+                  working={works("remap-run")}
+                  icon={<Next />}
                   form="remap-form"
                   className={`next ${MAIN}`}
                   disabled={!file || !kitsLoaded}
                   hidden={remap.done}
                 >
-                  Remap <Next />
-                </button>
-                <button
+                  Remap
+                </WorkButton>
+                <WorkButton
                   type="button"
                   id="remap-get"
+                  working={works("remap-get")}
                   className={`next ${MAIN}`}
                   hidden={!remap.done}
                   onClick={manual.downloadRemap}
                 >
                   Download the file
-                </button>
+                </WorkButton>
               </div>
             </section>
 
@@ -606,6 +658,7 @@ function StepCard(props: {
 const FILES = {
   midi: { label: "A drum MIDI file, .mid or .midi, up to 512 KB", accept: ".mid,.midi" },
   score: { label: "A Guitar Pro file, .gp, up to 2 MB", accept: ".gp" },
+  clip: { label: "Its MIDI file, .mid or .midi, up to 512 KB", accept: ".mid,.midi" },
 };
 
 /** A tab's file picker, which another's of the same `kind` lets go of its file for, and the file
@@ -615,8 +668,12 @@ function FilePicker(props: {
   kind?: keyof typeof FILES;
   name?: string;
   choose: ReturnType<typeof useManual>["choose"];
+  /** Whether the engine reads the file chosen. Another can still be chosen in its place. */
+  working?: boolean;
+  /** Why it can't be left as it is. */
+  problem?: string;
 }) {
-  const { prefix, kind = "midi", name, choose } = props;
+  const { prefix, kind = "midi", name, choose, working, problem } = props;
   const { label, accept } = FILES[kind];
   const drop = (event: DragEvent) => {
     event.preventDefault();
@@ -637,13 +694,21 @@ function FilePicker(props: {
           id={`${prefix}${kind}`}
           type="file"
           accept={accept}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem && `${prefix}${kind}-problem`}
           className="max-w-full font-mono text-sm rounded-xl file:mr-3 file:rounded-xl file:px-3 file:py-1.5 file:font-bold file:text-ink"
           onChange={({ currentTarget }) => choose(currentTarget.files?.[0], currentTarget)}
         />
         <p className="font-mono text-xs text-ink/75 mt-2">Or drop it here.</p>
+        {problem && (
+          <p id={`${prefix}${kind}-problem`} className={MARK}>
+            {problem}
+          </p>
+        )}
       </div>
       <p id={`${prefix}chosen`} className="font-mono text-sm mb-4 empty:hidden">
         {name && `Chosen: ${name}`}
+        {working && <Spinner className="ml-2" />}
       </p>
     </>
   );
@@ -678,9 +743,33 @@ function KitPickers(props: { ids: [string, string]; tab: KitsTab; manual: Return
   );
 }
 
-/** The Guitar Pro tab: the song's tracks, each with what plays it, and once it is converted, what was
- * changed and the zip. */
+/** The Guitar Pro tab: a switch between its two forms, each keeping what it holds while the other is
+ * shown. */
 export function GuitarPro({ manual }: { manual: ReturnType<typeof useManual> }) {
+  const { gpForm } = manual.page;
+  return (
+    <>
+      <div className="mb-4">
+        <Fields
+          fields={[GP_FORMS]}
+          prefix="gp"
+          values={{ direction: gpForm }}
+          onChange={(_, form) => manual.showGpForm(form as GpForm)}
+        />
+      </div>
+      <div id="to-midi" hidden={gpForm !== "toMidi"}>
+        <ToMidi manual={manual} />
+      </div>
+      <div id="to-gp" hidden={gpForm !== "toGp"}>
+        <ToGp manual={manual} />
+      </div>
+    </>
+  );
+}
+
+/** The song's tracks, each with what plays it, and once it is converted, what was changed and the zip. */
+function ToMidi({ manual }: { manual: ReturnType<typeof useManual> }) {
+  const { works } = manual;
   const { gp, kits } = manual.page;
   // By number, as Guitar Pro lists them, since two tracks can have one name.
   const names = gp.tracks.map(({ name }, at) => `${at + 1}. ${name || "No name"}`);
@@ -695,7 +784,7 @@ export function GuitarPro({ manual }: { manual: ReturnType<typeof useManual> }) 
           file starts at bar 1 and has the song&apos;s tempo and time signatures. Your file stays in your browser.
         </p>
         <form id="gp-form" onSubmit={manual.convertGp}>
-          <FilePicker prefix="gp-" kind="score" name={gp.file?.name} choose={manual.chooseGp} />
+          <FilePicker prefix="gp-" kind="score" name={gp.file?.name} choose={manual.chooseGp} working={works("gp-score")} />
           {gp.tracks.length > 0 && <h3 className={TITLE}>What plays each track?</h3>}
           <div id="gp-tracks">
             {gp.tracks.map(({ drums }, at) => {
@@ -722,7 +811,7 @@ export function GuitarPro({ manual }: { manual: ReturnType<typeof useManual> }) 
                     ))}
                   </select>
                   {refused && (
-                    <p id={`${id}-refused`} className="font-bold text-sm text-[#B91C3C]">
+                    <p id={`${id}-refused`} className={MARK}>
                       {refused}
                     </p>
                   )}
@@ -760,24 +849,296 @@ export function GuitarPro({ manual }: { manual: ReturnType<typeof useManual> }) 
         </div>
       </div>
       <div className="cta">
-        <button
+        <WorkButton
           id="gp-run"
+          working={works("gp-run")}
+          icon={<Next />}
           form="gp-form"
           className={`next ${MAIN}`}
           disabled={kits.to.length === 0 || gp.choices.every((choice) => choice === SKIP)}
           hidden={gp.made !== null}
         >
-          Convert <Next />
-        </button>
-        <button
+          Convert
+        </WorkButton>
+        <WorkButton
           type="button"
           id="gp-get"
+          working={works("gp-get")}
           className={`next ${MAIN}`}
           hidden={gp.made === null}
           onClick={manual.downloadGp}
         >
           Download the zip
-        </button>
+        </WorkButton>
+      </div>
+    </>
+  );
+}
+
+/** MIDI files, a row each, with the track each goes in and what played it, the requests and refusals
+ * under their rows, and once they are converted, what was changed and the .gp (ADR 0194). */
+function ToGp({ manual }: { manual: ReturnType<typeof useManual> }) {
+  const { works } = manual;
+  const { toGp, kits, instruments } = manual.page;
+  const names = toGp.rows.map(({ track }, at) => `${at + 1}. ${track || "No name"}`);
+  const guitars: { id: string; name: string; tunings: string[] }[] = instruments?.guitars ?? [];
+  const types = [
+    { value: DRUMS, label: "A drum kit" },
+    ...guitars.map(({ id, name }) => ({ value: id, label: name })),
+    { value: "bass", label: "Bass" },
+    { value: "other", label: "Other" },
+  ];
+  return (
+    <>
+      <div className={CARD}>
+        <h2 id="to-gp-title" tabIndex={-1} className={`${HEADING} mb-4`}>
+          MIDI to Guitar Pro
+        </h2>
+        <p className="mb-4">
+          Turn MIDI files, one for each instrument, into one Guitar Pro song, with note lengths, strings and playing
+          techniques written as notation. Export each file from your DAW as one clip that covers the song from bar 1.
+          Rows with the same track name become one track. A clip doesn&apos;t carry the song&apos;s changes of time
+          signature or tempo, so add each from the bar it starts on, as your DAW&apos;s ruler numbers it. Your files
+          stay in your browser.
+        </p>
+        <form id="to-gp-form" onSubmit={manual.convertToGp}>
+          <div className="field">
+            <label htmlFor="to-gp-bpm">The song&apos;s tempo, in BPM</label>
+            <input
+              id="to-gp-bpm"
+              type="number"
+              required
+              min={3.577}
+              max={1000}
+              step="any"
+              value={toGp.bpm}
+              onChange={(event) => manual.setBpm(event.target.value)}
+            />
+          </div>
+          <div id="to-gp-song-changes">
+            {toGp.changes.map((change, at) => {
+              const id = `to-gp-change-${change.key}`;
+              const marked = (field: string) =>
+                change.problem?.field === field
+                  ? ({ "aria-invalid": true, "aria-describedby": `${id}-problem` } as const)
+                  : {};
+              const time = change.kind === "time";
+              return (
+                <fieldset key={change.key} id={id}>
+                  <legend>{`Change ${at + 1}`}</legend>
+                  <div className="field">
+                    <label htmlFor={`${id}-bar`}>From bar</label>
+                    <input
+                      id={`${id}-bar`}
+                      type="number"
+                      required
+                      min={1}
+                      max={10000}
+                      step={1}
+                      value={change.bar}
+                      {...marked("bar")}
+                      onChange={(event) => manual.changeChange(change.key, { bar: event.target.value })}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${id}-kind`}>What changes?</label>
+                    <select
+                      id={`${id}-kind`}
+                      value={change.kind}
+                      onChange={(event) =>
+                        manual.changeChange(change.key, { kind: event.target.value as GpChange["kind"] })
+                      }
+                    >
+                      <option value="time">The time signature</option>
+                      <option value="tempo">The tempo</option>
+                    </select>
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${id}-value`}>{time ? "Time signature, such as 5/4" : "Tempo, in BPM"}</label>
+                    <input
+                      id={`${id}-value`}
+                      type={time ? "text" : "number"}
+                      required
+                      {...(!time && { min: 3.577, max: 1000, step: "any" })}
+                      value={change.value}
+                      {...marked("value")}
+                      onChange={(event) => manual.changeChange(change.key, { value: event.target.value })}
+                    />
+                  </div>
+                  {change.problem && (
+                    // Its margin keeps the change's first field in view with it.
+                    <p id={`${id}-problem`} className="font-bold text-sm text-[#B91C3C] scroll-mt-72 scroll-mb-4">
+                      {change.problem.text}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    id={`${id}-remove`}
+                    className={SMALL}
+                    onClick={() => manual.removeChange(change.key)}
+                  >
+                    Remove this change
+                  </button>
+                </fieldset>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            id="to-gp-add-change"
+            className={SMALL}
+            disabled={toGp.changes.length >= MAX_CHANGES}
+            onClick={manual.addChange}
+          >
+            + Add a change
+          </button>
+          <div id="to-gp-rows">
+            {toGp.rows.map((row, at) => {
+              const id = `to-gp-${row.key}`;
+              const strung = row.type === "bass" ? instruments?.bass : guitars.find(({ id }) => id === row.type);
+              return (
+                // The design's card for each row, its legend the row's number and track.
+                <fieldset key={row.key} id={`${id}-row`}>
+                  <legend>{names[at]}</legend>
+                  <FilePicker
+                    prefix={`${id}-`}
+                    kind="clip"
+                    name={row.file?.name}
+                    problem={row.missing ? "Choose this row's MIDI file." : undefined}
+                    choose={(chosen) => manual.chooseRowFile(row.key, chosen)}
+                  />
+                  <div className="field">
+                    <label htmlFor={`${id}-track`}>Track name</label>
+                    <input
+                      id={`${id}-track`}
+                      type="text"
+                      required
+                      value={row.track}
+                      onChange={(event) => manual.nameRow(row.key, event.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor={`${id}-type`}>What played it?</label>
+                    <select
+                      id={`${id}-type`}
+                      required
+                      value={row.type}
+                      // Where an Other row's refusal is marked, as it has no tuning.
+                      aria-invalid={row.refused && !strung ? true : undefined}
+                      aria-describedby={row.refused && !strung ? `${id}-refused` : undefined}
+                      onChange={(event) => manual.chooseRowType(row.key, event.target.value)}
+                    >
+                      {!row.type && <option value="">Choose what played it</option>}
+                      {types.map(({ value, label }) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {row.type === DRUMS && (
+                    <div className="field">
+                      <label htmlFor={`${id}-kit`}>Which drum kit was it made for?</label>
+                      <select
+                        id={`${id}-kit`}
+                        required
+                        value={row.kit}
+                        onChange={(event) => manual.chooseRowKit(row.key, event.target.value)}
+                      >
+                        {!row.kit && <option value="">Choose a drum kit</option>}
+                        {kits.from.map(({ value, label }) => (
+                          <option key={value} value={value}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {strung && (
+                    <div className="field">
+                      <label htmlFor={`${id}-tuning`}>Tuning</label>
+                      <select
+                        id={`${id}-tuning`}
+                        value={row.tuning}
+                        aria-invalid={row.refused ? true : undefined}
+                        aria-describedby={row.refused ? `${id}-refused` : undefined}
+                        onChange={(event) => manual.chooseTuning(row.key, event.target.value)}
+                      >
+                        {strung.tunings.map((tuning: string) => (
+                          <option key={tuning} value={tuning}>
+                            {tuning}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  {row.refused && (
+                    <p id={`${id}-refused`} className={MARK}>
+                      {row.refused}
+                    </p>
+                  )}
+                  {row.asked && (
+                    <Requests
+                      asked={row.asked}
+                      prefix={`${id}-request`}
+                      onChange={(name, value) => manual.answerRow(row.key, name, value)}
+                      onKits={() => document.getElementById(`${id}-kit`)?.focus()}
+                    />
+                  )}
+                  <button type="button" id={`${id}-remove`} className={SMALL} onClick={() => manual.removeRow(row.key)}>
+                    Remove this row
+                  </button>
+                </fieldset>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            id="to-gp-add"
+            className={`secondary ${SECONDARY} mt-6`}
+            disabled={toGp.rows.length >= MAX_ROWS}
+            onClick={manual.addRow}
+          >
+            + Add instrument
+          </button>
+        </form>
+        <div id="to-gp-done" hidden={!toGp.made}>
+          <h3 className={TITLE}>What was changed or left out</h3>
+          <ul id="to-gp-changes" className="list-disc pl-6 space-y-1">
+            {toGp.made && <Lines lines={changeLines(toGp.made, names)} />}
+          </ul>
+          <p id="to-gp-listen" className="mt-3">
+            The download is one Guitar Pro file, with a track for each track name. Open it in Guitar Pro 7 or later.
+          </p>
+          <p id="to-gp-saved" role="status" className="font-mono text-sm mt-3 empty:hidden">
+            {toGp.saved}
+          </p>
+        </div>
+      </div>
+      <div className="cta">
+        <WorkButton
+          id="to-gp-run"
+          working={works("to-gp-run")}
+          icon={<Next />}
+          form="to-gp-form"
+          className={`next ${MAIN}`}
+          // Enter in a field clicks it too, and the click comes before the fields are checked.
+          onClick={manual.settleNames}
+          disabled={kits.from.length === 0 || toGp.rows.length === 0}
+          hidden={toGp.made !== null}
+        >
+          Convert
+        </WorkButton>
+        <WorkButton
+          type="button"
+          id="to-gp-get"
+          working={works("to-gp-get")}
+          className={`next ${MAIN}`}
+          hidden={toGp.made === null}
+          onClick={manual.downloadToGp}
+        >
+          Download the .gp
+        </WorkButton>
       </div>
     </>
   );
@@ -810,7 +1171,7 @@ function isLastGroup({ sections, selected }: Page): boolean {
 
 /** The section strip, the selected section's edits, and its group's round. */
 function Sections({ manual }: { manual: ReturnType<typeof useManual> }) {
-  const { page } = manual;
+  const { page, works } = manual;
   const sections: Section[] = page.sections.sections;
   const index = sections.findIndex(({ start }) => start === page.selected);
   const section = sections[index];
@@ -826,17 +1187,20 @@ function Sections({ manual }: { manual: ReturnType<typeof useManual> }) {
       <ol id="section-strip" className="strip">
         {sections.map((each) => (
           <li key={each.start}>
-            <button
+            <WorkButton
               type="button"
               className="retro-btn btn"
+              working={works(`pick-${each.start}`)}
               aria-pressed={each.start === page.selected}
               data-start={each.start}
               onClick={() =>
-                manual.moveOn(false, () => manual.pick(each.start, `#section-strip [data-start="${each.start}"]`))
+                manual.moveOn(`pick-${each.start}`, false, () =>
+                  manual.pick(each.start, `#section-strip [data-start="${each.start}"]`),
+                )
               }
             >
               {stripLabel(each)}
-            </button>
+            </WorkButton>
           </li>
         ))}
       </ol>
@@ -850,47 +1214,61 @@ function Sections({ manual }: { manual: ReturnType<typeof useManual> }) {
           <form id="split-form" className="edit" onSubmit={(event) => manual.edit("split", event)}>
             <label htmlFor="split-at">Split it at bar</label>
             <input id="split-at" name="at" type="number" className="bar" required {...split} />
-            <button className="retro-btn btn" disabled={split.disabled}>
+            <WorkButton working={works("split")} className="retro-btn btn" disabled={split.disabled}>
               Split
-            </button>
+            </WorkButton>
           </form>
           <form id="merge-form" className="edit" onSubmit={(event) => manual.edit("merge", event)}>
             <span className="edit-label">Merge it into the section before</span>
-            <button id="merge" className="retro-btn btn" disabled={index === 0}>
+            <WorkButton working={works("merge")} id="merge" className="retro-btn btn" disabled={index === 0}>
               Merge
-            </button>
+            </WorkButton>
           </form>
           <form id="move-form" className="edit" onSubmit={(event) => manual.edit("move", event)}>
             <label htmlFor="move-to">Move its start to bar</label>
             <input id="move-to" name="to" type="number" className="bar" required {...move} />
-            <button id="move" className="retro-btn btn" disabled={move.disabled}>
+            <WorkButton working={works("move")} id="move" className="retro-btn btn" disabled={move.disabled}>
               Move
-            </button>
+            </WorkButton>
           </form>
           <form id="rename-form" className="edit" onSubmit={(event) => manual.edit("rename", event)}>
             <label htmlFor="rename-name">Name</label>
             <input id="rename-name" name="name" className="name" defaultValue={section.name} />
             <label htmlFor="rename-group">Repeat group</label>
             <input id="rename-group" name="group" className="bar" required defaultValue={section.group} />
-            <button className="retro-btn btn">Rename</button>
+            <WorkButton working={works("rename")} className="retro-btn btn">
+              Rename
+            </WorkButton>
           </form>
           <p className="edit">
             <span className="edit-label">Take of this section</span>
             <output id="take" className="readout">
               {section.take}
             </output>
-            <button type="button" id="another-take" className="retro-btn btn" onClick={manual.anotherTake}>
+            <WorkButton
+              type="button"
+              id="another-take"
+              working={works("another-take")}
+              className="retro-btn btn"
+              onClick={manual.anotherTake}
+            >
               Another take
-            </button>
+            </WorkButton>
           </p>
           <p className="edit">
             <span className="edit-label">Seed of the song</span>
             <output id="seed" className="readout">
               {page.seed}
             </output>
-            <button type="button" id="song-take" className="retro-btn btn" onClick={manual.songTake}>
+            <WorkButton
+              type="button"
+              id="song-take"
+              working={works("song-take")}
+              className="retro-btn btn"
+              onClick={manual.songTake}
+            >
               New take of the song
-            </button>
+            </WorkButton>
           </p>
         </div>
       </details>
@@ -910,7 +1288,8 @@ function Sections({ manual }: { manual: ReturnType<typeof useManual> }) {
 
 /** Each round's answers as applied, in words, with a way back to change them, and each group with
  * questions not asked yet. */
-function Answers({ page, onChange }: { page: Page; onChange: (key: string) => void }) {
+function Answers(props: { page: Page; works: (button: string) => boolean; onChange: (key: string) => void }) {
+  const { page, works, onChange } = props;
   const { sections, presets, defaults, rounds } = page;
   const asks = (group: string) => groupTabs(sections, group, presets, defaults).length > 0;
   return ["song", ...groupsOf(sections.sections).filter(asks)].map((key) => {
@@ -925,9 +1304,15 @@ function Answers({ page, onChange }: { page: Page; onChange: (key: string) => vo
             <Lines lines={lines} />
           </ul>
         )}
-        <button type="button" className="retro-btn btn" data-round={key} onClick={() => onChange(key)}>
+        <WorkButton
+          type="button"
+          className="retro-btn btn"
+          data-round={key}
+          working={works(`answers-${key}`)}
+          onClick={() => onChange(key)}
+        >
           {lines ? `Change ${whose} answers` : `Answer ${whose} questions`}
-        </button>
+        </WorkButton>
       </li>
     );
   });
@@ -947,6 +1332,11 @@ function Applied({ page }: { page: Page }) {
       </ul>
     </li>
   ));
+}
+
+/** Names as words: "a", "a and b", or "a, b and c". */
+function listed(names: string[]): string {
+  return names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names.join("");
 }
 
 function Lines({ lines }: { lines: string[] }) {

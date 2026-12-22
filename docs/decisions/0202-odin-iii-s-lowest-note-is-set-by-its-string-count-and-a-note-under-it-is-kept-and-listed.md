@@ -1,6 +1,6 @@
 # 0202. Odin III's lowest note is set by its string count, and a note under it is kept and listed
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-18
 
 Odin III sounds nothing under note 46 with six strings, 41 with seven and 36 with eight, whatever the tuning, as its window showed on 2026-12-18. So no six-string tuning plays 40. These are `lowest_played` in `data/guitars/odin-iii.toml`.

@@ -1,6 +1,6 @@
 // The engine under Pyodide in Node: the calls of flow.json on the build's test song give
 // the download whose SHA-256 the flow holds, as they do natively, its remap's calls the file
-// the remap tool writes, and the Guitar Pro tab's calls their zips (ADRs 0100, 0112, 0131 and 0190), and the
+// the remap tool writes, and the Guitar Pro tab's calls their zips and its .gp of MIDI rows (ADRs 0100, 0112, 0131 and 0190), and the
 // page's forms and the chat's tools make calls the engine takes. It loads what `uv run python tools/build_site.py build`
 // wrote into site/public/engine/, so the build runs first.
 
@@ -47,15 +47,18 @@ async function engine() {
 }
 
 /** The SHA-256 of the file `calls` download from the test song, or from `url`, each other reply
- * checked for an error: the song's bytes go with each call that takes a file, and `$session` is the
- * session the first opened. */
+ * checked for an error: the song's bytes go with each call that takes a file, once for each row of a
+ * `midi_to_gp`, whose `$size` is the song's, and `$session` is the session the first opened. */
 async function downloaded(call, calls, url = new URL(flow.song, song)) {
   const data = new Uint8Array(await readFile(fileURLToPath(url)));
   let session = null;
   let digest = null;
   for (const { call: name, args } of calls) {
-    const given = JSON.parse(JSON.stringify(args).replaceAll('"$session"', JSON.stringify(session)));
-    const out = call({ call: name, args: given }, WITH_A_FILE.includes(name) ? data : undefined);
+    const text = JSON.stringify(args).replaceAll('"$session"', JSON.stringify(session));
+    const given = JSON.parse(text.replaceAll('"$size"', String(data.length)));
+    const rows = given.rows?.length;
+    const sent = rows ? new Uint8Array(Array(rows).fill([...data]).flat()) : WITH_A_FILE.includes(name) ? data : undefined;
+    const out = call({ call: name, args: given }, sent);
     if (out instanceof Uint8Array) {
       digest = createHash("sha256").update(out).digest("hex");
       continue;
@@ -91,6 +94,12 @@ test("the Guitar Pro tab's calls under Pyodide download the zips they download n
   for (const { calls, sha256 } of flow.gp.flows) {
     assert.equal(await downloaded(call, calls, gp), sha256);
   }
+});
+
+test("the Guitar Pro tab's MIDI rows under Pyodide download the .gp they download natively", async () => {
+  const { call } = await engine();
+
+  assert.equal(await downloaded(call, flow.to_gp.calls), flow.to_gp.sha256);
 });
 
 /** Each field's starting value, by name, as the page's form holds it before any change. */

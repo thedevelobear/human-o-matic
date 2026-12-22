@@ -218,7 +218,7 @@ test("the manual page shows the loading view alone until the engine is ready", a
   }
 });
 
-test("the manual page has three tabs, Remap's with a file and its kits, and Guitar Pro's with its own file", async () => {
+test("the manual page has three tabs, Remap's with a file and its kits, and Guitar Pro's with its own file and its other form", async () => {
   // Re-perform, whose panel holds the seven steps, Remap and Guitar Pro, as the ARIA tabs pattern
   // marks them (ADRs 0131 and 0189).
   const { elements, byId } = await manual();
@@ -244,10 +244,15 @@ test("the manual page has three tabs, Remap's with a file and its kits, and Guit
   assert.deepEqual(steps.filter((step) => !isIn("reperform")(byId[step])), []);
   assert.deepEqual(controls("remap"), ["remap-midi", "remap-from", "remap-to"]);
   assert.ok(isIn("remap")(byId["remap-requests"]));
-  // Its tracks and their questions come with a file.
-  assert.deepEqual(controls("guitarpro"), ["gp-score"]);
+  // A switch between its two forms, the first shown. Its tracks and their questions come with a file,
+  // and the other form's rows each with "+ Add instrument".
+  assert.deepEqual(controls("guitarpro"), ["gp-direction-0", "gp-direction-1", "gp-score", "to-gp-bpm"]);
+  assert.ok("checked" in byId["gp-direction-0"].at && !("checked" in byId["gp-direction-1"].at));
+  assert.ok("hidden" in byId["to-gp"].at && !("hidden" in byId["to-midi"].at));
   assert.equal(byId["gp-score"].at.accept, ".gp");
   assert.ok("disabled" in byId["gp-run"].at && "hidden" in byId["gp-get"].at);
+  assert.ok("disabled" in byId["to-gp-run"].at && "hidden" in byId["to-gp-get"].at);
+  assert.ok(isIn("to-gp")(byId["to-gp-add"]) && !("disabled" in byId["to-gp-add"].at));
 });
 
 test("the manual page's notice speaks of no feedback and no reader of the address, and has no placeholder", async () => {

@@ -7,8 +7,10 @@ placed. The calls are an allowlist, `CALLS`: the tools of `service.Tools` but `e
 the arguments the MCP server's tool takes and checked the same way, but that `open_session` and
 `remap` take the file's display name, `name`, for its path, and `remap` no output path (ADR 0131),
 plus `download`, `kit_articulations`, `presets` and `reset`, and the Guitar Pro tab's `gp_tracks`
-and `gp_to_midi`, in `web.guitar_pro`, which gives a zip with `download` set (ADR 0190). Like the
-tools, no call takes or gives a note.
+and `gp_to_midi`, in `web.guitar_pro`, which gives a zip with `download` set (ADR 0190), and
+`gp_instruments` and `midi_to_gp`, which takes every row's MIDI file, one after another in the bytes
+sent, each within the browser's limits, and the song's time signature and tempo changes, and gives a
+`.gp` with `download` set. Like the tools, no call takes or gives a note.
 
 The worker keeps one `Tools` over a `SessionStore` in `state/` under its root, in Pyodide's
 in-memory file system, and writes each file it opens to `song/<random hex>.mid` there, a name it
@@ -51,7 +53,7 @@ from human_o_matic.session import (
     render_session,
     sessions_dir,
 )
-from human_o_matic.web.guitar_pro import gp_to_midi, gp_tracks
+from human_o_matic.web.guitar_pro import gp_instruments, gp_to_midi, gp_tracks, midi_to_gp
 
 type Call = Literal[
     "list_maps",
@@ -68,6 +70,8 @@ type Call = Literal[
     "presets",
     "gp_tracks",
     "gp_to_midi",
+    "gp_instruments",
+    "midi_to_gp",
     "reset",
 ]
 CALLS: tuple[Call, ...] = (
@@ -85,10 +89,12 @@ CALLS: tuple[Call, ...] = (
     "presets",
     "gp_tracks",
     "gp_to_midi",
+    "gp_instruments",
+    "midi_to_gp",
     "reset",
 )
 """The calls the page may make: the tools but `export`, which writes files the page can't reach,
-and the page's own six."""
+and the page's own eight."""
 TOOLS: tuple[Call, ...] = (
     "list_maps",
     "get_sections",
@@ -165,6 +171,12 @@ class Worker:
                 name, content = _taken(args, data, "a Guitar Pro file to convert")
                 answer = gp_tracks if call == "gp_tracks" else gp_to_midi
                 return _checked(partial(answer, name, content))(**args)
+            case "gp_instruments":
+                return _checked(gp_instruments)(**args)
+            case "midi_to_gp":
+                if data is None:
+                    raise ToolError("choose a MIDI file for each row")
+                return _checked(partial(midi_to_gp, _check, bytes(data)))(**args)
             case "download":
                 return _checked(self._download)(**args)
             case "kit_articulations":
@@ -279,9 +291,10 @@ def _checked[T](method: Callable[..., T]) -> Callable[..., T]:
     return validate_call(method)
 
 
-def _check(name: str, data: bytes) -> None:
-    """Refuse a file past the browser's limits, in plain words: its size and header before it is
-    parsed, and its tracks, events, bars and tempo events after. Raises `ToolError`."""
+def _check(name: str, data: bytes) -> MidiSong:
+    """The song in a file within the browser's limits, refusing one past them in plain words: its
+    size and header before it is parsed, and its tracks, events, bars and tempo events after.
+    Raises `ToolError`."""
     if len(data) > MAX_BYTES:
         raise ToolError(f"{name} is {len(data) // 1024} KB; the page reads MIDI files up to 512 KB")
     if not data.startswith(b"MThd"):
@@ -299,6 +312,7 @@ def _check(name: str, data: bytes) -> None:
     for what, (count, most) in found.items():
         if count > most:
             raise ToolError(f"{name} has {count:,} {what}; the page reads up to {most:,}")
+    return song
 
 
 def _bars(song: MidiSong) -> int:

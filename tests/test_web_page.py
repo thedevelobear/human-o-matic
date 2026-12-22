@@ -182,7 +182,7 @@ def test_nothing_moves_unless_the_reader_allows_motion() -> None:
 
     assert css.count(REDUCED) == 1
     assert not re.search(r"\b(animation|transition)\s*:|@keyframes", COMMENT.sub("", outside))
-    assert tailwind == {"animate-bob", "animate-sparkle"}
+    assert tailwind == {"animate-bob", "animate-sparkle", "animate-turn"}
 
 
 def test_a_question_fits_a_phone_and_its_grid_scrolls_by_itself() -> None:
@@ -300,9 +300,11 @@ def test_the_page_applies_a_round_only_as_it_moves_on() -> None:
         assert f"{called}(" not in top, called
     markup = re.sub(r"\s+", " ", markup)
     moves = re.findall(r"manual\.(?:go|pick|nextGroup)\b", markup)
-    through = r"manual\.moveOn\((?:true|false), (?:\(\) => )?manual\.(?:go|pick|nextGroup)\b"
+    button = r"(?:\"[\w-]+\"|`[^`]+`)"
+    then = r"(?:\(\) => )?manual\.(?:go|pick|nextGroup)\b"
+    through = rf"manual\.moveOn\({button}, (?:true|false), {then}"
     assert len(moves) == len(re.findall(through, markup)) > 0
-    assert functions["changeAnswers"].count("moveOn(false, () => go(") == 2
+    assert functions["changeAnswers"].count("moveOn(`answers-${key}`, false, () => go(") == 2
     styled = [
         (name, re.search(r'ask\("set_style", \{([^}]*)\}', body))
         for name, body in functions.items()
@@ -410,14 +412,17 @@ def test_the_site_s_own_sources_name_no_other_origin() -> None:
 
 def test_change_mode_asks_first_when_a_file_is_open() -> None:
     # Both its links go to the chooser (ADR 0158). The loading view's asks nothing: no file is open
-    # while the engine loads. A file is the MIDI file or the Guitar Pro tab's own (ADR 0189), and
-    # either shows the footer that deletes them.
+    # while the engine loads. A file is the MIDI file, the Guitar Pro tab's own (ADR 0189) or a
+    # row's of its other form, and any shows the footer that deletes them.
     markup = re.sub(r"\s+", " ", code(MANUAL))
     asks = re.search(
         r"if \(held\.length > 0\) \{ event\.preventDefault\(\); manual\.openDialog\(", markup
     )
 
-    assert "const held = [song, gp.file?.name].filter(Boolean);" in markup
+    assert (
+        "const held = [...new Set([song, gp.file?.name, ...toGp.rows.map((row) => row.file?.name)]"
+        ".filter(Boolean))];"
+    ) in markup
     assert re.search(r'id="delete-box"[^>]* hidden=\{held\.length === 0\}', markup)
 
     assert re.findall(r'id="([\w-]+-mode)" href="/"', markup) == ["loading-mode", "change-mode"]
@@ -430,7 +435,7 @@ def test_change_mode_asks_first_when_a_file_is_open() -> None:
 
 
 def test_the_delete_box_and_the_dialogs_speak_of_each_file_the_page_holds() -> None:
-    # Two at most, the MIDI file with its bars and the Guitar Pro tab's (ADR 0189). Only the button,
+    # The MIDI file with its bars, the Guitar Pro tab's (ADR 0189) and its rows'. Only the button,
     # whose name is the page's promise, says "my file" whatever the page holds.
     markup = re.sub(r"\s+", " ", code(MANUAL))
     words = markup[markup.index('id="delete-box"') : markup.index('id="toast"')]
@@ -481,18 +486,31 @@ def test_the_page_shows_nothing_of_a_call_a_file_or_kit_chosen_since_has_left_be
 
 def test_a_guitar_pro_call_is_dropped_once_its_file_or_an_instrument_changes() -> None:
     # Its file is apart from the MIDI file, so choosing one leaves the other tab's calls be (ADR
-    # 0189). What each call is about is an ID that a file or an instrument chosen renews.
+    # 0189). What each call is about is an ID that a file or an instrument chosen renews, and in the
+    # tab's other form, any change to a row, the tempo or the song's changes.
     functions, top = flow()
     calls = [
         found
-        for name in ("chooseGp", "convertGp", "downloadGp")
+        for name in ("chooseGp", "readTracks", "convertGp", "downloadGp")
         for found in re.findall(r"await \w+\(.*\);", functions[name])
         if "arrayBuffer" not in found
     ]
 
+    rows = [
+        found
+        for name in ("convertToGp", "sendRows", "downloadToGp")
+        for found in re.findall(r"await \w+\(.*\);", functions[name])
+    ]
+
     assert "const theGp = (): unknown => now.current.gp.id;" in top
-    assert len(calls) == 4
+    assert "const theToGp = (): unknown => now.current.toGp.id;" in top
+    assert len(calls) == 5
     assert [call for call in calls if not call.endswith("theGp);")] == []
+    assert len(rows) == 4
+    assert [call for call in rows if not call.endswith("theToGp);")] == []
+    assert 'id: Symbol("to-gp"),' in functions["unmake"]
+    changes = ("changeRows", "nameRow", "setBpm", "changeChanges")
+    assert [name for name in changes if "unmake(" not in functions[name]] == []
     assert "undefined, about)" in functions["requestForms"]
     assert 'id: Symbol("gp"),' in functions["chooseInstrument"]
     assert {name for name, body in functions.items() if "gpAfresh()" in body} == {
@@ -500,3 +518,37 @@ def test_a_guitar_pro_call_is_dropped_once_its_file_or_an_instrument_changes() -
         "deleteFile",
     }
     assert "gp" not in re.findall(r"\w+", functions["choose"] + functions["startOver"])
+
+
+def test_a_midi_row_s_question_of_another_kit_moves_to_its_own_kit() -> None:
+    # A MIDI file doesn't name its drums, so its row's kit may be the mistake (ADR 0207).
+    markup = re.sub(r"\s+", " ", code(MANUAL))
+    row = markup[markup.index("function ToGp(") : markup.index("function RoundOf(")]
+
+    assert "onKits={() => document.getElementById(`${id}-kit`)?.focus()}" in row
+    assert "id={`${id}-kit`}" in row
+
+
+def test_a_midi_row_s_name_settles_when_sent_and_not_when_its_field_is_left() -> None:
+    # Left, the field would move the questions under the pointer, and a click there would miss
+    # (ADR 0207). A row's other changes settle its own name in changeRow.
+    functions, _ = flow()
+    markup = re.sub(r"\s+", " ", code(MANUAL))
+    row = markup[markup.index("function ToGp(") : markup.index("function RoundOf(")]
+    sent = functions["convertToGp"]
+
+    assert "onChange={(event) => manual.nameRow(row.key, event.target.value)} />" in row
+    assert "onBlur" not in row
+    assert sent.index("settleNames();") < sent.index("const { toGp } = now.current;")
+    assert "named: after.track" in functions["changeRow"]
+
+
+def test_convert_s_click_settles_the_names_before_the_browser_checks_the_fields() -> None:
+    # The browser checks a form's fields after the click on its button, Enter in a field included,
+    # and before its submit, so a question a rename drops is gone before it can be asked (ADR 0207).
+    markup = re.sub(r"\s+", " ", code(MANUAL))
+    run = markup[markup.index('id="to-gp-run"') : markup.index('id="to-gp-get"')]
+
+    assert 'form="to-gp-form"' in run
+    assert "onClick={manual.settleNames}" in run
+    assert "settleNames: () => flushSync(settleNames)," in code(FLOW)
