@@ -641,19 +641,69 @@ test("Convert's click settles a name before the fields are checked, so a questio
 
 test("a row removed with a name typed but not settled leaves only its settled track", async () => {
   const manual = await opened();
-  const answers = await answered(manual);
+  await band(manual);
+  await convertRows(manual);
   const [lead, a, b, low] = keys(manual);
+  const asking = () => toGp(manual).rows.map(({ asked }) => asked !== null);
+  assert.deepEqual(asking(), [false, true, true, false]);
 
-  // Typed into Kit but never sent, the row was never Kit's.
+  // Typed into Kit but never sent, the row was never Kit's, whose questions stay.
   manual().nameRow(low, "Kit");
   manual().removeRow(low);
   await settled();
-  assert.deepEqual([toGp(manual).made, answers(), keys(manual)], [null, ["", "unmapped,grids", "unmapped"], [lead, a, b]]);
-  // Typed out of Kit, it still was: Kit holds a row fewer, and its beats are asked again.
+  assert.deepEqual([asking(), keys(manual)], [[false, true, true], [lead, a, b]]);
+  // Typed out of Kit, it still was: Kit holds a row fewer, and its questions go.
   manual().nameRow(b, "Snare");
   manual().removeRow(b);
   await settled();
-  assert.deepEqual([answers(), keys(manual)], [["", "unmapped"], [lead, a]]);
+  assert.deepEqual([asking(), keys(manual)], [[false, false], [lead, a]]);
+});
+
+test("a row's file chosen or a row removed drops every track's beats' answers, since its time signature may be theirs", async () => {
+  const manual = await opened();
+  const answers = await answered(manual);
+  const [, a] = keys(manual);
+  const again = async () => {
+    await convertRows(manual);
+    assert.deepEqual(toGp(manual).rows[1].decisions.map(({ kind }) => kind), ["ambiguous_bars"]);
+    manual().answerRow(a, "grids.0,1", "16th");
+    await settled();
+  };
+
+  // A row added has no file yet, so it moves no bar line; its file may.
+  manual().addRow();
+  await settled();
+  const waltz = keys(manual).at(-1);
+  assert.deepEqual(answers(), ["", "unmapped,grids", "unmapped", "", ""]);
+  manual().chooseRowFile(waltz, new File(["waltz"], "Waltz.mid"));
+  await settled();
+  assert.deepEqual(answers(), ["", "unmapped", "unmapped", "", ""]);
+  manual().chooseRowType(waltz, "other");
+  await again();
+  await convertRows(manual);
+  assert.deepEqual(answers(), ["", "unmapped,grids", "unmapped", "", ""]);
+  manual().removeRow(waltz);
+  await settled();
+  assert.deepEqual(answers(), ["", "unmapped", "unmapped", ""]);
+
+  // An answer chosen but not sent goes with its question, which names its beats by the old bars.
+  await again();
+  manual().chooseRowFile(keys(manual).at(-1), new File(["low"], "low.mid"));
+  await settled();
+  await convertRows(manual);
+  assert.ok(midiSent().at(-1).args.rows.every(({ grids }) => !grids));
+});
+
+test("a row's file chosen keeps another track's questions about its kit, and what is chosen there", async () => {
+  const manual = await opened();
+  await band(manual);
+  await convertRows(manual);
+  const [lead, a] = keys(manual);
+  manual().answerRow(a, "unmapped.30", "drop");
+  manual().chooseRowFile(lead, new File(["lead"], "Lead.mid"));
+  await settled();
+  const { decisions, asked } = toGp(manual).rows[1];
+  assert.deepEqual([decisions.map(({ kind }) => kind), asked.values["unmapped.30"]], [["unmapped_notes"], "drop"]);
 });
 
 /** Add a change of the song's of `kind` from `bar`, and give it `value`: its key. */

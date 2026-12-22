@@ -1242,14 +1242,19 @@ export function useManual() {
   }
 
   /** The rows, with no result. The tracks `touched` lose their unclear beats' answers and the questions
-   * of each of their rows, since a row joined or left them or changed what they hold. */
-  function changeRows(rows: GpRow[], touched: string[]) {
+   * of each of their rows, since a row joined or left them or changed what they hold. Where the files
+   * `moved`, one chosen or gone, every other track loses those answers too, and its question about
+   * them: a file with no time signature takes the others' (ADR 0195), so its bar lines may move. */
+  function changeRows(rows: GpRow[], touched: string[], moved = false) {
     const afresh = rows.map((row) => {
-      if (!touched.includes(row.named)) {
+      const mine = touched.includes(row.named);
+      if (!mine && !moved) {
         return row;
       }
       const { grids: _, ...answers } = row.answers;
-      return { ...row, answers, decisions: [], asked: null };
+      // The engine asks about a track's beats only once its kits' questions are answered, so alone.
+      const asks = mine || row.decisions.some(({ kind }) => kind === "ambiguous_bars");
+      return { ...row, answers, ...(asks && { decisions: [], asked: null }) };
     });
     unmake({ rows: afresh });
   }
@@ -1269,6 +1274,7 @@ export function useManual() {
     changeRows(
       rows.filter((row) => row !== gone),
       gone ? [gone.named] : [],
+      true,
     );
   }
 
@@ -1282,7 +1288,7 @@ export function useManual() {
     }
     const after = { ...kept(before), ...changes };
     const changed = rows.map((row) => (row === before ? { ...after, named: after.track } : row));
-    changeRows(changed, [before.named, after.track]);
+    changeRows(changed, [before.named, after.track], "file" in changes);
   }
 
   /** A row's track name as it is typed, which drops the result alone: a name it passes through on
