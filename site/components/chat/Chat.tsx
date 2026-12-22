@@ -2,9 +2,10 @@
 
 import type { UIMessage } from "ai";
 import { ArrowUpIcon, PaperclipIcon, SquareIcon } from "lucide-react";
-import { type SubmitEvent, useEffect, useRef } from "react";
+import { type MouseEvent, type SubmitEvent, useEffect, useRef } from "react";
 
 import { count } from "../../lib/forms.js";
+import { MANUAL_WORKS, MOST_MESSAGES, MOST_TEXT } from "../../lib/limits.ts";
 import { Brand, HEADING } from "../Page";
 import { WorkButton } from "../WorkButton";
 import { Modal, QUIET } from "../manual/Modal";
@@ -30,6 +31,9 @@ import { useAgent } from "./useAgent.ts";
 const AGAIN = "The changes left now read differently, so check them. ";
 const SMALL = "retro-btn bg-cream hover:bg-white text-ink rounded-xl px-3.5 py-2 text-xs font-mono font-bold tall";
 
+/** How many messages before a conversation's last the page starts to say how many are left. */
+const FEW = 3;
+
 /** The agentic mode, which shows what useAgent.ts holds. */
 export function Chat() {
   return <Conversation agent={useAgent()} />;
@@ -53,6 +57,7 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
   const attaching = page.busy === "attach";
   // Once the agent has asked in words, and not beside changes that may answer it.
   const form = replying || proposed.length ? null : asked;
+  const left = MOST_MESSAGES - messages.filter(({ role }) => role === "user").length;
 
   // Stop goes as the reply ends, and the requests' form once it is sent. The focus they had goes to
   // the conversation, and not to the composer, where the Enter meant for Stop would apply a change.
@@ -65,6 +70,13 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
   const open = (dialog: HTMLDialogElement | null) => {
     dialog!.returnValue = "";
     dialog!.showModal();
+  };
+  /** Leave for another page, after asking when there is a file to lose. */
+  const leave = (event: MouseEvent) => {
+    if (file) {
+      event.preventDefault();
+      open(mode.current);
+    }
   };
   /** To the composer, so that a round goes on from the keyboard, but on a touch screen, whose own
    * keyboard would come up over the conversation. */
@@ -94,16 +106,7 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
           </button>
           {/* In the header on a wide screen, and behind the button on a phone. */}
           <div id="chat-menu" popover="auto">
-            <a
-              href="/"
-              className={SMALL}
-              onClick={(event) => {
-                if (file) {
-                  event.preventDefault();
-                  open(mode.current);
-                }
-              }}
-            >
+            <a href="/" className={SMALL} onClick={leave}>
               Change mode
             </a>
             {file && (
@@ -124,10 +127,14 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
               <MessageScrollerContent aria-live="off" aria-label="Messages" aria-busy={replying} className="pr-2 pb-4">
                 <MessageScrollerItem>
                   <h2 className={`${HEADING} mb-2`}>Talk it through</h2>
-                  <p className="text-sm text-ink/75">
-                    What you type goes to an AI provider, which may train on it. Your MIDI file stays on your computer,
-                    and the assistant gets facts about it, never its name.
-                  </p>
+                  {messages.length > 0 ? (
+                    <p className="text-sm text-ink/75">
+                      What you type goes to an AI provider, which may train on it. Your MIDI file stays on your
+                      computer, and the assistant gets facts about it, never its name.
+                    </p>
+                  ) : (
+                    <Notice />
+                  )}
                 </MessageScrollerItem>
                 {messages.length === 0 && (
                   <MessageScrollerItem>
@@ -161,11 +168,16 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
         <p id="chat-problem" role="alert" className="font-bold text-[#B91C3C] mt-2 empty:hidden scroll-my-4">
           {page.problem || (error && error.message)}
         </p>
-        {error && (
-          <button type="button" className="retro-btn btn tall self-start mt-2" onClick={agent.retry}>
-            Try again
-          </button>
-        )}
+        {error &&
+          (error.message.endsWith(MANUAL_WORKS) ? (
+            <a href="/manual/" className="retro-btn btn tall self-start mt-2" onClick={leave}>
+              Work manually
+            </a>
+          ) : (
+            <button type="button" className="retro-btn btn tall self-start mt-2" onClick={agent.retry}>
+              Try again
+            </button>
+          ))}
         <p role="status" className="mt-2 font-mono text-sm text-ink/75 empty:hidden">
           {page.said}
         </p>
@@ -238,12 +250,18 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
               )}
             </div>
           )}
+          {left <= FEW && (
+            <p className="mb-2 font-mono text-xs text-ink/75">
+              {left > 0 ? `${count(left, "message")} left in this conversation` : "No message left in this conversation"}
+            </p>
+          )}
           <InputGroup>
             <InputGroupTextarea
               ref={composer}
               id="say"
               aria-label="Describe the feel you want"
               placeholder="Describe the feel you want"
+              maxLength={MOST_TEXT}
               value={draft}
               onChange={(event) => agent.write(event.target.value)}
               onKeyDown={(event) => {
@@ -314,6 +332,29 @@ export function Conversation({ agent }: { agent: ReturnType<typeof useAgent> }) 
           </p>
         </div>
       </Modal>
+    </div>
+  );
+}
+
+/** What leaves the user's computer in this mode, in full, before their first message (the M9 plan's
+ * section 10). */
+function Notice() {
+  return (
+    <div className="text-sm text-ink/75 grid gap-2">
+      <p>
+        In the agentic mode, your MIDI file stays on your computer: the engine runs in your browser. What you type, and
+        facts the engine reads from your song, such as its sections, tempo and a one-bar drum pattern of each section,
+        are sent through our server to Vercel&apos;s AI Gateway and an AI provider, which writes the assistant&apos;s
+        replies.
+      </p>
+      <p>
+        The AI provider may keep your messages and those song facts and use them to train its models, under its own
+        terms. We keep none of it. Don&apos;t type anything personal.
+      </p>
+      <p>
+        Your IP address is kept for a minute to a day to limit how often the chat can be used. The manual mode sends
+        none of this.
+      </p>
     </div>
   );
 }
