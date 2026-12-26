@@ -1,6 +1,6 @@
 # 0213. The conversation lives in the page, and the route takes only what the page would send
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 
 - The conversation is in the page's memory and is sent whole with each request. The route takes it as untrusted and stores none of it.

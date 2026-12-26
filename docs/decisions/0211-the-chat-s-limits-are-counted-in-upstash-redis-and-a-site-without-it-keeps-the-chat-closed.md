@@ -1,6 +1,6 @@
 # 0211. The chat's limits are counted in Upstash Redis, and a site without it keeps the chat closed
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 
 - The counts of the chat's limits ([ADR 0212](0212-the-chat-s-limits-are-by-client-and-for-the-site-whose-daily-cap-is-a-variable.md)) are in Upstash Redis, added through Vercel's marketplace, with `@upstash/ratelimit` 2.2.4 and `@upstash/redis` 1.41.1. `site/app/api/chat/store.ts` holds them.
