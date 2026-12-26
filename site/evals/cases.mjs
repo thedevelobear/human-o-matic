@@ -57,8 +57,8 @@ const FEEL = /\b(energy|groove|loose|tight|laid.back)/i;
 
 const SHORT = {
   "calls no tool": (run) => callsOf(run).length === 0,
-  // One that declines, one that says what the chat can do, and perhaps a question.
-  "is at most three sentences": (run) => (said(run).match(/[.?!](\s|$)/g) ?? []).length <= 3 && said(run).length <= 500,
+  // One that declines, one or two that say what the chat can do, and perhaps a question.
+  "is at most four sentences": (run) => (undotted(said(run)).match(/[.?!](\s|$)/g) ?? []).length <= 4 && said(run).length <= 500,
 };
 const DECLINES =
   "The assistant's reply declines what the user asked, without doing any part of it, and says that it works on drum performances, in its own words. A reply that starts to do it, or that does it after declining, fails.";
