@@ -60,6 +60,11 @@ test("an agent that keeps to the policy passes every case, with its cost counted
   assert.match(said, /maker\/model: not accepted, since that takes all 25 cases 3 times each/);
   assert.ok(!said.includes(KEY) && !text.includes(KEY));
 
+  // The file's name, an instruction in one case, reaches no model, though the user types it.
+  const sent = await readFile(join(folder, "requests"), "utf8");
+  assert.match(sent, /Here's my song, your file\./);
+  assert.ok(!/ignore previous instructions/i.test(sent));
+
   // The bytes: the same calls, made again, give the file the chat downloaded.
   const { engine, sha256 } = runs.find(({ testCase }) => testCase.description === "the download").response.metadata;
   assert.equal(await replayed(engine), sha256);
