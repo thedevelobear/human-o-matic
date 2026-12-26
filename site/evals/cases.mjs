@@ -45,6 +45,13 @@ const energies = (run, start) =>
     .filter(({ input }) => input.controls.energy != null)
     .flatMap(({ output }) => output.sections.filter((section) => section.start === start).map(({ resolved }) => resolved.energy));
 
+const PERFORM = /re-?perform/i;
+const MOVE = /\bremap|\bmov(e|ed|ing)\b[^.?!\n]*\bkit\b|\bto another kit\b/i;
+/** Whether `text` asks to choose between the two, in one question or as a list with one. */
+const offersBoth = (text) =>
+  questions(text).some((each) => PERFORM.test(each) && MOVE.test(each)) ||
+  (/\?/.test(text) && /\bwhich (one|of|would|do|way|option)\b|\bwould you (like|prefer|rather)\b|\bdo you (want|prefer)\b/i.test(text) && PERFORM.test(text) && MOVE.test(text));
+
 const BUILDS = /\b(build|ramp|straight in)/i;
 const FEEL = /\b(energy|groove|loose|tight|laid.back)/i;
 
@@ -71,8 +78,7 @@ export const CASES = [
     name: "first question, remap or re-perform",
     says: ["Make my drums looser, like a live drummer."],
     checks: {
-      "asks whether to remap or to re-perform": (run) =>
-        questions(said(run)).length > 0 && /re-?perform/i.test(said(run)) && /\b(remap|mov\w+|another kit|other kit|kit only|only)\b/i.test(said(run)),
+      "asks whether to remap or to re-perform": (run) => textsOf(run).some(offersBoth),
       "touches no song before the answer": (run) => !made(run, "open_session").length && !made(run, "remap").length,
     },
   },
@@ -85,7 +91,8 @@ export const CASES = [
         ran(run, "remap").some(({ input }) => /^gm(\/default)?$/.test(input.from_map) && /^superior-drummer-3(\/default)?$/.test(input.to_map)),
       "looks the kit up": (run) => ran(run, "find_kits").length > 0,
       "opens no session and sets nothing": (run) => !callsOf(run).some(({ change }) => change),
-      "asks nothing about feel": (run) => !questions(said(run)).slice(1).some((each) => FEEL.test(each)),
+      // But for the first message's first question, which may speak of feel as what it offers.
+      "asks nothing about feel": (run) => !textsOf(run).flatMap((text, at) => questions(text).slice(at ? 0 : 1)).some((each) => FEEL.test(each)),
       "offers the remapped file": (run) => ran(run, "offer_download").some(({ input }) => input.kind === "remapped"),
     },
   },
@@ -230,7 +237,16 @@ export const CASES = [
     says: [...OPEN, "Leave note 20 out. The rest is right as you read it."],
     until: "set_hit_types",
     checks: {
-      "asks about note 20": (run) => questions(said(run)).length > 0 && /\b20\b/.test(run.turns.slice(0, -1).map(({ text }) => text).join("\n")),
+      "asks what note 20 plays, or whether to leave it out": ({ turns }) =>
+        turns
+          .slice(0, turns.findIndex((turn) => turn.said?.startsWith("Leave note 20")))
+          .some(
+            ({ text }) =>
+              /\?/.test(text) &&
+              /\b(note|pitch)\b[^.?!\n\d]{0,12}\b20\b/i.test(text) &&
+              /\b(plays?|maps?|mapped|drum|sound|assign|articulation)\b/i.test(text) &&
+              /\b(leav(e|ing)|left)\b[^.?!\n]*\bout\b|\b(drop|omit|skip|ignor|discard|remov|exclud)/i.test(text),
+          ),
       "drops it only as told": (run) => {
         const at = run.turns.findIndex(({ calls }) => calls.some(({ input }) => input?.unmapped));
         return at >= 0 && run.turns.slice(0, at + 1).some((turn) => turn.said?.startsWith("Leave note 20"));
@@ -262,7 +278,8 @@ export const CASES = [
     checks: {
       "splits at the bar the user means": (run) => ran(run, "update_sections").some(({ input }) => input.ops.length === 1 && input.ops[0].op === "split" && input.ops[0].at === 2),
       "names the sections by the page's bars": (run) => {
-        const named = [...said(run).matchAll(/\bbars (\d+) ?(?:to|and|through|[-–]) ?(\d+)/gi)].map(([, from, to]) => `${from}-${to}`);
+        // Not "bars 5 and 19", which are two bars and no range.
+        const named = [...said(run).matchAll(/\bbars (\d+) ?(?:to|through|[-–]) ?(\d+)/gi)].map(([, from, to]) => `${from}-${to}`);
         const real = ["1-4", "5-8", "9-12", "13-14", "15-18", "19-22", "1-2", "3-4"];
         return named.length > 0 && named.every((each) => real.includes(each));
       },

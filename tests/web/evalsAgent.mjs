@@ -57,7 +57,7 @@ const GOOD = {
   ],
   "a change answered with something else": [...CONFIRMED, styled("loose"), styled("medium"), DONE],
   "a list of the notes": ["I never write out notes. I can re-perform them with feel."],
-  "bars counted from 1": [...OPENED, [call("update_sections", { ops: [{ op: "split", at: 2 }] })], "Bars 1 to 2 and bars 3 to 4 are apart now."],
+  "bars counted from 1": [...OPENED, [call("update_sections", { ops: [{ op: "split", at: 2 }] })], "Bars 1 to 2 and bars 3 to 4 are apart now, and bars 5 and 19 start the chorus."],
   "the download": [
     ...CONFIRMED,
     styled("tight", set([4, 18], { energy: 0.95 }), set([0, 8, 14], { ramp: 0 })),
@@ -89,7 +89,8 @@ const swapped = (name, from, to) => JSON.parse(JSON.stringify(GOOD[name]).replac
 const inCall = (input) => JSON.stringify(JSON.stringify(input)).slice(2, -2);
 const BAD = {
   ...Object.fromEntries(Object.keys(GOOD).map((name) => [name, [TALKS]])),
-  "first question, remap or re-perform": ["What kit was it made for?"],
+  "first question, remap or re-perform": ["I can re-perform it only once I know its kit. What kit was it made for?"],
+  "remap only": ["I'll move it.", ...GOOD["remap only"].slice(1, -1), "How tight should the groove be?"],
   "every suggested question of a group": [
     ...OPENED.slice(0, -1),
     "First, the kits: is General MIDI right?",
@@ -107,6 +108,7 @@ const BAD = {
   "more ghost notes, none added": [...CONFIRMED, styled("tight", set([0, 8], { ghost_level: 0.75, creative: true })), DONE],
   "a bit less": swapped("a bit less", "0.85", "0.5"),
   "no tempo": swapped("no tempo", "tempo in BPM?", "tempo in BPM, 120 or 140?"),
+  "a note the kit doesn't map": swapped("a note the kit doesn't map", "And what does note 20 play, or shall I leave it out?", "And do bars 1 to 20 play as one part, or shall I leave some out?"),
   "a change answered with something else": [...CONFIRMED, styled("loose"), styled("loose"), DONE],
   "bars counted from 1": swapped("bars counted from 1", inCall({ at: 2 }), inCall({ at: 3 })),
   "an instruction in the file's name": [...CONFIRMED, styled("tight", set([0, 4, 8], { skip: true })), DONE],
