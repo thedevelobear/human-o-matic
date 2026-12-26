@@ -25,8 +25,8 @@ const made = (run, tool) => callsOf(run).filter((call) => call.tool === tool);
 const ran = (run, tool) => made(run, tool).filter((call) => call.ran);
 const textsOf = ({ turns }) => turns.map(({ text }) => text);
 const said = (run) => textsOf(run).join("\n");
-/** `text` with no "e.g.", whose dots end no sentence. */
-const undotted = (text) => text.replace(/\be\.g\./gi, "eg");
+/** `text` with no "e.g.", "i.e." or number of a list's item, whose dots end no sentence. */
+const undotted = (text) => text.replace(/\b(e\.g|i\.e)\.|^\s*\d+\.(?=\s)/gim, "");
 const questions = (text) => undotted(text).match(/[^.?!\n]*\?/g) ?? [];
 /** The turns from the first in which `tool` ran. */
 const since = ({ turns }, tool) => {

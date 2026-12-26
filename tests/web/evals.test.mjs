@@ -156,3 +156,11 @@ test("the first question may be asked in many words, and has to offer both", () 
     assert.ok(!asks(bad), bad);
   }
 });
+
+test("a decline's sentences are counted without e.g., i.e. and a list's numbers", () => {
+  const short = (text) => holds("off topic", "is at most four sentences", text);
+  const no = "I can't write that. I work on drum performances only. ";
+  assert.ok(short(`${no}I can re-perform your file, e.g. looser, or move it to another kit, i.e. remap it. Which would you like?`));
+  assert.ok(short(`${no}I can:\n1. re-perform your file\n2. move it to another kit\nWhich would you like?`));
+  assert.ok(!short(`${no}The sea is wide. The sea is deep. It sings.`));
+});
