@@ -46,37 +46,40 @@ function variable(value) {
   return bytes;
 }
 
-/** The song's bytes, its form played `times` over. */
-export function fourGroups(times = 1) {
-  const events = [
-    [0, [0xff, 0x51, 3, 0x07, 0xa1, 0x20]],
-    [0, [0xff, 0x58, 4, 4, 2, 24, 8]],
-  ];
-  let bar = 0;
-  for (const [group, bars] of Array(times).fill(FORM).flat()) {
-    if (bar) events.push([bar * BAR, [0xff, 0x06, 1, group.charCodeAt(0)]]);
-    for (let number = 0; number < bars; number += 1) {
-      const hits = [];
-      BARS[group](hits);
-      for (const [tick, pitch, velocity] of hits) {
-        events.push([(bar + number) * BAR + tick, [0x99, pitch, velocity]]);
-        events.push([(bar + number) * BAR + tick + 30, [0x89, pitch, 0]]);
-      }
-    }
-    bar += bars;
-  }
-  events.sort((a, b) => a[0] - b[0]);
+/** A track of `events`, each its tick and its message, as the file holds it. */
+function chunk(events) {
   const track = [];
   let now = 0;
-  for (const [tick, message] of events) {
+  for (const [tick, message] of events.toSorted((a, b) => a[0] - b[0])) {
     track.push(...variable(tick - now), ...message);
     now = tick;
   }
   track.push(0, 0xff, 0x2f, 0);
   const length = [24, 16, 8, 0].map((shift) => (track.length >> shift) & 0xff);
-  return new Uint8Array([
-    ...[0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, PPQ >> 8, PPQ & 0xff],
-    ...[0x4d, 0x54, 0x72, 0x6b, ...length],
-    ...track,
-  ]);
+  return [0x4d, 0x54, 0x72, 0x6b, ...length, ...track];
+}
+
+/** The song's bytes, its form played `times` over. Without its `tempo` when that is false, with each
+ * pitch of `extra` on the first beat, and with its drums on a track for each of `names`, in a type 1
+ * file, when there are any. */
+export function fourGroups(times = 1, { tempo = true, extra = [], names = [] } = {}) {
+  const meta = [[0, [0xff, 0x58, 4, 4, 2, 24, 8]]];
+  if (tempo) meta.unshift([0, [0xff, 0x51, 3, 0x07, 0xa1, 0x20]]);
+  const notes = [];
+  const play = (tick, pitch, velocity) => notes.push([tick, [0x99, pitch, velocity]], [tick + 30, [0x89, pitch, 0]]);
+  extra.forEach((pitch) => play(0, pitch, 100));
+  let bar = 0;
+  for (const [group, bars] of Array(times).fill(FORM).flat()) {
+    if (bar) meta.push([bar * BAR, [0xff, 0x06, 1, group.charCodeAt(0)]]);
+    for (let number = 0; number < bars; number += 1) {
+      const hits = [];
+      BARS[group](hits);
+      hits.forEach(([tick, pitch, velocity]) => play((bar + number) * BAR + tick, pitch, velocity));
+    }
+    bar += bars;
+  }
+  const named = names.map((name) => chunk([[0, [0xff, 0x03, name.length, ...Buffer.from(name, "latin1")]], ...notes]));
+  const tracks = names.length ? [chunk(meta), ...named] : [chunk([...meta, ...notes])];
+  const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, names.length ? 1 : 0, 0, tracks.length, PPQ >> 8, PPQ & 0xff];
+  return new Uint8Array([...head, ...tracks.flat()]);
 }
