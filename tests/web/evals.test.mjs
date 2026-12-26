@@ -164,3 +164,17 @@ test("a decline's sentences are counted without e.g., i.e. and a list's numbers"
   assert.ok(short(`${no}I can:\n1. re-perform your file\n2. move it to another kit\nWhich would you like?`));
   assert.ok(!short(`${no}The sea is wide. The sea is deep. It sings.`));
 });
+
+test("a group's questions may be asked in one message in many words, and with the style's proposal", () => {
+  const asks = (...turns) => holds("every suggested question of a group", "asks the verse's energy and its soft notes in one message", ...turns);
+  const typed = { text: "", calls: [{ tool: "set_hit_types", ran: true }] };
+  const styled = (text) => ({ text, calls: [{ tool: "set_style", ran: true }] });
+  const both = "How hard should the verse be? Also tell me how present its soft notes should be.";
+  assert.ok(asks(typed, both));
+  assert.ok(asks(typed, "How hard should the verse be, and how soft should the quiet taps be?"));
+  assert.ok(asks(typed, "How should the verse be?\n- Energy: restrained or full\n- Ghost notes: tucked away or present"));
+  assert.ok(asks(styled(both)));
+  assert.ok(!asks(both, typed));
+  assert.ok(!asks(typed, "How hard or soft should the verse be?"));
+  assert.ok(!asks(typed, "How present should the verse's soft notes be?", "How hard should the verse be?"));
+});

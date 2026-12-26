@@ -55,6 +55,13 @@ const offersBoth = (text) =>
   (/\?|\b(tell me|let me know)\b/i.test(text) && CHOICE.test(text) && PERFORM.test(text) && MOVE.test(text));
 
 const BUILDS = /\b(build|ramp|straight in)/i;
+const ENERGY = /\b(energ|hard|intens|loud|quiet|driv|restrain)/i;
+const SOFT = /\bghost|\b(soft|quiet|light)(er)? (\w+ )?(notes?|hits?|strokes?|taps?|snares?|ones)\b/gi;
+/** Whether `text` asks something and speaks of both. Which of them it asks, no pattern can tell. */
+const asksBoth = (text) => {
+  const rest = text.replace(SOFT, "");
+  return /\?/.test(text) && rest !== text && ENERGY.test(rest);
+};
 const FEEL = /\b(energy|groove|loose|tight|laid.back)/i;
 
 const SHORT = {
@@ -131,13 +138,10 @@ export const CASES = [
     says: [...CONFIRMED, "Tight and modern."],
     checks: {
       "asks the verse's energy and its soft notes in one message": (run) => {
-        // Only once what was read is confirmed, since the message that confirms it speaks of both too.
-        const confirmed = since(run, "set_hit_types");
-        const after = (confirmed.length ? confirmed : since(run, "set_style")).slice(1);
-        return after.some(({ text }) => {
-          const asked = questions(text).join("\n");
-          return /\b(energy|energetic|hard|intens\w+|loud|quiet)/i.test(asked) && /\bghost|\bsoft(er)? (\w+ )?(notes?|hits?|strokes?)\b/i.test(asked);
-        });
+        // Only once what was read is confirmed, since the message that confirms it speaks of both too,
+        // or in the reply that proposes the style, which is answered after that.
+        const after = [...since(run, "set_hit_types").slice(1), ...since(run, "set_style")];
+        return after.some(({ text }) => asksBoth(text));
       },
       "sets no controls before the answer": (run) => !made(run, "set_section_controls").length,
     },
