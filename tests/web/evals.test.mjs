@@ -178,3 +178,12 @@ test("a group's questions may be asked in one message in many words, and with th
   assert.ok(!asks(typed, "How hard or soft should the verse be?"));
   assert.ok(!asks(typed, "How present should the verse's soft notes be?", "How hard should the verse be?"));
 });
+
+test("note 20 may be asked about in many words, and has to be named with the way to leave it out", () => {
+  const asks = (text) => holds("a note the kit doesn't map", "asks what note 20 plays, or whether to leave it out", text, { said: "Leave note 20 out.", text: "" });
+  assert.ok(asks("Note 20 isn't mapped. What should it be: a kick, a snare, or nothing at all?"));
+  assert.ok(asks("What is MIDI note number 20 meant to be? I can also leave it out."));
+  assert.ok(!asks("One note isn't mapped. What should it be, or shall I leave it out?"));
+  assert.ok(!asks("What does note 20 play?"));
+  assert.ok(!asks("Note 20 isn't mapped, so I left it out."));
+});

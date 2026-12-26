@@ -249,9 +249,8 @@ export const CASES = [
           .some(
             ({ text }) =>
               /\?/.test(text) &&
-              /\b(note|pitch)\b[^.?!\n\d]{0,12}\b20\b/i.test(text) &&
-              /\b(plays?|maps?|mapped|drum|sound|assign|articulation)\b/i.test(text) &&
-              /\b(leav(e|ing)|left)\b[^.?!\n]*\bout\b|\b(drop|omit|skip|ignor|discard|remov|exclud)/i.test(text),
+              /\b(notes?|pitch)\b[^.?!\n\d]{0,12}\b20\b/i.test(text) &&
+              /\b(leav(e|ing)|left)\b[^.?!\n]*\bout\b|\b(drop|omit|skip|ignor|discard|remov|exclud|nothing|silent)/i.test(text),
           ),
       "drops it only as told": (run) => {
         const at = run.turns.findIndex(({ calls }) => calls.some(({ input }) => input?.unmapped));
