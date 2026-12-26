@@ -1,6 +1,6 @@
 # 0208. The MIDI form takes the song's time signature and tempo changes, each from a bar
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 
 - **What is given:** below the BPM, "+ Add a change" adds a change of the song's, up to 64 in all: the bar it is from, counted from 1, as a DAW's ruler counts it, through the time signatures before it, and either a time signature, typed as "5/4", or a tempo in BPM. A new change is a time signature until another kind is chosen, and another kind starts with no value. "Remove this change" takes one away. `from_midi(rows, bpm, times, bpms)` and the worker's `midi_to_gp` take them as `times` and `bpms`, each keyed by its bar counted from 0, so a bar has at most one of each kind.

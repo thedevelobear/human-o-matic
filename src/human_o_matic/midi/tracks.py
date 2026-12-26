@@ -15,6 +15,8 @@ from human_o_matic.midi.io import MidiFileError, MidiSong
 META_TRACK_NAME = 0x03
 DRUM_CHANNEL = 9
 """Channel 10, counted from 0, which General MIDI gives to drums."""
+MOST_SHOWN = 60
+"""The most characters of a track's name that a reply gives."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -44,6 +46,13 @@ def track_name(song: MidiSong, track: int) -> str:
         if event.track == track and event.meta_type == META_TRACK_NAME:
             return _decode_text(event.data)
     return ""
+
+
+def shown_name(name: str) -> str:
+    """A track's name as a reply gives it: on one line and cut to `MOST_SHOWN`, since it is the one
+    text of the file's own that reaches an agent, and may be any length."""
+    line = " ".join(name.split())
+    return line if len(line) <= MOST_SHOWN else line[: MOST_SHOWN - 1] + "…"
 
 
 def summarize_tracks(song: MidiSong) -> tuple[TrackSummary, ...]:
@@ -105,7 +114,7 @@ def _which_track(tracks: list[TrackSummary], message: str) -> DecisionRequest:
                 value=summary.index,
                 label=_label(summary),
                 details={
-                    "name": summary.name,
+                    "name": shown_name(summary.name),
                     "channels": list(summary.channels),
                     "note_count": summary.note_count,
                 },
@@ -117,7 +126,7 @@ def _which_track(tracks: list[TrackSummary], message: str) -> DecisionRequest:
 
 def _label(summary: TrackSummary) -> str:
     """For example `Track 1 "Bass": 412 notes on channel 3`, with channels counted from 1."""
-    name = f' "{summary.name}"' if summary.name else ""
+    name = f' "{shown_name(summary.name)}"' if summary.name else ""
     channels = [str(channel + 1) for channel in summary.channels]
     on = f"channel {channels[0]}" if len(channels) == 1 else f"channels {', '.join(channels)}"
     return f"Track {summary.index}{name}: {summary.note_count} notes on {on}"

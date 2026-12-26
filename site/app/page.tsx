@@ -24,7 +24,7 @@ export default function Chooser() {
           </h3>
           <p className="grow">
             Tell an assistant the feel you want, in your own words. It asks, proposes each change and waits for your OK.
-            What you type goes to an AI provider, which may train on it.
+            What you type, and facts about your song, go to an AI provider, which may train on them.
           </p>
           <a href="/chat/" className={MAIN}>
             Talk it through

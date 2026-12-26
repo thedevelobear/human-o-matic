@@ -18,7 +18,7 @@ from human_o_matic.controls import StyleName
 from human_o_matic.decisions import DecisionRequired
 from human_o_matic.midi.io import MidiSong
 from human_o_matic.midi.tempo import MICROSECONDS_PER_MINUTE, tempo_map
-from human_o_matic.midi.tracks import DrumTrackReason, choose_drum_track, track_name
+from human_o_matic.midi.tracks import DrumTrackReason, choose_drum_track, shown_name, track_name
 from human_o_matic.normalize.answers import AnswerError
 from human_o_matic.normalize.grid import GRIDS, Grid
 from human_o_matic.normalize.hit_types import HitTypeBounds
@@ -209,7 +209,7 @@ def summarize(
         kit=score.kit,
         track=DrumTrack(
             index=score.track,
-            name=track_name(song, score.track),
+            name=shown_name(track_name(song, score.track)),
             reason=choose_drum_track(song, track).reason,
         ),
         ppq=song.ppq,

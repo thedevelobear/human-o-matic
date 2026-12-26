@@ -20,6 +20,8 @@ const { CallLine, Guarded, Pattern, Sections, Turn } = await import("../../site/
 const { Conversation, RequestsForm } = await import("../../site/components/chat/Chat.tsx");
 const { MessageScrollerProvider } = await import("../../site/components/ui/message-scroller.tsx");
 
+const { CLOSED, DAY_SPENT, NO_CREDIT, SITE_SPENT, TOO_FAST, TOO_LONG } = await import("../../site/lib/limits.ts");
+
 const draw = (component, props) => renderToStaticMarkup(createElement(component, props));
 const section = (more) => ({ start: 0, bars: 8, label: "bars 1 to 8", group: "A", name: "", plays: "hats", pattern: { lines: ["hat |x.x.|"] }, ...more });
 
@@ -159,6 +161,31 @@ test("the chat's errors have the names they are scrolled to by", () => {
 
   assert.match(whole, /<p id="chat-problem" role="alert"[^>]*>No file\.<\/p>/);
   assert.match(renderToStaticMarkup(createElement(MessageScrollerProvider, null, form)), /<p id="chat-wrong" role="alert"[^>]*>Too fast\.<\/p>/);
+});
+
+test("the notice is whole before the first message and short after it, and the last messages left are counted", () => {
+  const said = (count) => Array.from({ length: count }, (_, at) => ({ id: String(at), role: "user", parts: [{ type: "text", text: "go" }] }));
+  const page = { engine: { phase: "ready", text: "" }, file: null, song: { sections: [] }, asked: null, draft: "" };
+  const whole = (messages, error) => words(draw(Conversation, { agent: { ...agentOf({ ...page, messages }), proposed: [], replying: false, next: null, again: false, error } }));
+
+  assert.match(whole([]), /its tracks' names.*use them to train its models.*Don't type anything personal.*IP address.*our host may keep request logs/);
+  assert.match(whole(said(1)), /which may train on it.*its tracks' names.*host may keep request logs/);
+  assert.doesNotMatch(whole(said(1)), /IP address/);
+  assert.doesNotMatch(whole(said(16)), /left in this conversation/);
+  assert.match(whole(said(17)), /3 messages left in this conversation/);
+  assert.match(whole(said(20)), /No message left in this conversation/);
+});
+
+test("an error that trying again won't change offers the manual mode, and any other Try again", () => {
+  const page = { engine: { phase: "ready", text: "" }, file: null, song: { sections: [] }, asked: null, draft: "" };
+  const shown = (message) => draw(Conversation, { agent: { ...agentOf(page), proposed: [], replying: false, next: null, again: false, error: new Error(message) } });
+
+  for (const rests of [CLOSED, NO_CREDIT, SITE_SPENT, DAY_SPENT, TOO_LONG]) {
+    assert.match(shown(rests), /<a href="\/manual\/"[^>]*>Work manually<\/a>/);
+    assert.doesNotMatch(shown(rests), /Try again<\/button>/);
+  }
+  assert.match(shown(TOO_FAST), /Try again<\/button>/);
+  assert.doesNotMatch(shown(TOO_FAST), /Work manually/);
 });
 
 test("a new file has one line, with what to listen for and its button, until a call changes it", () => {

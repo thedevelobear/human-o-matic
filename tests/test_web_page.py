@@ -45,6 +45,7 @@ def test_the_sources_read_here_are_every_one_of_the_site_s() -> None:
 
     assert {
         "app/api/chat/route.ts",
+        "app/api/chat/store.ts",
         "app/manual/page.tsx",
         "components/Page.tsx",
         "components/chat/Chat.tsx",
@@ -60,6 +61,7 @@ def test_the_sources_read_here_are_every_one_of_the_site_s() -> None:
         "lib/agentTools.ts",
         "lib/chat.ts",
         "lib/forms.js",
+        "lib/limits.ts",
         "lib/questions.js",
         "lib/round.ts",
     } <= names

@@ -215,6 +215,51 @@ test("the chat's tools make calls the engine takes, from finding a kit to both d
   assert.ok((await ask("remap", { ...state.remap.args, download: true }, true)) instanceof Uint8Array);
 });
 
+test("a whole conversation that sets, reads, plays and offers every section of a long song with each message fits the route", async () => {
+  const { call } = await engine();
+  const tools = await import("../../site/lib/agentTools.ts");
+  const { outgoing } = await import("../../site/lib/chat.ts");
+  const { MOST_BYTES, MOST_MESSAGES, MOST_TEXT, unfit } = await import("../../site/lib/limits.ts");
+  // 396 bars in 108 sections, over four times the 23 of the build's 304-bar song.
+  const data = fourGroups(18);
+  let state = tools.noSong;
+  const messages = [];
+  const parts = [];
+  const run = async (tool, input) => {
+    const ask = async (name, args, file) => JSON.parse(call({ call: name, args }, file ? data : undefined));
+    const { output, song } = await tools.runTool(tool, input, { engine: ask, song: state, hasFile: true });
+    assert.equal(output.error, undefined, `${tool}: ${output.error}`);
+    state = song;
+    parts.push({ type: "step-start" }, { type: "reasoning", text: "r".repeat(2000) });
+    parts.push({ type: `tool-${tool}`, toolCallId: String(messages.length + parts.length), state: "output-available", input, output });
+  };
+  const setting = { controls: { energy: 0.65, groove: 0.4, feel: 0.2 }, note: "word ".repeat(40) };
+  for (let at = 0; at < MOST_MESSAGES; at += 1) {
+    messages.push({ id: `u${at}`, role: "user", parts: [{ type: "text", text: `${at} `.padEnd(MOST_TEXT, "word ") }] });
+    if (!at) {
+      await run("open_session", { from_map: "gm" });
+      if (state.decisions.length) {
+        await run("set_hit_types", { hit_types: { snare: { soft_below: 60 } } });
+      }
+    }
+    if (at < 2) {
+      await run("set_section_controls", { ...setting, section_ids: state.sections.map(({ start }) => start) });
+      await run("get_sections", {});
+      await run("render", {});
+      await run("offer_download", { kind: "humanized" });
+      parts.push({ type: "text", text: "word ".repeat(100) });
+    } else {
+      // The engine gives the same again, and takes its time.
+      parts.push(...messages.at(-2).parts.map((part) => ({ ...part })));
+    }
+    messages.push({ id: `a${at}`, role: "assistant", parts: parts.splice(0) });
+    const sent = outgoing(messages, []);
+    const bytes = new TextEncoder().encode(JSON.stringify({ messages: sent })).length;
+    assert.equal(unfit(sent), "");
+    assert.ok(bytes < MOST_BYTES, `${bytes} bytes at message ${at + 1}`);
+  }
+});
+
 test("a change's line names the bars it would set, once the sections are edited and once the song is opened again", async () => {
   const { call } = await engine();
   const tools = await import("../../site/lib/agentTools.ts");

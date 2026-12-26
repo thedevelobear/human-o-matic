@@ -1,6 +1,6 @@
 # 0210. An error is scrolled to smoothly, at its first mark or else at the alert line
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 
 - **When:** each time an error comes up on the manual page or in the chat, the page scrolls smoothly to it, the same error on another try included. With `prefers-reduced-motion` it goes there at once. An error already in view, with a little room around it, moves nothing. An error taken away moves nothing either.

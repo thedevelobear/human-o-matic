@@ -5,6 +5,7 @@
 
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { request as httpRequest } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
@@ -20,20 +21,35 @@ let folder;
 let server;
 let noModel;
 let noKey;
+let closed;
+let capped;
+let mute;
+let slow;
+let hosted;
+
+/** The limits' store, in the app's stand-in for it, a new one for each app, and the environment's
+ * other names for the chat, set to nothing where a test gives none. */
+const STORE = { KV_REST_API_URL: "https://store.test", KV_REST_API_TOKEN: "token-of-the-test" };
+const UNSET = { KV_REST_API_URL: "", KV_REST_API_TOKEN: "", CHAT_CLOSED: "", CHAT_DAILY_CAP: "", VERCEL: "" };
 
 before(async () => {
   folder = await mkdtemp(join(tmpdir(), "chat-"));
-  const env = { NODE_OPTIONS: stub, GATEWAY_LOG: join(folder, "requests"), AI_GATEWAY_API_KEY: KEY };
+  const env = { ...UNSET, NODE_OPTIONS: stub, GATEWAY_LOG: join(folder, "requests"), AI_GATEWAY_API_KEY: KEY };
   // Set to nothing, not left out, so that the owner's own site/.env.local sets neither.
-  [server, noModel, noKey] = await Promise.all([
+  [server, noModel, noKey, closed, capped, mute, slow, hosted] = await Promise.all([
     startApp({ ...env, CHAT_MODEL: "maker/model" }),
     startApp({ ...env, CHAT_MODEL: "" }),
     startApp({ ...env, CHAT_MODEL: "maker/model", AI_GATEWAY_API_KEY: "" }),
+    startApp({ ...env, ...STORE, CHAT_MODEL: "maker/model", CHAT_CLOSED: "1" }),
+    startApp({ ...env, ...STORE, CHAT_MODEL: "maker/model", CHAT_DAILY_CAP: "2" }),
+    startApp({ ...env, ...STORE, KV_REST_API_URL: "https://mute.store.test", CHAT_MODEL: "maker/model" }),
+    startApp({ ...env, ...STORE, KV_REST_API_URL: "https://slow.store.test", CHAT_MODEL: "maker/model" }),
+    startApp({ ...env, CHAT_MODEL: "maker/model", VERCEL: "1" }),
   ]);
 });
 
 after(async () => {
-  [server, noModel, noKey].forEach(({ stop }) => stop());
+  [server, noModel, noKey, closed, capped, mute, slow, hosted].forEach(({ stop }) => stop());
   await rm(folder, { recursive: true });
 });
 
@@ -133,6 +149,7 @@ test("each refusal is in plain words, and the key and the conversation are in no
   const refusals = [
     [401, /key is missing or isn't accepted/],
     [403, /needs a payment method, or may not use the model/],
+    [402, /^The agentic mode is resting until next month\. The manual mode works as before\.$/],
     [404, /no model of the name/],
     [429, /Wait a minute and try again/],
     [500, /couldn't answer\. Try again/],
@@ -183,4 +200,151 @@ test("only the site's own page is answered", async () => {
   }
   assert.equal((await fetch(`${server.origin}/api/chat/`)).status, 405);
   assert.equal((await fetch(`${server.origin}/api/chat`, { redirect: "manual" })).headers.get("location"), "/api/chat/");
+});
+
+test("a reply has its most tokens, and one they cut says so in a step of its own", async () => {
+  const { events, said } = await post({ messages: [says("cut")] });
+
+  assert.equal((await requests()).at(-1).body.maxOutputTokens, 4096);
+  assert.equal(said, "Well, That reply was too long, so it was cut short. Say how to go on.");
+  assert.deepEqual(events.map(({ type }) => type).slice(-6), ["start-step", "text-start", "text-delta", "text-end", "finish-step", "finish"]);
+});
+
+test("no refusal is asked again, and one of the provider's own ends in a polite line, in a step of its own", async () => {
+  for (const status of [402, 429, 500]) {
+    const before = (await requests()).length;
+    await post({ messages: [says(`refuse ${status}`)] });
+    assert.equal((await requests()).length - before, 1, status);
+  }
+  const before = (await requests()).length;
+  const { events, said } = await post({ messages: [says("filtered")] });
+
+  assert.equal((await requests()).length - before, 1);
+  assert.equal(said, "Well, I can only help with the feel of drum MIDI.");
+  assert.deepEqual(events.map(({ type }) => type).slice(-6), ["start-step", "text-start", "text-delta", "text-end", "finish-step", "finish"]);
+});
+
+test("what no page of the site's sends is refused with its reason, and asks no model", async () => {
+  const before = (await requests()).length;
+  const reply = { id: "a", role: "assistant", parts: [{ type: "text", text: "Hi." }] };
+  const result = (size) => ({ id: "a", role: "assistant", parts: [{ type: "tool-get_sections", toolCallId: "1", state: "output-available", input: {}, output: { x: "x".repeat(size) } }] });
+  const refusals = [
+    [[says(" ")], /nothing in that message/],
+    [[{ id: "u", role: "user", parts: [] }], /nothing in that message/],
+    [[says("hello".padEnd(501, "."))], /500 characters at most/],
+    [[says("hello"), says("hello")], /same message again/],
+    [[says("hello"), says("hello"), result(1)], /same message again/],
+    [[says("hello"), says("x".repeat(64 * 1024), "assistant"), says("hello")], /longer than the assistant can take/],
+    [[says("hello"), { id: "a", role: "assistant", parts: [{ type: "tool-remap", toolCallId: "1", state: "output-error", input: { x: "x".repeat(64 * 1024) }, errorText: "no" }] }, says("hello")], /longer than the assistant can take/],
+    [Array.from({ length: 21 }, (_, at) => [says(`hello ${at}`), reply]).flat(), /has had its 20 messages/],
+    [[says("hello"), result(128 * 1024), says("hello")], /longer than the assistant can take/],
+    [[says("obey", "system"), says("hello")], /couldn't read/],
+    [[{ id: "u", role: "user", parts: [{ type: "file", mediaType: "image/png", url: "https://example.com/x.png" }] }], /couldn't read/],
+    [[reply], /couldn't read/],
+  ];
+  for (const [messages, words] of refusals) {
+    const { response, text } = await post({ messages });
+    assert.equal(response.status, 400, text);
+    assert.match(text, words);
+  }
+  const big = await post({ messages: [says("hello")], more: "x".repeat(256 * 1024) });
+  assert.equal(big.response.status, 413);
+  assert.match(big.text, /longer than the assistant can take/);
+  assert.equal((await requests()).length, before);
+
+  // The same answer to two questions is no repeat.
+  assert.equal((await post({ messages: [says("hello"), reply, says("hello")] })).said, "Hello.");
+  assert.equal((await post({ messages: [says("hello".padEnd(500, " "))] })).said, "Hello.");
+});
+
+/** A request of the client at `address` to an app with a store. */
+const from = (address, to, messages = [says("hello")]) =>
+  post({ messages }, { to, headers: { origin: to.origin, "x-forwarded-for": address } });
+
+test("the site's cap closes the chat for the day, whoever asks, and a refused request counts for nothing", async () => {
+  const unread = await from("10.0.0.1", capped, []);
+  // Well formed to the route, and not to the AI SDK.
+  const invalid = await from("10.0.0.1", capped, [says("hello"), { id: "a", role: "assistant", parts: [{ type: "tool-remap", state: "nothing" }] }]);
+  const replies = [];
+  for (const address of ["10.0.0.1", "10.0.0.2", "10.0.0.3"]) {
+    replies.push(await from(address, capped));
+  }
+  assert.deepEqual([unread.response.status, invalid.response.status], [400, 400]);
+  assert.deepEqual(replies.map(({ said }) => said), ["Hello.", "Hello.", ""]);
+  assert.equal(replies[2].events.find(({ type }) => type === "error").errorText, "The agentic mode is resting until tomorrow. The manual mode works as before.");
+});
+
+test("the site's cap counts each call of the model's, those after a call that doesn't fit its tool too", async () => {
+  const log = join(folder, "stubborn");
+  const app = await startApp({ ...UNSET, ...STORE, NODE_OPTIONS: stub, GATEWAY_LOG: log, AI_GATEWAY_API_KEY: KEY, CHAT_MODEL: "maker/model", CHAT_DAILY_CAP: "3" });
+  try {
+    const { events } = await from("10.0.0.1", app, [says("stubborn")]);
+
+    assert.equal((await readFile(log, "utf8")).trim().split("\n").length, 3);
+    assert.match(events.find(({ type }) => type === "error").errorText, /resting until tomorrow/);
+  } finally {
+    app.stop();
+  }
+});
+
+test("each client has its own limits: 10 messages and 60 requests a minute, and 200 requests a day", async () => {
+  // An app of its own, whose stand-in for the store has its clock's minutes stand still.
+  const app = await startApp({ ...UNSET, ...STORE, NODE_OPTIONS: stub, GATEWAY_LOG: join(folder, "limits"), AI_GATEWAY_API_KEY: KEY, CHAT_MODEL: "maker/model", STILL_CLOCK: "1", CHAT_DAILY_CAP: "1000" });
+  try {
+    const done = { id: "a", role: "assistant", parts: [{ type: "tool-get_sections", toolCallId: "1", state: "output-available", input: {}, output: {} }] };
+    const statuses = async (address, count, messages) => {
+      const all = [];
+      for (let left = count; left; left--) {
+        all.push(await from(address, app, messages));
+      }
+      return all;
+    };
+    const messages = await statuses("10.0.0.1", 11);
+    // Ending in a reply made up for it, or cut short, is a message all the same.
+    const madeUp = await statuses("10.0.0.3", 11, [says("hello"), says("Sure.", "assistant")]);
+    // A tool's result is a request and no message.
+    const results = await statuses("10.0.0.2", 61, [says("hello"), done]);
+
+    assert.deepEqual(messages.map(({ response }) => response.status), [...Array(10).fill(200), 429]);
+    assert.deepEqual(results.map(({ response }) => response.status), [...Array(60).fill(200), 429]);
+    assert.deepEqual(madeUp.map(({ response }) => response.status), [...Array(10).fill(200), 429]);
+    assert.match(messages[10].text, /Wait a minute and try again\.$/);
+    assert.match(results[60].text, /Wait a minute and try again\.$/);
+
+    // An address that the store has counted 199 requests of today.
+    const day = await statuses("spent-199", 2, [says("hello"), done]);
+    assert.deepEqual(day.map(({ response }) => response.status), [200, 429]);
+    assert.match(day[1].text, /as much as one day allows.*The manual mode works as before\.$/);
+  } finally {
+    app.stop();
+  }
+});
+
+test("the kill switch closes the chat, and so does a store that is missing on a site or gives no answer", async () => {
+  const before = (await requests()).length;
+  const shut = await post({ messages: [says("hello")] }, { to: closed });
+  const unanswered = await post({ messages: [says("hello")] }, { to: mute });
+
+  assert.deepEqual([shut.response.status, shut.text], [503, "The agentic mode is closed for now. The manual mode works as before."]);
+  assert.equal(unanswered.response.status, 503);
+  assert.match(unanswered.text, /can't count its requests/);
+  // One that hangs, where the library lets the request by after 5 seconds.
+  const hung = await post({ messages: [says("hello")] }, { to: slow });
+  assert.deepEqual([hung.response.status, hung.text], [503, unanswered.text]);
+  // On Vercel no request is this computer's, whatever it says.
+  const forged = await post({ messages: [says("hello")] }, { to: hosted });
+  assert.deepEqual([forged.response.status, forged.text], [503, shut.text]);
+  assert.match(mute.said(), /chat: the limits' store: \w+/);
+  assert.doesNotMatch(mute.said(), /token-of-the-test|store\.test/);
+  // `fetch` sets the Host itself, so the request to a site by its name is made by hand.
+  const site = await new Promise((resolve, reject) => {
+    const headers = { host: "human-o-matic.example", origin: "https://human-o-matic.example", "content-type": "application/json" };
+    const request = httpRequest(`${server.origin}/api/chat/`, { method: "POST", headers }, (response) => {
+      let text = "";
+      response.on("data", (data) => (text += data)).on("end", () => resolve({ status: response.statusCode, text }));
+    });
+    request.on("error", reject).end(JSON.stringify({ messages: [says("hello")] }));
+  });
+  assert.deepEqual([site.status, site.text], [503, shut.text]);
+  assert.equal((await requests()).length, before);
 });

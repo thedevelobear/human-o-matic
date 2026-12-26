@@ -317,7 +317,7 @@ test("the agentic mode says where what is typed goes, and its log is announced b
   assert.equal(files.length, 1);
   for (const path of ["/", "/chat/"]) {
     const text = (await served(path)).body.toString();
-    assert.match(text, /What you type goes to an AI provider, which may train on it/);
+    assert.match(text, path === "/" ? /facts about your song, go to an AI provider, which may train on them/ : /use them to train its models/);
     assert.match(text, /MIDI file stays on your computer/);
     assert.doesNotMatch(text, /ready yet/i);
   }

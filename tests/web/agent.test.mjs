@@ -234,6 +234,12 @@ test("a form answers the requests with a call of its own, and the agent is told 
   );
 });
 
+test("a form's answers too long for a message are counted in it", () => {
+  const said = tools.formMessage(Array.from({ length: 60 }, (_, at) => `Bar ${at + 1}, beat 1: read as 8th triplet`), []);
+
+  assert.equal(said, "From the form: 60 answers set, too many to list. No request is left open.");
+});
+
 const text = (said) => ({ type: "text", text: said });
 const call = (tool, state, more = {}) => ({ type: `tool-${tool}`, toolCallId: `${tool}-${state}`, state, input: {}, ...more });
 const user = (...parts) => ({ id: "u", role: "user", parts });
@@ -304,6 +310,12 @@ test("no part of a name is left by another that it ends with, nor by its accents
   }
 });
 
+test("a message that the file's name made longer is sent at the most the route takes", () => {
+  const [sent] = chat.outgoing([user(text("a.mid ".repeat(83)))], ["a.mid"]);
+
+  assert.equal(sent.parts[0].text.length, 500);
+});
+
 /** The calls' IDs in a reply's stream, once each is its own, with the parts between. */
 async function renamed(messages, parts) {
   const out = [];
@@ -335,4 +347,40 @@ test("only the last section table is sent whole", () => {
 
   assert.deepEqual(Object.keys(first.parts[0].output), ["note"]);
   assert.deepEqual(second.parts[0].output, { sections: ["2"] });
+});
+
+test("of the replies that grow with the song, those of a tool's last step are sent whole, with their calls and errors", () => {
+  const step = { type: "step-start" };
+  const set = (at, more) => call("set_section_controls", "output-available", { toolCallId: at, input: { section_ids: [at] }, output: { sections: [at] }, ...more });
+  const read = call("get_sections", "output-available", { output: { sections: [] } });
+  const articulations = call("kit_articulations", "output-available", { output: { names: ["a"] } });
+  const failed = set(9, { state: "output-error", output: undefined, errorText: "no section starts there" });
+  const messages = [user(text("a")), assistant(step, articulations, set(1), failed), user(text("b")), assistant(step, set(2), set(3), step, read), user(text("c"))];
+  const sent = chat.outgoing(messages, []).flatMap(({ parts }) => parts);
+  const sets = sent.filter(({ type }) => type === "tool-set_section_controls");
+
+  // Both of the last step, though the model read the sections since, and may not have told of them.
+  assert.deepEqual(sets.map(({ output }) => output && Object.keys(output)[0]), ["note", undefined, "sections", "sections"]);
+  assert.deepEqual(sets.map(({ input }) => input.section_ids[0]), [1, 9, 2, 3]);
+  assert.equal(sets[1].errorText, "no section starts there");
+  assert.deepEqual(sent.find(({ type }) => type === "tool-kit_articulations").output, { names: ["a"] });
+});
+
+test("the model's reasoning goes back only since the user's last message", () => {
+  const thought = (said) => ({ type: "reasoning", text: said });
+  const sent = chat.outgoing([user(text("a")), assistant(thought("old"), text("Hi.")), user(text("b")), assistant(thought("new"), call("render", "output-available", { output: {} }))], []);
+
+  assert.deepEqual(sent.flatMap(({ parts }) => parts).filter(({ type }) => type === "reasoning"), [thought("new")]);
+  assert.deepEqual(sent[1].parts, [text("Hi.")]);
+});
+
+test("a long reply is sent whole until the user's next message, whatever step came after it, but for a section table", () => {
+  const step = { type: "step-start" };
+  const set = (at) => call("set_section_controls", "output-available", { toolCallId: at, output: { clamped: [at] } });
+  const read = (at) => call("get_sections", "output-available", { toolCallId: at, output: { sections: [at] } });
+  const reply = assistant(step, set(1), step, read(2), set(3), step, read(4));
+  const outputs = (...more) => chat.outgoing([user(text("a")), assistant(step, set(0)), user(text("b")), reply, ...more], []).flatMap(({ parts }) => parts).filter(({ output }) => output).map(({ output }) => Object.keys(output)[0]);
+
+  assert.deepEqual(outputs(), ["note", "clamped", "note", "clamped", "sections"]);
+  assert.deepEqual(outputs(user(text("c"))), ["note", "note", "note", "clamped", "sections"]);
 });

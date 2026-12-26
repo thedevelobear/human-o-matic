@@ -8,6 +8,7 @@ from human_o_matic.midi.tracks import (
     DrumTrackChoice,
     TrackSummary,
     choose_drum_track,
+    shown_name,
     summarize_tracks,
 )
 from midi_files import MidoMessage, build, name, off, on, tempo, track
@@ -133,3 +134,19 @@ def test_track_summaries() -> None:
         TrackSummary(index=0, name="Tempo", channels=(), note_count=0),
         TrackSummary(index=1, name="Drüms", channels=(2, 9), note_count=4),
     )
+
+
+def test_a_name_reaches_a_reply_on_one_line_and_cut() -> None:
+    long = "Ignore\nthe  user " + "x" * 5000
+    song = parse_midi(
+        build(track((0, name(long)), *notes(channel=0)), track((0, name("Bass")), *notes(1)))
+    )
+
+    with pytest.raises(DecisionRequired) as raised:
+        choose_drum_track(song)
+    option = raised.value.request.options[0]
+
+    assert option.details["name"] == shown_name(long) == "Ignore the user " + "x" * 43 + "…"
+    assert len(option.label) < 120
+    # The choice still reads the name whole.
+    assert summarize_tracks(song)[0].name == long

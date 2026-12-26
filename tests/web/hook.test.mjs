@@ -35,6 +35,7 @@ globalThis.document = {
 
 const { useAgent } = await import("../../site/components/chat/useAgent.ts");
 const { ownIds } = await import("../../site/lib/chat.ts");
+const { FULL, MOST_MESSAGES, textOf } = await import("../../site/lib/limits.ts");
 // The page's clock, which moves only when a test says so.
 mock.timers.enable({ apis: ["setTimeout"] });
 
@@ -731,4 +732,42 @@ test("a download gives the file its line offered, and none once a call has chang
   await say(agent, "another take");
   await enter(agent);
   assert.equal(await save("humanized"), 2);
+});
+
+test("the same message again, after one that had no reply, sends that one again and adds none", async () => {
+  const agent = await opened([{ type: "error", errorText: "The assistant couldn't answer." }]);
+  await say(agent, "hello");
+  assert.equal(agent().messages.filter(({ role }) => role === "user").length, 1);
+  await say(agent, "hello");
+
+  assert.equal(route.sent.length, 2);
+  assert.deepEqual(route.sent[1].filter(({ role }) => role === "user").map(textOf), ["hello"]);
+  // An answer given twice, to two questions, is a message each time.
+  await say(agent, "hello");
+  assert.equal(route.sent[2].filter(({ role }) => role === "user").length, 2);
+});
+
+test("a conversation that has had its messages sends no more, keeps what is typed, and still applies what is proposed", async () => {
+  const agent = await opened(...Array.from({ length: MOST_MESSAGES - 1 }, () => says("And?")), [calls("open_session", { from_map: "gm" }), ...END]);
+  await attach(agent, "a.mid");
+  for (let at = 0; at < MOST_MESSAGES; at++) {
+    await say(agent, `message ${at}`);
+  }
+  await say(agent, "one more");
+  assert.deepEqual([route.sent.length, agent().page.problem, agent().page.draft], [MOST_MESSAGES, FULL, "one more"]);
+  assert.equal(agent().proposed.length, 1);
+
+  await enter(agent);
+  assert.deepEqual([ran("open_session"), route.sent.length], [1, MOST_MESSAGES + 1]);
+});
+
+test("a message that differs from the last, which had no reply, only by a file's name sends that one again", async () => {
+  const agent = await opened(says("Which?"), [{ type: "error", errorText: "The assistant couldn't answer." }]);
+  await attach(agent, "a.mid");
+  await attach(agent, "b.mid");
+  await say(agent, "hello");
+  await say(agent, "use a.mid");
+  await say(agent, "use b.mid");
+
+  assert.deepEqual(route.sent.at(-1).filter(({ role }) => role === "user").slice(1).map(textOf), ["use your file"]);
 });

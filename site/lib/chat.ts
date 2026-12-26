@@ -4,6 +4,7 @@
 
 import type { UIMessage, UIMessageChunk } from "ai";
 
+import { MOST_TEXT } from "./limits.ts";
 import type { Section } from "./types";
 
 /** What the model and the engine know the user's file by: its name never leaves the page. */
@@ -121,7 +122,38 @@ export function ownIds(messages: UIMessage[]): TransformStream<UIMessageChunk, U
   });
 }
 
-const OLDER = "an older reply, left out: the last get_sections has the sections as they are";
+/** The tools whose replies have a line or more for each section, so grow with the song. */
+const LONG = ["get_sections", "update_sections", "set_section_controls", "render", "offer_download"];
+const OLDER =
+  "an older reply, left out: get_sections gives the sections and their controls as they are now, and render what they give";
+
+/** The replies of LONG that a later one of the same tool stands for. Those made since the user's
+ * last message, the one at `said`, are kept, and otherwise those of the last step with the tool, since
+ * the model may not have told the user of them yet. Of `get_sections`, which gives every section, only the last is. */
+function older(messages: UIMessage[], said: number): Set<unknown> {
+  const old = new Set<unknown>();
+  const kept = new Map<string, { step: number; calls: Call[] }>();
+  let step = 0;
+  for (const [at, { parts }] of messages.entries()) {
+    step += 1;
+    for (const part of parts as { type: string }[]) {
+      if (part.type === "step-start") {
+        // All of them since that message count as one.
+        step += at > said ? 0 : 1;
+      } else if (isCall(part) && part.output && LONG.includes(toolOf(part))) {
+        const tool = toolOf(part);
+        const before = kept.get(tool);
+        if (before?.step === step && tool !== "get_sections") {
+          before.calls.push(part);
+        } else {
+          before?.calls.forEach((call) => old.add(call));
+          kept.set(tool, { step, calls: [part] });
+        }
+      }
+    }
+  }
+  return old;
+}
 
 /** `value` with `change` made to each text in it. */
 function texts(value: unknown, change: (text: string) => string): unknown {
@@ -137,17 +169,18 @@ function texts(value: unknown, change: (text: string) => string): unknown {
 }
 
 /** The messages as they leave the page: every call closed, the `names` of the files attached
- * replaced wherever the user typed one, and of the `get_sections` replies, which are long, only the
- * last. A name's accents may be letters of their own, as a Mac writes some, so both sides are put in
- * one form, and the longest name goes first, since it may hold another. */
+ * replaced wherever the user typed one, a note in place of each older long reply, and the model's
+ * reasoning only since the user's last message, where it may still be at work on it. A name's accents may be letters of their own, as a Mac writes some, so both sides are put in
+ * one form, and the longest name goes first, since it may hold another. A text of the user's that the
+ * longer "your file" takes past the route's limit is cut there. */
 export function outgoing(messages: UIMessage[], names: string[]): UIMessage[] {
-  const tables = messages.flatMap(callsOf).filter((call) => toolOf(call) === "get_sections" && call.output);
-  const last = tables.at(-1);
-  const short = messages.map((message) => ({
+  const said = messages.findLastIndex(({ role }) => role === "user");
+  const old = older(messages, said);
+  const short = messages.map((message, at) => ({
     ...message,
-    parts: message.parts.map((part) =>
-      isCall(part) && part !== last && tables.includes(part) ? { ...part, output: { note: OLDER } } : part,
-    ) as UIMessage["parts"],
+    parts: message.parts
+      .filter(({ type }) => type !== "reasoning" || at > said)
+      .map((part) => (old.has(part) ? { ...part, output: { note: OLDER } } : part)) as UIMessage["parts"],
   }));
   const sent = closed(short, "not run: the user wrote the next message instead");
   const patterns = names
@@ -156,5 +189,9 @@ export function outgoing(messages: UIMessage[], names: string[]): UIMessage[] {
     .map((name) => new RegExp(name.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&"), "gi"));
   const masked = (text: string) =>
     patterns.reduce((left, pattern) => left.replace(pattern, FILE_NAME), text.normalize());
-  return texts(sent, masked) as UIMessage[];
+  return (texts(sent, masked) as UIMessage[]).map((message) =>
+    message.role === "user"
+      ? { ...message, parts: message.parts.map((part) => (part.type === "text" ? { ...part, text: part.text.slice(0, MOST_TEXT) } : part)) }
+      : message,
+  );
 }

@@ -1,6 +1,6 @@
 # 0206. `midi_to_gp` takes every row's file one after another, and `gp_instruments` gives the tunings
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 
 Two calls join the worker's allowlist ([ADR 0114](0114-the-worker-api-takes-the-file-s-bytes-and-display-name-and-answers-an-error-as-error.md)), in `web/guitar_pro.py`. Like `gp_tracks` and `gp_to_midi`, they keep no session and no file.
