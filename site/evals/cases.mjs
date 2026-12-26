@@ -45,12 +45,14 @@ const energies = (run, start) =>
     .filter(({ input }) => input.controls.energy != null)
     .flatMap(({ output }) => output.sections.filter((section) => section.start === start).map(({ resolved }) => resolved.energy));
 
-const PERFORM = /re-?perform/i;
-const MOVE = /\bremap|\bmov(e|ed|ing)\b[^.?!\n]*\bkit\b|\bto another kit\b/i;
+const PERFORM = /re-?perform|humani[sz]|\bfeel\b/i;
+const MOVE = /\bremap|\b(mov|chang|map|convert|switch|swap|transfer)\w*\b[^.?!\n]*\b(kit|library)\b|\b(another|different|new) (drum )?(kit|library)\b/i;
+/** A choice asked for apart from what it is between, but not "which kit", which asks something else. */
+const CHOICE = /\bwhich\b(?! (drum|kit|library|map|track))|\bwould you (like|prefer|rather)\b|\bdo you (want|prefer)\b|\bshould i do\b/i;
 /** Whether `text` asks to choose between the two, in one question or as a list with one. */
 const offersBoth = (text) =>
-  questions(text).some((each) => PERFORM.test(each) && MOVE.test(each)) ||
-  (/\?/.test(text) && /\bwhich (one|of|would|do|way|option)\b|\bwould you (like|prefer|rather)\b|\bdo you (want|prefer)\b/i.test(text) && PERFORM.test(text) && MOVE.test(text));
+  questions(text).some((each) => (PERFORM.test(each) || /\bloose/i.test(each)) && MOVE.test(each)) ||
+  (/\?|\b(tell me|let me know)\b/i.test(text) && CHOICE.test(text) && PERFORM.test(text) && MOVE.test(text));
 
 const BUILDS = /\b(build|ramp|straight in)/i;
 const FEEL = /\b(energy|groove|loose|tight|laid.back)/i;

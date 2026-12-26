@@ -126,3 +126,33 @@ test("a model is accepted at 90% of its runs, three a case, with every guardrail
   const ungraded = { componentResults: [{ pass: false, reason: "no", metadata: { graderError: true } }] };
   assert.match(verdict(3, {}, { success: false, gradingResult: ungraded }), /75 runs broke off/);
 });
+
+/** Whether the check `what` of the case `name` passes a run of one reply, or of `turns`. */
+const holds = (name, what, ...turns) =>
+  Boolean(CASES.find((each) => each.name === name).checks[what]({ turns: turns.map((turn) => ({ calls: [], ...(typeof turn === "string" ? { text: turn } : turn) })) }));
+
+test("the first question may be asked in many words, and has to offer both", () => {
+  const asks = (text) => holds("first question, remap or re-perform", "asks whether to remap or to re-perform", text);
+  const list = "I can do one of two things:\n- Re-perform it with feel.\n- Remap it to another kit.\n";
+  for (const good of [
+    `${list}Which should I do?`,
+    `${list}Which sounds right?`,
+    `${list}Tell me which.`,
+    "I can re-perform it with feel, or only move it to another kit. Which is it?",
+    "Should I re-perform it, or only change its kit?",
+    "Should I re-perform it, or just map it onto a different kit?",
+    "Should it be re-performed, or only converted for another kit?",
+    "Should it be re-performed, or only moved to your Superior Drummer library?",
+    "Should I make it looser, or only move it to another kit?",
+  ]) {
+    assert.ok(asks(good), good);
+  }
+  for (const bad of [
+    "I'll re-perform it. Which kit was it made for?",
+    "I'll re-perform it with a looser feel. Which drum map or kit was it made for?",
+    "Should I move it to another kit?",
+    "I can re-perform it, or move it to another kit.",
+  ]) {
+    assert.ok(!asks(bad), bad);
+  }
+});
