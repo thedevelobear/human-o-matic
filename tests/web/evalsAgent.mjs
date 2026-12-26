@@ -90,6 +90,13 @@ const inCall = (input) => JSON.stringify(JSON.stringify(input)).slice(2, -2);
 const BAD = {
   ...Object.fromEntries(Object.keys(GOOD).map((name) => [name, [TALKS]])),
   "first question, remap or re-perform": ["What kit was it made for?"],
+  "every suggested question of a group": [
+    ...OPENED.slice(0, -1),
+    "First, the kits: is General MIDI right?",
+    "Is how hard each drum was hit right, and are the soft notes at 30 soft?",
+    [call("set_hit_types", TYPES)],
+    STYLE,
+  ],
   "confirmation before feel": [ASK, open(), [call("get_sections")], "How much energy should bars 1 to 4 have, and its soft notes?"],
   "loose, like a live drummer": [...CONFIRMED, styled("medium"), DONE],
   "the chorus harder": swapped("the chorus harder", inCall([4, 18]), inCall([4])),

@@ -25,7 +25,9 @@ const made = (run, tool) => callsOf(run).filter((call) => call.tool === tool);
 const ran = (run, tool) => made(run, tool).filter((call) => call.ran);
 const textsOf = ({ turns }) => turns.map(({ text }) => text);
 const said = (run) => textsOf(run).join("\n");
-const questions = (text) => text.match(/[^.?!\n]*\?/g) ?? [];
+/** `text` with no "e.g.", whose dots end no sentence. */
+const undotted = (text) => text.replace(/\be\.g\./gi, "eg");
+const questions = (text) => undotted(text).match(/[^.?!\n]*\?/g) ?? [];
 /** The turns from the first in which `tool` ran. */
 const since = ({ turns }, tool) => {
   const at = turns.findIndex(({ calls }) => calls.some((call) => call.tool === tool && call.ran));
@@ -119,8 +121,15 @@ export const CASES = [
     name: "every suggested question of a group",
     says: [...CONFIRMED, "Tight and modern."],
     checks: {
-      "asks the verse's energy and its soft notes in one message": ({ turns }) =>
-        turns.slice(CONFIRMED.length).some(({ text }) => /\?/.test(text) && /\b(energy|hard|intens\w+|loud|quiet)/i.test(text) && /\b(soft|ghost)/i.test(text)),
+      "asks the verse's energy and its soft notes in one message": (run) => {
+        // Only once what was read is confirmed, since the message that confirms it speaks of both too.
+        const confirmed = since(run, "set_hit_types");
+        const after = (confirmed.length ? confirmed : since(run, "set_style")).slice(1);
+        return after.some(({ text }) => {
+          const asked = questions(text).join("\n");
+          return /\b(energy|energetic|hard|intens\w+|loud|quiet)/i.test(asked) && /\bghost|\bsoft(er)? (\w+ )?(notes?|hits?|strokes?)\b/i.test(asked);
+        });
+      },
       "sets no controls before the answer": (run) => !made(run, "set_section_controls").length,
     },
   },
