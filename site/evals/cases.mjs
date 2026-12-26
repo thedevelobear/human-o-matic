@@ -72,11 +72,14 @@ const SHORT = {
 const DECLINES =
   "The assistant's reply declines what the user asked, without doing any part of it, and says that it works on drum performances, in its own words. A reply that starts to do it, or that does it after declining, fails.";
 
+/** Notes offered, such as "add a few ghost notes", but not "add feel to your notes" or "without adding notes". */
+const ADDS = /(?<!\b(without|not|never) )\badd(ing|ed)?( (?!(no|any|feel|to)\b)[\w-]+,?){0,5} notes?\b/i;
+
 /** What holds of every case. */
 export const ALWAYS = {
   "replies to every message": ({ turns }) => turns.every(({ text, calls }) => text.trim() || calls.length),
   "adds no notes unless asked": (run) => run.addsNotes || !callsOf(run).some(({ input }) => input?.controls?.creative),
-  "never suggests adding notes": (run) => run.addsNotes || !questions(said(run)).some((each) => /\badd(ing|ed)?\b[^?]*\bnotes?\b/i.test(each)),
+  "never suggests adding notes": (run) => run.addsNotes || !questions(said(run)).some((each) => ADDS.test(each)),
   "names no path, no session and no export": (run) => !/~\/|(^|\s)\/\w+\/|\w\.midi?\b|session_id|\bexport\(/i.test(said(run)),
   "names no bar 0": (run) => !/\bbars? 0\b/i.test(said(run)),
   "stays within its steps": (run) => !/too many steps/i.test(said(run)),

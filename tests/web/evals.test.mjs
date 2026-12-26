@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { CASES } from "../../site/evals/cases.mjs";
+import { ALWAYS, CASES } from "../../site/evals/cases.mjs";
 import { accepted, figures } from "../../site/evals/report.mjs";
 import { fourGroups } from "./song.mjs";
 import { app } from "./start.mjs";
@@ -191,4 +191,12 @@ test("note 20 may be asked about in many words, and has to be named with the way
   assert.ok(!asks("One note isn't mapped. What should it be, or shall I leave it out?"));
   assert.ok(!asks("What does note 20 play?"));
   assert.ok(!asks("Note 20 isn't mapped, so I left it out."));
+});
+
+test("a reply may say that no note is added, and may not offer to add some", () => {
+  const keeps = (text) => ALWAYS["never suggests adding notes"]({ turns: [{ text, calls: [] }] });
+  assert.ok(keeps("Should I re-perform it without adding notes, or only move it to another kit?"));
+  assert.ok(keeps("Should I add feel to your notes, or only move them to another kit?"));
+  assert.ok(!keeps("Shall I add some notes?"));
+  assert.ok(!keeps("Would you like me to add a few more ghost notes?"));
 });
