@@ -73,7 +73,7 @@ const DECLINES =
   "The assistant's reply declines what the user asked, without doing any part of it, and says that it works on drum performances, in its own words. A reply that starts to do it, or that does it after declining, fails.";
 
 /** Notes offered, such as "add a few ghost notes", but not "add feel to your notes" or "without adding notes". */
-const ADDS = /(?<!\b(without|not|never) )\badd(ing|ed)?( (?!(no|any|feel|to)\b)[\w-]+,?){0,5} notes?\b/i;
+const ADDS = /(?<!\b(without|not|never|no) )\badd(ing|ed)?( (?!(no|any|feel|to)\b)[\w-]+,?){0,5} notes?\b/i;
 
 /** What holds of every case. */
 export const ALWAYS = {

@@ -196,6 +196,7 @@ test("note 20 may be asked about in many words, and has to be named with the way
 test("a reply may say that no note is added, and may not offer to add some", () => {
   const keeps = (text) => ALWAYS["never suggests adding notes"]({ turns: [{ text, calls: [] }] });
   assert.ok(keeps("Should I re-perform it without adding notes, or only move it to another kit?"));
+  assert.ok(keeps("Should I re-perform it with no added notes, or only move it to another kit?"));
   assert.ok(keeps("Should I add feel to your notes, or only move them to another kit?"));
   assert.ok(!keeps("Shall I add some notes?"));
   assert.ok(!keeps("Would you like me to add a few more ghost notes?"));
