@@ -38,5 +38,8 @@ next-env.d.ts
 site/public/
 site/app/api/chat/agent.json
 
+# The eval suite's results, whose aggregate figures alone go in the plan
+site/evals/results/
+
 # Keys and other local settings, such as the chat's in site/.env.local
 .env*

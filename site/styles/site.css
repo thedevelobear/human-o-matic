@@ -5,6 +5,8 @@
    `prefers-reduced-motion: no-preference`. */
 
 @import "tailwindcss";
+/* The eval suite's words are no classes of the page's. */
+@source not "../evals";
 
 /* Where a touch screen keeps a tapped button hovered, as the CSS below has it too. */
 @custom-variant hover (&:hover);

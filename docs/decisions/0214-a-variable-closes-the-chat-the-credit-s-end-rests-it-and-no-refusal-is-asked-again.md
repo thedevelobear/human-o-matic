@@ -1,6 +1,6 @@
 # 0214. A variable closes the chat, the credit's end rests it, and no refusal is asked again
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 
 - **`CHAT_CLOSED`,** set to anything, "0" and "false" too, closes the chat: the route answers that the agentic mode is closed for now. The manual mode never asks the route.

@@ -1,7 +1,8 @@
 // Stand-ins for AI Gateway and for the limits' store, Upstash Redis, loaded into the app's server before it starts (`node --import`): it
 // answers the AI SDK's calls in the gateway's protocol, so the route's test needs no key and no
 // network. The user's last message names the reply, by its first word, and each request is written
-// to the file GATEWAY_LOG names, a line each.
+// to the file GATEWAY_LOG names, a line each. With GATEWAY_AGENT, the module it names gives each reply
+// in place of that word, for the eval suite's test.
 
 import { appendFileSync } from "node:fs";
 
@@ -75,6 +76,8 @@ if (process.env.STILL_CLOCK) {
   Date.now = () => now;
 }
 
+const agent = process.env.GATEWAY_AGENT && (await import(process.env.GATEWAY_AGENT)).default;
+
 const network = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   if (URL.canParse(String(url)) && new URL(url).hostname.endsWith("store.test")) {
@@ -86,6 +89,9 @@ globalThis.fetch = async (url, init) => {
   const headers = Object.fromEntries(new Headers(init.headers));
   const body = JSON.parse(init.body);
   appendFileSync(process.env.GATEWAY_LOG, `${JSON.stringify({ url: String(url), headers, body })}\n`);
+  if (agent) {
+    return agent(body);
+  }
   const asked = body.prompt.findLast(({ role }) => role === "user").content[0].text;
   const [word, status, , type] = asked.split(" ");
   if (word === "refuse") {

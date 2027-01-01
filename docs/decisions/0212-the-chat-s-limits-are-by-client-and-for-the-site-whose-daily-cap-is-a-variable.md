@@ -1,6 +1,6 @@
 # 0212. The chat's limits are by client and for the site, whose daily cap is a variable
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 
 | Who | Limit |

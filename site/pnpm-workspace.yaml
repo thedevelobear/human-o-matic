@@ -1,1 +1,4 @@
 saveExact: true
+# promptfoo's tsx brings esbuild, whose install script only checks its binary: refused, and it runs without.
+allowBuilds:
+  esbuild: false
