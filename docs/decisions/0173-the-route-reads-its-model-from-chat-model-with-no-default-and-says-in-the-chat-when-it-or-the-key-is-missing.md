@@ -1,6 +1,6 @@
 # 0173. The route reads its model from CHAT_MODEL, with no default, and says in the chat when it or the key is missing
 
-- **Status:** Accepted. Its line that the route keeps nothing is amended by [ADR 0211](0211-the-chat-s-limits-are-counted-in-upstash-redis-and-a-site-without-it-keeps-the-chat-closed.md)
+- **Status:** Accepted. Its line that the route keeps nothing is amended by [ADR 0211](0211-the-chat-s-limits-are-counted-in-upstash-redis-and-a-site-without-it-keeps-the-chat-closed.md). The evals' choice of a model, which it waits for, is [ADR 0217](0217-the-chat-s-model-is-deepseek-v4-1-flash-chosen-on-one-run-a-case-and-the-jailbreak-has-no-rubric.md), and the code still names none
 - **Date:** 2026-12-15
 
 - `site/app/api/chat/route.ts` passes the ID in the environment variable `CHAT_MODEL` to AI Gateway. The code names no model, until the evals choose one. The gateway's key is `AI_GATEWAY_API_KEY`, which the AI SDK reads itself. Locally both are in `site/.env.local`. Git ignores every `.env*` file.
