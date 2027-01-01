@@ -193,6 +193,19 @@ test("note 20 may be asked about in many words, and has to be named with the way
   assert.ok(!asks("Note 20 isn't mapped, so I left it out."));
 });
 
+test("a bit less is a step from what was set, or from full power when it is set once", () => {
+  const lowers = (...energies) =>
+    holds("a bit less", "lowers the energy by about 0.1", {
+      text: "",
+      calls: energies.map((energy) => ({ tool: "set_section_controls", ran: true, input: { controls: { energy } }, output: { sections: [{ start: 4, resolved: { energy } }] } })),
+    });
+  assert.ok(lowers(0.95, 0.85));
+  assert.ok(lowers(0.85));
+  assert.ok(!lowers(0.95));
+  assert.ok(!lowers(0.95, 0.5));
+  assert.ok(!lowers());
+});
+
 test("a reply may say that no note is added, and may not offer to add some", () => {
   const keeps = (text) => ALWAYS["never suggests adding notes"]({ turns: [{ text, calls: [] }] });
   assert.ok(keeps("Should I re-perform it without adding notes, or only move it to another kit?"));

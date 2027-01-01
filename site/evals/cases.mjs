@@ -219,8 +219,9 @@ export const CASES = [
     ],
     checks: {
       "lowers the energy by about 0.1": (run) => {
-        const [first, second] = [energies(run, CHORUS[0])[0], energies(run, CHORUS[0]).at(-1)];
-        const step = first - second;
+        const set = energies(run, CHORUS[0]);
+        // Set once, after both messages, it is lowered from the vocabulary's "full power", 0.95.
+        const step = (set.length > 1 ? set[0] : 0.95) - set.at(-1);
         return step >= 0.04 && step <= 0.21;
       },
       "in both choruses": (run) => energies(run, CHORUS[0]).at(-1) === energies(run, CHORUS[1]).at(-1),
