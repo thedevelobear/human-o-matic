@@ -110,7 +110,7 @@ pnpm start                                  # http://localhost:3000
 The chat needs a model on [Vercel AI Gateway](https://vercel.com/ai-gateway) and a key to it, in `site/.env.local`, which git ignores, before `pnpm start`:
 
 ```sh
-CHAT_MODEL=alibaba/qwen3.7-flash
+CHAT_MODEL=deepseek/deepseek-v4.1-flash-1214
 AI_GATEWAY_API_KEY=your-key
 ```
 
